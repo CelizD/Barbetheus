@@ -26,9 +26,13 @@ export default defineConfig({
         'src/adapters/postgres/**',
         'src/modules/iam/application/**',
         'src/modules/audit/application/**',
+        'src/modules/core/application/**',
+        'src/modules/catalog/application/**',
         'src/app/api/v1/iam/**',
         'src/app/api/v1/memberships/**',
         'src/app/api/v1/audit/**',
+        'src/app/api/v1/branches/**',
+        'src/app/api/v1/services/**',
       ],
       thresholds: {
         lines: 80,

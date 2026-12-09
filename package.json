@@ -19,11 +19,14 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ci": "vitest run --coverage",
+    "test:db": "vitest run --config vitest.db.config.ts --coverage",
+    "db:migrate": "node scripts/db-migrate.mjs",
     "openapi:validate": "node scripts/validate-openapi.mjs",
     "check:all": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm openapi:validate && pnpm test:ci && pnpm build"
   },
   "dependencies": {
     "next": "^15.3.3",
+    "pg": "^8.23.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zod": "^4.6.6"
@@ -33,6 +36,7 @@
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
     "@types/node": "^22.15.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.5.0",

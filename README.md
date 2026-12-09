@@ -33,14 +33,17 @@ pnpm dev
 
 ```bash
 pnpm check:all
+pnpm db:migrate
+pnpm test:db
 ```
 
-Ejecuta en orden: formato, lint (incluyendo fronteras del monolito modular), verificación estricta de tipos, validación OpenAPI 3.1, pruebas unitarias y de contrato con cobertura, y build de producción.
+Ejecuta en orden: formato, lint (incluyendo fronteras del monolito modular), verificación estricta de tipos, validación OpenAPI 3.1, pruebas unitarias y de contrato con cobertura, build de producción, migraciones SQL inmutables y suites reales `T-DB` + `T-RLS` sobre PostgreSQL 16.
 
 ## Documentación
 
 - Especificaciones de Fase 00: `docs/fase-00/`
 - Decisiones de arquitectura (ADR): `docs/adr/`
 - Contrato OpenAPI v1: `docs/api/openapi.v1.yaml`
-- Runbook operativo base: `docs/runbooks/01-local-and-ci.md`
+- Migraciones SQL inmutables: `db/migrations/`
+- Runbooks operativos: `docs/runbooks/01-local-and-ci.md`, `docs/runbooks/02-database-migrations-and-rls.md`
 - Guía de agentes y colaboradores: `AGENTS.md`

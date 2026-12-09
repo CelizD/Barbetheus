@@ -2,7 +2,6 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 
@@ -59,3 +58,47 @@ jobs:
 
       - name: Build production bundle
         run: pnpm build
+
+  db-and-rls:
+    name: Database Migrations, Constraints & T-RLS
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: barbetheus
+          POSTGRES_PASSWORD: barbetheus_ci_password
+          POSTGRES_DB: barbetheus_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U barbetheus -d barbetheus_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://barbetheus:barbetheus_ci_password@127.0.0.1:5432/barbetheus_ci
+      DIRECT_DATABASE_URL: postgresql://barbetheus:barbetheus_ci_password@127.0.0.1:5432/barbetheus_ci
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Apply immutable SQL migrations
+        run: pnpm db:migrate
+
+      - name: Run T-DB & T-RLS suites against real PostgreSQL
+        run: pnpm test:db

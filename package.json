@@ -22,7 +22,8 @@
     "test:db": "vitest run --config vitest.db.config.ts --coverage",
     "db:migrate": "node scripts/db-migrate.mjs",
     "openapi:validate": "node scripts/validate-openapi.mjs",
-    "check:all": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm openapi:validate && pnpm test:ci && pnpm build"
+    "preflight": "node scripts/preflight-release.mjs",
+    "check:all": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm openapi:validate && pnpm preflight && pnpm test:ci && pnpm build"
   },
   "dependencies": {
     "next": "^15.3.3",

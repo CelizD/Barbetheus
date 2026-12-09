@@ -111,8 +111,236 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /iam/me:
+    get:
+      operationId: getVerifiedActor
+      summary: Obtener contexto verificado del actor autenticado (SEC-001)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/BranchIdHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/AcceptLanguageHeader'
+      responses:
+        '200':
+          description: Contexto de sesión y membresía verificado en servidor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/VerifiedActor'
+                  meta:
+                    $ref: '#/components/schemas/ApiMeta'
+        '401':
+          description: Sesión inválida, expirada o sin membresía activa en el tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /memberships:
+    get:
+      operationId: listMemberships
+      summary: Listar membresías del tenant (requiere iam.manage + MFA + reautenticación)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Lista paginada de membresías
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, page, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Membership'
+                  page:
+                    $ref: '#/components/schemas/CursorPage'
+                  meta:
+                    $ref: '#/components/schemas/ApiMeta'
+        '401':
+          description: No autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Permiso insuficiente, MFA faltante o reautenticación requerida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    post:
+      operationId: assignMembership
+      summary: Asignar membresía y rol en el tenant (auditado)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, roleId]
+              properties:
+                userId:
+                  type: string
+                  format: uuid
+                roleId:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Membresía creada y auditada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [membershipId]
+                    properties:
+                      membershipId:
+                        type: string
+                        format: uuid
+                  meta:
+                    $ref: '#/components/schemas/ApiMeta'
+        '403':
+          description: Sin permiso, MFA o reautenticación reciente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /memberships/{membershipId}:
+    delete:
+      operationId: revokeMembership
+      summary: Revocar membresía y sesiones activas del usuario en el tenant
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: membershipId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Membresía y sesiones revocadas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [revokedSessions]
+                    properties:
+                      revokedSessions:
+                        type: integer
+                  meta:
+                    $ref: '#/components/schemas/ApiMeta'
+        '404':
+          description: Membresía no encontrada en el tenant activo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /audit/events:
+    get:
+      operationId: listAuditEvents
+      summary: Consultar eventos inmutables de auditoría (solo lectura, requiere audit.read)
+      tags:
+        - Audit
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Lista paginada por cursor de eventos de auditoría
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, page, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditEvent'
+                  page:
+                    $ref: '#/components/schemas/CursorPage'
+                  meta:
+                    $ref: '#/components/schemas/ApiMeta'
+        '403':
+          description: Sin permiso audit.read o MFA faltante
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
   parameters:
+    TenantIdHeader:
+      name: X-Tenant-Id
+      in: header
+      required: true
+      description: UUID del tenant seleccionado; el servidor siempre revalida membresía activa (SEC-001).
+      schema:
+        type: string
+        format: uuid
+    BranchIdHeader:
+      name: X-Branch-Id
+      in: header
+      required: false
+      description: UUID opcional de sucursal activa.
+      schema:
+        type: string
+        format: uuid
     RequestIdHeader:
       name: X-Request-Id
       in: header
@@ -219,3 +447,102 @@ components:
                 $ref: '#/components/schemas/ErrorDetail'
             requestId:
               type: string
+    VerifiedActor:
+      type: object
+      required:
+        [sessionId, userId, tenantId, branchId, role, permissions, mfaVerified, reauthenticatedAt]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        branchId:
+          type: [string, 'null']
+        role:
+          type: string
+        permissions:
+          type: array
+          items:
+            type: string
+        mfaVerified:
+          type: boolean
+        reauthenticatedAt:
+          type: [string, 'null']
+    Membership:
+      type: object
+      required: [id, tenantId, userId, roleId, roleCode, roleName, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        roleId:
+          type: string
+          format: uuid
+        roleCode:
+          type: string
+        roleName:
+          type: string
+        status:
+          type: string
+          enum: [invited, active, suspended, revoked]
+        createdAt:
+          type: string
+          format: date-time
+    AuditEvent:
+      type: object
+      required:
+        [
+          id,
+          tenantId,
+          branchId,
+          actorUserId,
+          action,
+          targetType,
+          targetId,
+          outcome,
+          requestId,
+          truncatedIp,
+          metadata,
+          occurredAt,
+        ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        branchId:
+          type: [string, 'null']
+        actorUserId:
+          type: string
+          format: uuid
+        action:
+          type: string
+        targetType:
+          type: string
+        targetId:
+          type: string
+        outcome:
+          type: string
+          enum: [success, denied, failure]
+        requestId:
+          type: string
+        truncatedIp:
+          type: [string, 'null']
+        metadata:
+          type: object
+        occurredAt:
+          type: string
+          format: date-time

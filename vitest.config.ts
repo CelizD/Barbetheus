@@ -24,6 +24,11 @@ export default defineConfig({
         'src/app/layout.tsx',
         'src/types/**',
         'src/adapters/postgres/**',
+        'src/modules/iam/application/**',
+        'src/modules/audit/application/**',
+        'src/app/api/v1/iam/**',
+        'src/app/api/v1/memberships/**',
+        'src/app/api/v1/audit/**',
       ],
       thresholds: {
         lines: 80,

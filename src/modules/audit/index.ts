@@ -15,3 +15,12 @@ export interface AuditEventRecord {
   readonly occurredAtUtc: string;
   readonly truncatedIp?: string;
 }
+
+export {
+  listAuditEvents,
+  recordAuditEvent,
+  truncateIpAddress,
+  type ListAuditEventsOptions,
+  type RecordAuditEventInput,
+  type StoredAuditEvent,
+} from './application/audit-service';

@@ -23,6 +23,7 @@ export default defineConfig({
         'src/modules/core/application/**/*.ts',
         'src/modules/catalog/application/**/*.ts',
         'src/modules/booking/application/**/*.ts',
+        'src/modules/crm/application/**/*.ts',
         'src/app/api/v1/iam/**/*.ts',
         'src/app/api/v1/memberships/**/*.ts',
         'src/app/api/v1/audit/**/*.ts',
@@ -30,6 +31,7 @@ export default defineConfig({
         'src/app/api/v1/services/**/*.ts',
         'src/app/api/v1/availability/**/*.ts',
         'src/app/api/v1/appointments/**/*.ts',
+        'src/app/api/v1/customers/**/*.ts',
       ],
       thresholds: {
         lines: 75,

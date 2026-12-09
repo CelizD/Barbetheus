@@ -594,6 +594,110 @@ paths:
           description: Cita cancelada
         '409':
           description: INVALID_STATE_TRANSITION
+  /customers:
+    get:
+      operationId: searchCustomers
+      summary: Buscar clientes con límite acotado y enmascaramiento de PII por rol (FR-007, SEC-007)
+      tags:
+        - CRM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Lista de clientes acotada
+    post:
+      operationId: createCustomer
+      summary: Crear expediente de cliente con cuenta de puntos y consentimientos iniciales
+      tags:
+        - CRM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Cliente creado y auditado
+  /customers/{customerId}/consents:
+    put:
+      operationId: updateCustomerConsent
+      summary: Actualizar consentimiento independiente por canal y finalidad (BR-022, SEC-008)
+      tags:
+        - CRM
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Consentimiento actualizado con evidencia y auditoría
+  /customers/{customerId}/export:
+    get:
+      operationId: exportCustomerData
+      summary: Exportar expediente del titular (requiere customer.export + MFA + reautenticación, SEC-009)
+      tags:
+        - CRM
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Paquete de exportación auditado
+  /customers/{customerId}/anonymize:
+    post:
+      operationId: anonymizeCustomer
+      summary: Anonimizar PII del cliente de forma idempotente preservando agregados (BR-023, SEC-009)
+      tags:
+        - CRM
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Cliente anonimizado y auditado
+  /customers/{customerId}/loyalty:
+    post:
+      operationId: applyCustomerLoyaltyPoints
+      summary: Acumular o redimir puntos atómicamente con Idempotency-Key sin saldo negativo (FR-012, BR-055)
+      tags:
+        - CRM
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Movimiento inmutable registrado
+        '422':
+          description: Saldo insuficiente (BR-055)
 components:
   securitySchemes:
     BearerAuth:

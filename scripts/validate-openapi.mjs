@@ -30,6 +30,7 @@ for (const requiredPath of [
   '/branches',
   '/services',
   '/availability',
+  '/customers',
 ]) {
   if (!doc.paths?.[requiredPath]?.get) {
     errors.push(`Missing GET operation for path ${requiredPath}.`);

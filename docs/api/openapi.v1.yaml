@@ -1,0 +1,221 @@
+openapi: 3.1.0
+info:
+  title: BARBETHEUS API
+  version: 1.0.0-phase-01
+  summary: Contrato base REST/JSON v1 de BARBETHEUS (ADR-006)
+  description: >-
+    Contrato ejecutable OpenAPI 3.1 para BARBETHEUS. En Fase 01 establece los
+    esquemas canónicos (dinero en unidades menores, paginación por cursor,
+    errores uniformes y cabeceras estándar) y los endpoints operativos de salud
+    y preparación.
+servers:
+  - url: /api/v1
+    description: Ruta base versionada v1
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Verificar liveness de la aplicación
+      tags:
+        - System
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/AcceptLanguageHeader'
+      responses:
+        '200':
+          description: Servicio operativo
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdResponseHeader'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [service, status, release, env, timestamp]
+                    properties:
+                      service:
+                        type: string
+                        const: barbetheus
+                      status:
+                        type: string
+                        enum: [ok]
+                      release:
+                        type: string
+                      env:
+                        type: string
+                        enum: [local, preview, staging, production]
+                      timestamp:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ApiMeta'
+  /ready:
+    get:
+      operationId: getReadiness
+      summary: Verificar readiness de adaptadores y configuración
+      tags:
+        - System
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/AcceptLanguageHeader'
+      responses:
+        '200':
+          description: Servicio listo o en modo degradado permitido
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdResponseHeader'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [service, status, release, env, timestamp, checks, featureFlags]
+                    properties:
+                      service:
+                        type: string
+                        const: barbetheus
+                      status:
+                        type: string
+                        enum: [ready, degraded]
+                      release:
+                        type: string
+                      env:
+                        type: string
+                        enum: [local, preview, staging, production]
+                      timestamp:
+                        type: string
+                        format: date-time
+                      checks:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/AdapterHealthCheck'
+                      featureFlags:
+                        type: object
+                        additionalProperties:
+                          type: boolean
+                  meta:
+                    $ref: '#/components/schemas/ApiMeta'
+        '503':
+          description: Dependencia autoritativa no disponible
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdResponseHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+components:
+  parameters:
+    RequestIdHeader:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: Identificador de correlación aceptado o generado por el servidor.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    AcceptLanguageHeader:
+      name: Accept-Language
+      in: header
+      required: false
+      description: Idioma preferido para mensajes legibles (`es` o `en`). Los códigos de error no se traducen.
+      schema:
+        type: string
+        default: es
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Clave obligatoria para operaciones mutables con efectos (reservas, pagos, caja, inventario, comisiones).
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    IfMatchHeader:
+      name: If-Match
+      in: header
+      required: false
+      description: Versión/ETag para control de concurrencia optimista.
+      schema:
+        type: string
+  headers:
+    RequestIdResponseHeader:
+      description: Identificador de correlación devuelto en cada respuesta.
+      schema:
+        type: string
+  schemas:
+    ApiMeta:
+      type: object
+      required: [requestId]
+      properties:
+        requestId:
+          type: string
+    CursorPage:
+      type: object
+      required: [nextCursor, hasMore]
+      properties:
+        nextCursor:
+          type: [string, 'null']
+        hasMore:
+          type: boolean
+    Money:
+      type: object
+      description: Importe en unidades menores enteras + código ISO 4217 (ADR-004).
+      required: [amount, currency]
+      properties:
+        amount:
+          type: integer
+          format: int64
+          examples: [12500]
+        currency:
+          type: string
+          enum: [MXN, USD]
+    AdapterHealthCheck:
+      type: object
+      required: [adapter, state, authority, detail]
+      properties:
+        adapter:
+          type: string
+          enum: [postgres, redis, payments, messaging]
+        state:
+          type: string
+          enum: [ready, degraded, unconfigured]
+        authority:
+          type: boolean
+        detail:
+          type: string
+    ErrorDetail:
+      type: object
+      required: [issue]
+      properties:
+        field:
+          type: string
+        issue:
+          type: string
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details, requestId]
+          properties:
+            code:
+              type: string
+              examples: [VALIDATION_ERROR, SERVICE_UNAVAILABLE]
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                $ref: '#/components/schemas/ErrorDetail'
+            requestId:
+              type: string

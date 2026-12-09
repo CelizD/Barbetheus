@@ -59,6 +59,7 @@ for (const requiredPostPath of [
   '/exports',
   '/subscriptions/check',
   '/sync/push',
+  '/assistant/query',
 ]) {
   if (!doc.paths?.[requiredPostPath]?.post) {
     errors.push(`Missing POST operation for path ${requiredPostPath}.`);

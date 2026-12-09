@@ -1126,6 +1126,21 @@ paths:
       responses:
         '200':
           description: Resultado individual por comando (accepted, already_applied, conflict, forbidden)
+  /assistant/query:
+    post:
+      operationId: queryAdvisoryAssistant
+      summary: Consultar asistente analítico de solo lectura con fuentes y periodo visibles; nunca ejecuta acciones críticas (FR-018, BR-071)
+      tags:
+        - Assistant
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Respuesta consultiva con citas de fuente/periodo o rechazo explícito BR-071
+        '403':
+          description: Permiso report.read insuficiente
 components:
   securitySchemes:
     BearerAuth:

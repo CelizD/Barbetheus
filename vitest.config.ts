@@ -49,6 +49,8 @@ export default defineConfig({
         'src/app/api/v1/commission-calculations/**',
         'src/app/api/v1/commission-batches/**',
         'src/app/api/v1/inventory/**',
+        'src/app/api/v1/public/**',
+        'src/app/book/**',
       ],
       thresholds: {
         lines: 80,

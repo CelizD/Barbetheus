@@ -33,3 +33,17 @@ export {
   type CreateResourceInput,
   type ResourceRecord,
 } from './application/branch-service';
+
+export {
+  contrastRatio,
+  relativeLuminance,
+  safeBrandingSchema,
+  validateSafeBranding,
+  type SafeBrandingInput,
+} from './domain/branding';
+
+export {
+  getPublicPortalCatalog,
+  upsertPortalBranding,
+  type PublicPortalCatalog,
+} from './application/public-portal-service';

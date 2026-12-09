@@ -36,3 +36,20 @@ export {
   type ReportQueryInput,
   type SalesAndProfitabilityReport,
 } from './application/reporting-service';
+
+export {
+  buildGroundedAdvisoryResponse,
+  buildRefusalResponse,
+  classifyAdvisoryTopic,
+  detectProhibitedMutationIntent,
+  type AdvisoryAssistantResponse,
+  type AdvisorySourceCitation,
+  type AdvisoryTopic,
+} from './domain/assistant';
+
+export {
+  assistantQuerySchema,
+  queryAdvisoryAssistant,
+  type AssistantAuditMeta,
+  type AssistantQueryInput,
+} from './application/assistant-service';

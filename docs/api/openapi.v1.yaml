@@ -850,6 +850,76 @@ paths:
           description: Lote pagado y auditado
         '409':
           description: Cálculo ya incluido en otro lote (BR-046)
+  /inventory:
+    get:
+      operationId: getStockLevels
+      summary: Consultar existencias derivadas de movimientos inmutables y alertas de stock bajo (FR-011, BR-050)
+      tags:
+        - Inventory
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: locationId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Existencias actuales y mercancía en tránsito entrante
+  /inventory/movements:
+    post:
+      operationId: recordStockMovement
+      summary: Registrar movimiento inmutable de inventario con Idempotency-Key (BR-050..BR-052)
+      tags:
+        - Inventory
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Movimiento registrado
+        '422':
+          description: Stock negativo bloqueado (BR-052)
+  /inventory/transfers:
+    post:
+      operationId: initiateInventoryTransfer
+      summary: Iniciar transferencia (descuenta origen; en tránsito no cuenta en destino, BR-053)
+      tags:
+        - Inventory
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Transferencia en tránsito iniciada
+  /inventory/transfers/{transferId}/receive:
+    post:
+      operationId: receiveInventoryTransfer
+      summary: Recibir transferencia en destino registrando transfer_in vinculado (BR-053)
+      tags:
+        - Inventory
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: transferId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Transferencia recibida
+        '409':
+          description: Transferencia ya recibida o cancelada
 components:
   securitySchemes:
     BearerAuth:

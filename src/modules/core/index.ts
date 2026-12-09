@@ -47,3 +47,29 @@ export {
   upsertPortalBranding,
   type PublicPortalCatalog,
 } from './application/public-portal-service';
+
+export {
+  SAAS_PLAN_CATALOG,
+  SUSPENSION_PRESERVED_ACTIONS,
+  assertSubscriptionAllows,
+  classifySubscriptionTransition,
+  evaluateSubscriptionGate,
+  type SaasPlanCode,
+  type SaasPlanDefinition,
+  type SaasSubscriptionStatus,
+  type SubscriptionGateResult,
+  type SubscriptionSnapshot,
+  type TenantUsageSnapshot,
+} from './domain/subscription';
+
+export {
+  assertPlanAllowsOperation,
+  checkSubscriptionOperation,
+  checkSubscriptionOperationSchema,
+  getTenantSubscription,
+  upsertSubscriptionSchema,
+  upsertTenantSubscription,
+  type SubscriptionAuditMeta,
+  type SubscriptionView,
+  type UpsertSubscriptionInput,
+} from './application/subscription-service';

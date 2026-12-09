@@ -34,6 +34,7 @@ for (const requiredPath of [
   '/inventory',
   '/public/{slug}/catalog',
   '/reports',
+  '/subscriptions',
 ]) {
   if (!doc.paths?.[requiredPath]?.get) {
     errors.push(`Missing GET operation for path ${requiredPath}.`);
@@ -55,6 +56,7 @@ for (const requiredPostPath of [
   '/messages/outbox/dispatch',
   '/webhooks/provider',
   '/exports',
+  '/subscriptions/check',
 ]) {
   if (!doc.paths?.[requiredPostPath]?.post) {
     errors.push(`Missing POST operation for path ${requiredPostPath}.`);

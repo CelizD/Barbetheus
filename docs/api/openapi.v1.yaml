@@ -1053,6 +1053,46 @@ paths:
           description: CSV generado y auditado
         '403':
           description: Permiso insuficiente o MFA requerido (SEC-005)
+  /subscriptions:
+    get:
+      operationId: getTenantSubscription
+      summary: Consultar suscripción SaaS actual, límites de plan, uso vivo y estado de retención (FR-017)
+      tags:
+        - Subscriptions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Estado de suscripción y uso actual
+    put:
+      operationId: upsertTenantSubscription
+      summary: Cambiar plan o estado de suscripción sin borrar datos históricos (BR-069, BR-070)
+      tags:
+        - Subscriptions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Suscripción actualizada y auditada
+  /subscriptions/check:
+    post:
+      operationId: checkSubscriptionOperation
+      summary: Validar en servidor si el plan y estado permiten una operación o cuota (BR-003, BR-069, BR-070)
+      tags:
+        - Subscriptions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Operación permitida
+        '422':
+          description: Límite de plan excedido o suscripción suspendida
 components:
   securitySchemes:
     BearerAuth:

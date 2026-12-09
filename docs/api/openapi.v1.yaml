@@ -319,6 +319,188 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /branches:
+    get:
+      operationId: listBranches
+      summary: Listar sucursales activas del tenant (FR-001)
+      tags:
+        - Core
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Lista de sucursales
+    post:
+      operationId: createBranch
+      summary: Crear sucursal con zona IANA y moneda (FR-001, BR-001)
+      tags:
+        - Core
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Sucursal creada y auditada
+  /branches/{branchId}/resources:
+    get:
+      operationId: listBranchResources
+      summary: Listar recursos/empleados de una sucursal
+      tags:
+        - Core
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: branchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Lista de recursos
+    post:
+      operationId: createBranchResource
+      summary: Registrar barbero, silla o sala en la sucursal
+      tags:
+        - Core
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: branchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Recurso creado y auditado
+  /branches/{branchId}/hours:
+    get:
+      operationId: listBranchHours
+      summary: Listar horarios semanales de sucursal o recurso (FR-004)
+      tags:
+        - Core
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: branchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Horarios semanales
+    post:
+      operationId: createBranchHour
+      summary: Registrar horario semanal (end_time > start_time)
+      tags:
+        - Core
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: branchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Horario creado
+  /branches/{branchId}/closures:
+    get:
+      operationId: listBranchClosures
+      summary: Listar bloqueos, cierres y ausencias en UTC (FR-004)
+      tags:
+        - Core
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: branchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Lista de bloqueos/cierres
+    post:
+      operationId: createBranchClosure
+      summary: Registrar cierre o bloqueo (end_at > start_at, DB-003)
+      tags:
+        - Core
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: branchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Bloqueo creado
+  /services:
+    get:
+      operationId: listServices
+      summary: Listar catálogo de servicios con versión vigente (FR-003)
+      tags:
+        - Catalog
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Lista de servicios con su versión vigente
+    post:
+      operationId: createService
+      summary: Crear servicio versionado (BR-004)
+      tags:
+        - Catalog
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Servicio y versión 1 creados
+        '422':
+          description: Incumplimiento de regla de negocio (p.ej. BR-004 sin sucursales habilitadas)
+  /services/{serviceId}/versions:
+    post:
+      operationId: createServiceVersion
+      summary: Crear nueva versión inmutable de precio/duración (BR-005)
+      tags:
+        - Catalog
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: serviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Nueva versión creada sin alterar el histórico
 components:
   securitySchemes:
     BearerAuth:

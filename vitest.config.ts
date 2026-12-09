@@ -56,6 +56,7 @@ export default defineConfig({
         'src/app/api/v1/reports/**',
         'src/app/api/v1/exports/**',
         'src/app/api/v1/subscriptions/**',
+        'src/app/api/v1/sync/**',
         'src/app/book/**',
       ],
       thresholds: {

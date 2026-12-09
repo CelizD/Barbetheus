@@ -1093,6 +1093,39 @@ paths:
           description: Operación permitida
         '422':
           description: Límite de plan excedido o suscripción suspendida
+  /sync/changes:
+    get:
+      operationId: pullSyncChanges
+      summary: Descargar cambios incrementales autorizados y tombstones con cursor opaco (FR-016, OFFLINE_ARCHITECTURE.md §4)
+      tags:
+        - Sync
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Cambios ordenados, tombstones y nextCursor
+        '403':
+          description: 'Acceso revocado (incluye X-Sync-Purge-Required: true)'
+  /sync/push:
+    post:
+      operationId: pushSyncBatch
+      summary: Enviar lote limitado de comandos offline con idempotencia por operationId y conflictos explícitos (BR-064..BR-066)
+      tags:
+        - Sync
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Resultado individual por comando (accepted, already_applied, conflict, forbidden)
 components:
   securitySchemes:
     BearerAuth:

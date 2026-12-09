@@ -37,7 +37,15 @@ for (const requiredPath of [
   }
 }
 
-for (const requiredPostPath of ['/appointments', '/sales', '/cash-sessions']) {
+for (const requiredPostPath of [
+  '/appointments',
+  '/sales',
+  '/cash-sessions',
+  '/finance/journal-entries',
+  '/commission-plans',
+  '/commission-calculations',
+  '/commission-batches',
+]) {
   if (!doc.paths?.[requiredPostPath]?.post) {
     errors.push(`Missing POST operation for path ${requiredPostPath}.`);
   }

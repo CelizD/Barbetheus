@@ -1,10 +1,14 @@
-import type { CurrencyCode } from '@/shared/kernel/money';
+export {
+  assertBalancedJournalLines,
+  buildSalePaidJournalLines,
+  type JournalLineInput,
+  type LedgerEntrySide,
+} from './domain/ledger';
 
-export type LedgerEntrySide = 'debit' | 'credit';
-
-export interface JournalLineInput {
-  readonly accountCode: string;
-  readonly side: LedgerEntrySide;
-  readonly amount: number;
-  readonly currency: CurrencyCode;
-}
+export {
+  postJournalEntry,
+  postJournalEntrySchema,
+  reverseJournalEntry,
+  type FinanceAuditMeta,
+  type PostJournalEntryInput,
+} from './application/ledger-service';

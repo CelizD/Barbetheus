@@ -792,6 +792,64 @@ paths:
           description: Reembolso inmutable registrado
         '422':
           description: Excede el monto neto capturado (BR-036)
+  /finance/journal-entries:
+    post:
+      operationId: postJournalEntry
+      summary: Registrar asiento contable balanceado e inmutable (DB-005, FIN-003)
+      tags:
+        - Finance
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Asiento balanceado registrado
+        '422':
+          description: Asiento desbalanceado o moneda inconsistente
+  /commission-plans:
+    post:
+      operationId: createCommissionPlan
+      summary: Crear plan de comisiones con versión inicial publicada (FR-010)
+      tags:
+        - Commission
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Plan y versión 1 publicados
+  /commission-calculations:
+    post:
+      operationId: calculateCommissions
+      summary: Calcular y persistir comisiones explicables multiprestador (BR-043)
+      tags:
+        - Commission
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Cálculos persistidos con explicación y auditoría
+  /commission-batches:
+    post:
+      operationId: createAndPayCommissionBatch
+      summary: Liquidar lote de comisiones (un cálculo se paga una sola vez, BR-046)
+      tags:
+        - Commission
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Lote pagado y auditado
+        '409':
+          description: Cálculo ya incluido en otro lote (BR-046)
 components:
   securitySchemes:
     BearerAuth:

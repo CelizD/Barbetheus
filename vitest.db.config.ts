@@ -28,6 +28,7 @@ export default defineConfig({
         'src/modules/finance/application/**/*.ts',
         'src/modules/commission/application/**/*.ts',
         'src/modules/inventory/application/**/*.ts',
+        'src/modules/messaging/application/**/*.ts',
         'src/app/api/v1/iam/**/*.ts',
         'src/app/api/v1/memberships/**/*.ts',
         'src/app/api/v1/audit/**/*.ts',
@@ -44,6 +45,8 @@ export default defineConfig({
         'src/app/api/v1/commission-batches/**/*.ts',
         'src/app/api/v1/inventory/**/*.ts',
         'src/app/api/v1/public/**/*.ts',
+        'src/app/api/v1/messages/**/*.ts',
+        'src/app/api/v1/webhooks/**/*.ts',
       ],
       thresholds: {
         lines: 75,

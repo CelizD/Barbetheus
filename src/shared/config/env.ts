@@ -27,6 +27,11 @@ export const serverEnvSchema = publicEnvSchema.extend({
   DIRECT_DATABASE_URL: z.string().min(1).optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
   REDIS_URL: z.string().min(1).optional(),
+  STRIPE_SECRET_KEY: z.string().min(1).optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
+  RESEND_API_KEY: z.string().min(1).optional(),
+  RESEND_FROM_EMAIL: z.string().email().optional(),
+  WEBHOOK_SIGNING_SECRET: z.string().min(8).optional(),
   FF_PUBLIC_BOOKING_PORTAL: BooleanFlagSchema,
   FF_OFFLINE_SYNC: BooleanFlagSchema,
   FF_ADVISORY_ASSISTANT: BooleanFlagSchema,
@@ -60,6 +65,11 @@ export function parseServerEnv(
     DIRECT_DATABASE_URL: source.DIRECT_DATABASE_URL || undefined,
     SUPABASE_SERVICE_ROLE_KEY: source.SUPABASE_SERVICE_ROLE_KEY || undefined,
     REDIS_URL: source.REDIS_URL || undefined,
+    STRIPE_SECRET_KEY: source.STRIPE_SECRET_KEY || undefined,
+    STRIPE_WEBHOOK_SECRET: source.STRIPE_WEBHOOK_SECRET || undefined,
+    RESEND_API_KEY: source.RESEND_API_KEY || undefined,
+    RESEND_FROM_EMAIL: source.RESEND_FROM_EMAIL || undefined,
+    WEBHOOK_SIGNING_SECRET: source.WEBHOOK_SIGNING_SECRET || undefined,
   });
 
   if (parsed.APP_ENV === 'production') {

@@ -501,6 +501,99 @@ paths:
       responses:
         '201':
           description: Nueva versión creada sin alterar el histórico
+  /availability:
+    get:
+      operationId: searchAvailability
+      summary: Buscar slots disponibles deterministas con slotToken firmado (BOOKING_ENGINE.md §3)
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: serviceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+      responses:
+        '200':
+          description: Lista determinista de slots sin promesa de disponibilidad
+  /appointments:
+    post:
+      operationId: confirmAppointment
+      summary: Confirmar cita transaccionalmente con Idempotency-Key y exclusión GiST (BR-014)
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Cita confirmada y eventos de outbox/auditoría persistidos
+        '409':
+          description: SLOT_UNAVAILABLE o IDEMPOTENCY_MISMATCH
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /appointments/{appointmentId}/reschedule:
+    post:
+      operationId: rescheduleAppointment
+      summary: Reprogramar cita atómicamente (BR-015)
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: appointmentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Cita reprogramada atómicamente
+        '409':
+          description: SLOT_UNAVAILABLE o INVALID_STATE_TRANSITION
+  /appointments/{appointmentId}/cancel:
+    post:
+      operationId: cancelAppointment
+      summary: Cancelar cita liberando el slot y registrando motivo/auditoría (BR-016, BR-018)
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: appointmentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Cita cancelada
+        '409':
+          description: INVALID_STATE_TRANSITION
 components:
   securitySchemes:
     BearerAuth:

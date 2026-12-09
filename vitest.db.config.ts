@@ -50,6 +50,7 @@ export default defineConfig({
         'src/app/api/v1/reports/**/*.ts',
         'src/app/api/v1/exports/**/*.ts',
         'src/app/api/v1/subscriptions/**/*.ts',
+        'src/app/api/v1/sync/**/*.ts',
       ],
       thresholds: {
         lines: 75,

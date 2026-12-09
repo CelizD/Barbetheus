@@ -8,3 +8,27 @@ export interface ConsentPreference {
   readonly granted: boolean;
   readonly updatedAtUtc: string;
 }
+
+export {
+  maskCustomerForRole,
+  maskEmail,
+  maskPhone,
+  type RawCustomerRecord,
+} from './domain/privacy';
+
+export {
+  anonymizeCustomer,
+  applyLoyaltyPoints,
+  applyLoyaltyPointsSchema,
+  createCustomer,
+  createCustomerSchema,
+  exportCustomerData,
+  searchCustomers,
+  updateConsent,
+  updateConsentSchema,
+  type ApplyLoyaltyPointsInput,
+  type CreateCustomerInput,
+  type CrmAuditMeta,
+  type CustomerExportBundle,
+  type UpdateConsentInput,
+} from './application/crm-service';

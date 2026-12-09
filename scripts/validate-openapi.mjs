@@ -29,10 +29,15 @@ for (const requiredPath of [
   '/audit/events',
   '/branches',
   '/services',
+  '/availability',
 ]) {
   if (!doc.paths?.[requiredPath]?.get) {
     errors.push(`Missing GET operation for path ${requiredPath}.`);
   }
+}
+
+if (!doc.paths?.['/appointments']?.post) {
+  errors.push('Missing POST operation for path /appointments.');
 }
 
 for (const requiredSchema of [

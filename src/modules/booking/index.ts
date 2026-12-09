@@ -1,16 +1,37 @@
-/**
- * Canonical appointment states (MASTER_SPECIFICATION.md §6).
- */
-export const APPOINTMENT_STATUSES = [
-  'hold',
-  'pending',
-  'confirmed',
-  'checked_in',
-  'in_service',
-  'completed',
-  'cancelled',
-  'no_show',
-  'expired',
-] as const;
+export {
+  APPOINTMENT_STATUSES,
+  TERMINAL_APPOINTMENT_STATUSES,
+  assertAppointmentTransition,
+  canTransitionAppointment,
+  isTerminalAppointmentStatus,
+  type AppointmentStatus,
+} from './domain/state-machine';
 
-export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
+export {
+  computeAvailableSlots,
+  intervalsOverlap,
+  signSlotToken,
+  verifySlotToken,
+  type CandidateSlot,
+  type ComputeSlotsInput,
+  type SlotTokenPayload,
+  type UtcInterval,
+} from './domain/availability';
+
+export {
+  availabilityQuerySchema,
+  cancelAppointmentSchema,
+  confirmAppointment,
+  confirmAppointmentSchema,
+  rescheduleAppointment,
+  rescheduleAppointmentSchema,
+  searchAvailability,
+  transitionAppointmentStatus,
+  type AppointmentView,
+  type AvailabilityQueryInput,
+  type AvailableSlotView,
+  type BookingCommandMeta,
+  type CancelAppointmentInput,
+  type ConfirmAppointmentInput,
+  type RescheduleAppointmentInput,
+} from './application/booking-service';

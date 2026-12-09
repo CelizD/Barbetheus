@@ -34,6 +34,7 @@ export default defineConfig({
         'src/modules/finance/application/**',
         'src/modules/commission/application/**',
         'src/modules/inventory/application/**',
+        'src/modules/messaging/application/**',
         'src/app/api/v1/iam/**',
         'src/app/api/v1/memberships/**',
         'src/app/api/v1/audit/**',
@@ -50,6 +51,8 @@ export default defineConfig({
         'src/app/api/v1/commission-batches/**',
         'src/app/api/v1/inventory/**',
         'src/app/api/v1/public/**',
+        'src/app/api/v1/messages/**',
+        'src/app/api/v1/webhooks/**',
         'src/app/book/**',
       ],
       thresholds: {

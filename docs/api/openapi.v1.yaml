@@ -938,6 +938,62 @@ paths:
           description: Marca segura, sucursales activas y servicios publicados con Cache-Control público
         '404':
           description: Tenant no encontrado o portal público deshabilitado
+  /messages/templates:
+    post:
+      operationId: createMessageTemplate
+      summary: Crear nueva versión activa de plantilla de notificación sin HTML/JS (FR-013, BR-060)
+      tags:
+        - Messaging
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Plantilla versionada creada
+  /messages/send:
+    post:
+      operationId: enqueueMessage
+      summary: Encolar notificación en outbox respetando bajas de marketing y deduplicación (BR-061, BR-063)
+      tags:
+        - Messaging
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Mensaje encolado en outbox o suprimido por baja de marketing
+        '200':
+          description: Recordatorio deduplicado (BR-061)
+  /messages/outbox/dispatch:
+    post:
+      operationId: recordDeliveryAttempt
+      summary: Registrar intento inmutable de entrega con retroceso exponencial o fallo permanente (BR-062)
+      tags:
+        - Messaging
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Intento de entrega registrado
+  /webhooks/provider:
+    post:
+      operationId: ingestSignedWebhook
+      summary: Recibir webhook firmado con HMAC-SHA256, ventana anti-replay y reconciliación idempotente (ADR-006, SEC-008)
+      tags:
+        - Webhooks
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '202':
+          description: Webhook verificado y reconciliado
+        '200':
+          description: Webhook duplicado ignorado sin doble efecto
+        '401':
+          description: Firma HMAC inválida o timestamp fuera de ventana
 components:
   securitySchemes:
     BearerAuth:

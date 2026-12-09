@@ -49,6 +49,10 @@ for (const requiredPostPath of [
   '/commission-batches',
   '/inventory/movements',
   '/inventory/transfers',
+  '/messages/templates',
+  '/messages/send',
+  '/messages/outbox/dispatch',
+  '/webhooks/provider',
 ]) {
   if (!doc.paths?.[requiredPostPath]?.post) {
     errors.push(`Missing POST operation for path ${requiredPostPath}.`);

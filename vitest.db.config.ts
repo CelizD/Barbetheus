@@ -43,6 +43,7 @@ export default defineConfig({
         'src/app/api/v1/commission-calculations/**/*.ts',
         'src/app/api/v1/commission-batches/**/*.ts',
         'src/app/api/v1/inventory/**/*.ts',
+        'src/app/api/v1/public/**/*.ts',
       ],
       thresholds: {
         lines: 75,

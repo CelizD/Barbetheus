@@ -920,6 +920,24 @@ paths:
           description: Transferencia recibida
         '409':
           description: Transferencia ya recibida o cancelada
+  /public/{slug}/catalog:
+    get:
+      operationId: getPublicPortalCatalog
+      summary: Resolver catálogo público y marca segura por slug sin PII de clientes (FR-015, SEC-003)
+      tags:
+        - PublicPortal
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$'
+      responses:
+        '200':
+          description: Marca segura, sucursales activas y servicios publicados con Cache-Control público
+        '404':
+          description: Tenant no encontrado o portal público deshabilitado
 components:
   securitySchemes:
     BearerAuth:

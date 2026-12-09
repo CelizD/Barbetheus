@@ -698,6 +698,100 @@ paths:
           description: Movimiento inmutable registrado
         '422':
           description: Saldo insuficiente (BR-055)
+  /cash-sessions:
+    post:
+      operationId: openCashSession
+      summary: Abrir sesión de caja (única sesión abierta por cajón, BR-038)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Sesión abierta con ETag
+        '409':
+          description: Ya existe sesión abierta en el cajón
+  /cash-sessions/{sessionId}/close:
+    post:
+      operationId: closeCashSession
+      summary: Cerrar sesión de caja con ETag If-Match y diferencia auditada (BR-039)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IfMatchHeader'
+      responses:
+        '200':
+          description: Caja cerrada y auditada
+        '409':
+          description: Ya cerrada o conflicto de versión ETag
+  /sales:
+    post:
+      operationId: createSale
+      summary: Crear venta POS con líneas congeladas e invariante FIN-001 (FR-008)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Venta creada
+  /sales/{saleId}/payments:
+    post:
+      operationId: captureSalePayment
+      summary: Capturar pago idempotente (BR-035, SEC-006)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: saleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Pago capturado
+        '409':
+          description: IDEMPOTENCY_MISMATCH o estado inválido
+  /sales/{saleId}/refunds:
+    post:
+      operationId: refundSale
+      summary: Emitir reembolso compensatorio con sales.refund + MFA + motivo (BR-036, BR-037)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: saleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Reembolso inmutable registrado
+        '422':
+          description: Excede el monto neto capturado (BR-036)
 components:
   securitySchemes:
     BearerAuth:

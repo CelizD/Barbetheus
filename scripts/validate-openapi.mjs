@@ -37,8 +37,10 @@ for (const requiredPath of [
   }
 }
 
-if (!doc.paths?.['/appointments']?.post) {
-  errors.push('Missing POST operation for path /appointments.');
+for (const requiredPostPath of ['/appointments', '/sales', '/cash-sessions']) {
+  if (!doc.paths?.[requiredPostPath]?.post) {
+    errors.push(`Missing POST operation for path ${requiredPostPath}.`);
+  }
 }
 
 for (const requiredSchema of [

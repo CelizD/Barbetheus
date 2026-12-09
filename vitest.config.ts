@@ -30,6 +30,7 @@ export default defineConfig({
         'src/modules/catalog/application/**',
         'src/modules/booking/application/**',
         'src/modules/crm/application/**',
+        'src/modules/sales/application/**',
         'src/app/api/v1/iam/**',
         'src/app/api/v1/memberships/**',
         'src/app/api/v1/audit/**',
@@ -38,6 +39,8 @@ export default defineConfig({
         'src/app/api/v1/availability/**',
         'src/app/api/v1/appointments/**',
         'src/app/api/v1/customers/**',
+        'src/app/api/v1/sales/**',
+        'src/app/api/v1/cash-sessions/**',
       ],
       thresholds: {
         lines: 80,

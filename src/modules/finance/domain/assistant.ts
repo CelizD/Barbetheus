@@ -28,7 +28,7 @@ export function detectProhibitedMutationIntent(prompt: string): boolean {
 export function classifyAdvisoryTopic(prompt: string): AdvisoryTopic {
   const lower = prompt.toLowerCase();
   const asksSales =
-    /(venta|ingreso|rentabilidad|margen|comisi[oó]n|reembolso|sales|revenue|profit|margin|ledger)/.test(
+    /(venta|vendid|ingreso|rentabilidad|margen|comisi[oó]n|reembolso|sales|revenue|profit|margin|ledger)/.test(
       lower,
     );
   const asksOccupancy =

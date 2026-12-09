@@ -50,6 +50,9 @@ jobs:
       - name: Validate OpenAPI 3.1 contract
         run: pnpm openapi:validate
 
+      - name: Run production release preflight
+        run: pnpm preflight
+
       - name: Run unit & API contract tests with coverage
         run: pnpm test:ci
 

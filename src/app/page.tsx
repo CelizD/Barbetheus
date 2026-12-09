@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { DOMAIN_MODULES } from '@/modules/registry';
 import { getMessages, type Locale } from '@/shared/i18n/messages';
 import { Badge } from '@/ui/components/Badge';
@@ -13,7 +14,12 @@ export default function HomePage() {
           <h1 className="bt-brand">{t.app.name}</h1>
           <p className="bt-tagline">{t.app.tagline}</p>
         </div>
-        <Badge tone="success">{t.app.phaseBadge}</Badge>
+        <div className="bt-row">
+          <Badge tone="success">{t.app.phaseBadge}</Badge>
+          <Link href="/admin" className="bt-btn bt-btn-primary">
+            Consola Operativa
+          </Link>
+        </div>
       </header>
 
       <main id="main-content">

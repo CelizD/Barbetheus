@@ -1,0 +1,1075 @@
+'use client';
+
+import { useState } from 'react';
+import { Badge } from '@/ui/components/Badge';
+import { callBarbetheusApi, formatMinorMoney, type AdminSessionCredentials } from './api-client';
+import { getAdminCopy, type AdminSectionId } from './copy';
+
+interface DemoAppointment {
+  readonly id: string;
+  readonly timeLabel: string;
+  readonly customerName: string;
+  readonly serviceName: string;
+  readonly resourceName: string;
+  readonly status: 'confirmed' | 'checked_in' | 'cancelled';
+  readonly version: number;
+}
+
+interface PosCartLine {
+  readonly id: string;
+  readonly description: string;
+  readonly unitPriceMinor: number;
+  readonly taxRateBps: number;
+}
+
+interface CommissionRow {
+  readonly id: string;
+  readonly providerName: string;
+  readonly planLabel: string;
+  readonly baseMinor: number;
+  readonly rateBps: number;
+  readonly commissionMinor: number;
+  readonly batchStatus: 'pending' | 'paid';
+}
+
+interface InventoryRow {
+  readonly id: string;
+  readonly sku: string;
+  readonly name: string;
+  readonly onHand: number;
+  readonly inTransit: number;
+  readonly minThreshold: number;
+}
+
+interface ReportSnapshot {
+  readonly currency: 'MXN' | 'USD';
+  readonly timeZone: string;
+  readonly status: 'final' | 'provisional';
+  readonly accountingSource: string;
+  readonly asOfUtc: string;
+  readonly grossSalesMinor: number;
+  readonly refundsMinor: number;
+  readonly netSalesMinor: number;
+  readonly commissionMinor: number;
+  readonly marginMinor: number;
+  readonly ledgerReconciled: boolean;
+  readonly occupancyPercent: string;
+}
+
+interface AssistantReply {
+  readonly refused: boolean;
+  readonly answer: string;
+  readonly citations: readonly {
+    readonly source: string;
+    readonly timeZone: string;
+    readonly status: string;
+  }[];
+}
+
+const INITIAL_APPOINTMENTS: readonly DemoAppointment[] = [
+  {
+    id: 'appt-101',
+    timeLabel: '10:00 – 10:45',
+    customerName: 'Diego Morales',
+    serviceName: 'Corte Clásico + Navaja',
+    resourceName: 'Mateo R.',
+    status: 'confirmed',
+    version: 1,
+  },
+  {
+    id: 'appt-102',
+    timeLabel: '11:00 – 11:30',
+    customerName: 'Alejandro Silva',
+    serviceName: 'Perfilado de Barba',
+    resourceName: 'Carlos V.',
+    status: 'confirmed',
+    version: 1,
+  },
+];
+
+const INITIAL_COMMISSIONS: readonly CommissionRow[] = [
+  {
+    id: 'com-1',
+    providerName: 'Mateo R.',
+    planLabel: 'Plan Senior v2',
+    baseMinor: 120_000,
+    rateBps: 4_000,
+    commissionMinor: 48_000,
+    batchStatus: 'pending',
+  },
+  {
+    id: 'com-2',
+    providerName: 'Carlos V.',
+    planLabel: 'Plan Base v1',
+    baseMinor: 85_000,
+    rateBps: 3_500,
+    commissionMinor: 29_750,
+    batchStatus: 'pending',
+  },
+];
+
+const INITIAL_INVENTORY: readonly InventoryRow[] = [
+  {
+    id: 'inv-1',
+    sku: 'POM-MAT-100',
+    name: 'Pomada Mate 100g',
+    onHand: 3,
+    inTransit: 10,
+    minThreshold: 5,
+  },
+  {
+    id: 'inv-2',
+    sku: 'ACE-BAR-050',
+    name: 'Aceite de Barba Cedro 50ml',
+    onHand: 14,
+    inTransit: 0,
+    minThreshold: 4,
+  },
+];
+
+const INITIAL_REPORT: ReportSnapshot = {
+  currency: 'MXN',
+  timeZone: 'America/Mexico_City',
+  status: 'provisional',
+  accountingSource: 'finance.journal_lines + sales.sales + commission.calculations',
+  asOfUtc: '2026-12-09T12:00:00.000Z',
+  grossSalesMinor: 245_000,
+  refundsMinor: 15_000,
+  netSalesMinor: 230_000,
+  commissionMinor: 77_750,
+  marginMinor: 152_250,
+  ledgerReconciled: true,
+  occupancyPercent: '78.50%',
+};
+
+const PROHIBITED_ASSISTANT_REGEX =
+  /\b(cobr[aeo]|charge|captur[ae]|pag[aeo]|reembols[aeo]|refund|borr[aeo]|elimin[aeo]|delete|cancel[aeo]|reprogram[aeo]|permisos?|cerrar\s+caja)\b/i;
+
+export interface AdminConsoleProps {
+  readonly initialLocale?: 'es' | 'en';
+  readonly fetchImpl?: typeof fetch;
+}
+
+export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsoleProps) {
+  const [locale, setLocale] = useState<'es' | 'en'>(initialLocale);
+  const [activeSection, setActiveSection] = useState<AdminSectionId>('agenda');
+  const [branchName, setBranchName] = useState('Sucursal Roma Norte');
+  const [timeZone] = useState('America/Mexico_City');
+
+  // Optional live API session kept strictly in React memory (never persisted)
+  const [showConnect, setShowConnect] = useState(false);
+  const [tenantInput, setTenantInput] = useState('');
+  const [tokenInput, setTokenInput] = useState('');
+  const [liveSession, setLiveSession] = useState<AdminSessionCredentials | null>(null);
+  const [feedback, setFeedback] = useState<{
+    tone: 'success' | 'warning' | 'danger';
+    text: string;
+  } | null>(null);
+
+  // Domain states
+  const [appointments, setAppointments] =
+    useState<readonly DemoAppointment[]>(INITIAL_APPOINTMENTS);
+  const [cart, setCart] = useState<readonly PosCartLine[]>([
+    {
+      id: 'line-1',
+      description: 'Corte Clásico + Navaja',
+      unitPriceMinor: 35_000,
+      taxRateBps: 1_600,
+    },
+  ]);
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card_tokenized' | 'transfer'>(
+    'card_tokenized',
+  );
+  const [cashOpen, setCashOpen] = useState(true);
+  const [submittingPos, setSubmittingPos] = useState(false);
+
+  const [commissions, setCommissions] = useState<readonly CommissionRow[]>(INITIAL_COMMISSIONS);
+  const [inventory, setInventory] = useState<readonly InventoryRow[]>(INITIAL_INVENTORY);
+  const [report, setReport] = useState<ReportSnapshot>(INITIAL_REPORT);
+
+  const [prompt, setPrompt] = useState('');
+  const [assistantReply, setAssistantReply] = useState<AssistantReply | null>(null);
+
+  const t = getAdminCopy(locale);
+
+  // Exact integer minor-unit POS totals (FIN-001)
+  const subtotalMinor = cart.reduce((acc, item) => acc + item.unitPriceMinor, 0);
+  const taxMinor = cart.reduce(
+    (acc, item) => acc + Math.round((item.unitPriceMinor * item.taxRateBps) / 10_000),
+    0,
+  );
+  const totalMinor = subtotalMinor + taxMinor;
+
+  function handleConnectSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (tenantInput.trim().length >= 8 && tokenInput.trim().length >= 8) {
+      setLiveSession({
+        tenantId: tenantInput.trim(),
+        bearerToken: tokenInput.trim(),
+      });
+      setShowConnect(false);
+      setFeedback({ tone: 'success', text: t.modeLive });
+    }
+  }
+
+  async function handleCheckIn(appt: DemoAppointment) {
+    if (liveSession) {
+      const res = await callBarbetheusApi({
+        path: '/sync/push',
+        method: 'POST',
+        session: liveSession,
+        locale,
+        ...(fetchImpl ? { fetchImpl } : {}),
+        body: {
+          commands: [
+            {
+              operationId: crypto.randomUUID(),
+              type: 'appointment.check_in',
+              entityId: appt.id,
+              baseVersion: appt.version,
+              payload: {},
+              deviceId: crypto.randomUUID(),
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        },
+      });
+      if (!res.ok) {
+        setFeedback({ tone: 'danger', text: `${res.errorCode}: ${res.errorMessage}` });
+        return;
+      }
+    }
+    setAppointments((prev) =>
+      prev.map((a) =>
+        a.id === appt.id ? { ...a, status: 'checked_in', version: a.version + 1 } : a,
+      ),
+    );
+    setFeedback({ tone: 'success', text: t.agenda.checkedInMsg });
+  }
+
+  async function handleCancelAppointment(appt: DemoAppointment) {
+    if (liveSession) {
+      const res = await callBarbetheusApi({
+        path: `/appointments/${appt.id}/cancel`,
+        method: 'POST',
+        session: liveSession,
+        locale,
+        ...(fetchImpl ? { fetchImpl } : {}),
+        body: { reason: 'admin_console_cancel' },
+      });
+      if (!res.ok) {
+        setFeedback({ tone: 'danger', text: `${res.errorCode}: ${res.errorMessage}` });
+        return;
+      }
+    }
+    setAppointments((prev) =>
+      prev.map((a) => (a.id === appt.id ? { ...a, status: 'cancelled' } : a)),
+    );
+    setFeedback({ tone: 'warning', text: t.agenda.cancelledMsg });
+  }
+
+  async function handleCapturePayment() {
+    if (submittingPos || cart.length === 0) return;
+    setSubmittingPos(true);
+    try {
+      if (liveSession) {
+        const res = await callBarbetheusApi({
+          path: '/sales',
+          method: 'POST',
+          session: liveSession,
+          locale,
+          idempotencyKey: `ui-pos-${Date.now()}`,
+          ...(fetchImpl ? { fetchImpl } : {}),
+          body: {
+            currency: 'MXN',
+            orderDiscountMinor: 0,
+            lines: cart.map((l) => ({
+              itemType: 'service',
+              description: l.description,
+              quantity: 1,
+              unitPriceMinor: l.unitPriceMinor,
+              lineDiscountMinor: 0,
+              taxRateBps: l.taxRateBps,
+              taxMode: 'exclusive',
+            })),
+          },
+        });
+        if (!res.ok) {
+          setFeedback({ tone: 'danger', text: `${res.errorCode}: ${res.errorMessage}` });
+          return;
+        }
+      }
+      setCart([]);
+      setFeedback({ tone: 'success', text: t.pos.paymentSuccess });
+    } finally {
+      setSubmittingPos(false);
+    }
+  }
+
+  function handleLiquidateBatch() {
+    setCommissions((prev) => prev.map((c) => ({ ...c, batchStatus: 'paid' })));
+    setFeedback({ tone: 'success', text: t.commissions.liquidatedMsg });
+  }
+
+  function handleReceiveStock(rowId: string) {
+    setInventory((prev) =>
+      prev.map((item) =>
+        item.id === rowId
+          ? { ...item, onHand: item.onHand + 5, inTransit: Math.max(0, item.inTransit - 5) }
+          : item,
+      ),
+    );
+    setFeedback({ tone: 'success', text: t.inventory.movementRecorded });
+  }
+
+  async function handleRefreshReports() {
+    if (liveSession) {
+      const from = new Date(Date.now() - 86_400_000 * 30).toISOString();
+      const to = new Date().toISOString();
+      const res = await callBarbetheusApi<{
+        meta: {
+          timeZone: string;
+          currency: 'MXN' | 'USD';
+          status: 'final' | 'provisional';
+          asOfUtc: string;
+          accountingSource: string;
+        };
+        summary: {
+          grossSalesMinor: number;
+          refundsMinor: number;
+          netSalesMinor: number;
+          commissionMinor: number;
+          estimatedOperatingMarginMinor: number;
+          ledgerReconciled: boolean;
+        };
+      }>({
+        path: `/reports?type=sales_and_profitability&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&timeZone=${encodeURIComponent(timeZone)}&currency=MXN`,
+        method: 'GET',
+        session: liveSession,
+        locale,
+        ...(fetchImpl ? { fetchImpl } : {}),
+      });
+      if (res.ok && res.data) {
+        setReport({
+          currency: res.data.meta.currency,
+          timeZone: res.data.meta.timeZone,
+          status: res.data.meta.status,
+          accountingSource: res.data.meta.accountingSource,
+          asOfUtc: res.data.meta.asOfUtc,
+          grossSalesMinor: res.data.summary.grossSalesMinor,
+          refundsMinor: res.data.summary.refundsMinor,
+          netSalesMinor: res.data.summary.netSalesMinor,
+          commissionMinor: res.data.summary.commissionMinor,
+          marginMinor: res.data.summary.estimatedOperatingMarginMinor,
+          ledgerReconciled: res.data.summary.ledgerReconciled,
+          occupancyPercent: report.occupancyPercent,
+        });
+        setFeedback({ tone: 'success', text: t.reports.reconciledOk });
+        return;
+      }
+      setFeedback({ tone: 'danger', text: `${res.errorCode}: ${res.errorMessage}` });
+      return;
+    }
+    setReport((prev) => ({ ...prev, asOfUtc: new Date().toISOString() }));
+    setFeedback({ tone: 'success', text: t.reports.reconciledOk });
+  }
+
+  async function handleExportCsv() {
+    if (liveSession) {
+      const res = await callBarbetheusApi({
+        path: '/exports',
+        method: 'POST',
+        session: liveSession,
+        locale,
+        ...(fetchImpl ? { fetchImpl } : {}),
+        body: {
+          type: 'sales_and_profitability',
+          from: new Date(Date.now() - 86_400_000 * 30).toISOString(),
+          to: new Date().toISOString(),
+          timeZone,
+          currency: report.currency,
+        },
+      });
+      if (!res.ok) {
+        setFeedback({ tone: 'danger', text: `${res.errorCode}: ${res.errorMessage}` });
+        return;
+      }
+    }
+    setFeedback({ tone: 'success', text: t.reports.exportDone });
+  }
+
+  async function handleAskAssistant(queryText: string) {
+    const trimmed = queryText.trim();
+    if (trimmed.length < 3) return;
+    setPrompt(trimmed);
+
+    if (liveSession) {
+      const res = await callBarbetheusApi<AssistantReply>({
+        path: '/assistant/query',
+        method: 'POST',
+        session: liveSession,
+        locale,
+        ...(fetchImpl ? { fetchImpl } : {}),
+        body: {
+          prompt: trimmed,
+          from: new Date(Date.now() - 86_400_000 * 30).toISOString(),
+          to: new Date().toISOString(),
+          timeZone,
+          currency: report.currency,
+          locale,
+        },
+      });
+      if (res.ok && res.data) {
+        setAssistantReply(res.data);
+        return;
+      }
+      setFeedback({ tone: 'danger', text: `${res.errorCode}: ${res.errorMessage}` });
+      return;
+    }
+
+    if (PROHIBITED_ASSISTANT_REGEX.test(trimmed)) {
+      setAssistantReply({
+        refused: true,
+        answer: t.assistant.refusedBanner,
+        citations: [],
+      });
+      return;
+    }
+
+    const netFormatted = formatMinorMoney(report.netSalesMinor, report.currency, locale);
+    const marginFormatted = formatMinorMoney(report.marginMinor, report.currency, locale);
+    setAssistantReply({
+      refused: false,
+      answer:
+        locale === 'en'
+          ? `Net sales: ${netFormatted}, operating margin: ${marginFormatted}, schedule occupancy: ${report.occupancyPercent}. Ledger reconciled: yes.`
+          : `Ventas netas: ${netFormatted}, margen operativo estimado: ${marginFormatted}, ocupación de agenda: ${report.occupancyPercent}. Libro contable conciliado: sí.`,
+      citations: [
+        {
+          source: report.accountingSource,
+          timeZone: report.timeZone,
+          status: report.status,
+        },
+      ],
+    });
+  }
+
+  const sections: readonly AdminSectionId[] = [
+    'agenda',
+    'pos',
+    'commissions',
+    'inventory',
+    'reports',
+    'assistant',
+  ];
+
+  return (
+    <div className="bt-admin-layout">
+      <aside className="bt-sidebar" aria-label={t.navLabel}>
+        <div>
+          <p className="bt-sidebar-brand">BARBETHEUS</p>
+          <p className="bt-sidebar-sub">{t.brandSub}</p>
+        </div>
+
+        <nav aria-label={t.navLabel}>
+          <ul className="bt-nav-list">
+            {sections.map((sectionId) => (
+              <li key={sectionId}>
+                <button
+                  type="button"
+                  className="bt-nav-btn"
+                  aria-current={activeSection === sectionId ? 'page' : undefined}
+                  onClick={() => {
+                    setActiveSection(sectionId);
+                    setFeedback(null);
+                  }}
+                >
+                  <span>{t.nav[sectionId]}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </aside>
+
+      <div className="bt-admin-main">
+        <header className="bt-context-bar">
+          <div className="bt-context-group">
+            <label className="bt-field">
+              <span className="bt-label">{t.branchLabel}</span>
+              <select
+                className="bt-select"
+                value={branchName}
+                onChange={(e) => setBranchName(e.target.value)}
+                aria-label={t.branchLabel}
+              >
+                <option value="Sucursal Roma Norte">Sucursal Roma Norte</option>
+                <option value="Sucursal Condesa">Sucursal Condesa</option>
+                <option value="Sucursal Polanco">Sucursal Polanco</option>
+              </select>
+            </label>
+            <Badge tone="neutral">
+              {t.tzLabel}: {timeZone}
+            </Badge>
+            <Badge tone={liveSession ? 'success' : 'warning'}>
+              {liveSession ? t.modeLive : t.modeDemo}
+            </Badge>
+          </div>
+
+          <div className="bt-context-group">
+            <button
+              type="button"
+              className="bt-btn"
+              onClick={() => setLocale((prev) => (prev === 'es' ? 'en' : 'es'))}
+            >
+              {locale === 'es' ? 'EN' : 'ES'}
+            </button>
+            {liveSession ? (
+              <button
+                type="button"
+                className="bt-btn"
+                onClick={() => {
+                  setLiveSession(null);
+                  setTokenInput('');
+                }}
+              >
+                {t.disconnectBtn}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="bt-btn bt-btn-primary"
+                onClick={() => setShowConnect((v) => !v)}
+              >
+                {t.connectBtn}
+              </button>
+            )}
+          </div>
+        </header>
+
+        <main id="main-content" className="bt-admin-content">
+          {showConnect && !liveSession && (
+            <form
+              className="bt-card bt-stack"
+              style={{ marginBottom: '24px' }}
+              onSubmit={handleConnectSubmit}
+            >
+              <div className="bt-row">
+                <label className="bt-field" style={{ flex: 1 }}>
+                  <span className="bt-label">{t.tenantLabel}</span>
+                  <input
+                    className="bt-input"
+                    value={tenantInput}
+                    onChange={(e) => setTenantInput(e.target.value)}
+                    placeholder="00000000-0000-0000-0000-000000000000"
+                    required
+                  />
+                </label>
+                <label className="bt-field" style={{ flex: 1 }}>
+                  <span className="bt-label">{t.tokenLabel}</span>
+                  <input
+                    className="bt-input"
+                    type="password"
+                    value={tokenInput}
+                    onChange={(e) => setTokenInput(e.target.value)}
+                    required
+                  />
+                </label>
+              </div>
+              <p className="bt-panel-subtitle">{t.tokenNotice}</p>
+              <div className="bt-row">
+                <button type="submit" className="bt-btn bt-btn-primary">
+                  {t.connectBtn}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {feedback && (
+            <div
+              role={feedback.tone === 'danger' ? 'alert' : 'status'}
+              className="bt-status-box"
+              style={{ marginBottom: '24px' }}
+            >
+              <Badge tone={feedback.tone}>
+                {feedback.tone === 'success'
+                  ? 'OK'
+                  : feedback.tone === 'warning'
+                    ? 'AVISO'
+                    : 'ERROR'}
+              </Badge>
+              <span>{feedback.text}</span>
+            </div>
+          )}
+
+          {activeSection === 'agenda' && (
+            <section aria-labelledby="agenda-heading">
+              <div className="bt-panel-header">
+                <div>
+                  <h1 id="agenda-heading" className="bt-panel-title">
+                    {t.agenda.title}
+                  </h1>
+                  <p className="bt-panel-subtitle">{t.agenda.subtitle}</p>
+                </div>
+              </div>
+
+              <div className="bt-table-wrap">
+                <table className="bt-table">
+                  <thead>
+                    <tr>
+                      <th>{t.agenda.colTime}</th>
+                      <th>{t.agenda.colClient}</th>
+                      <th>{t.agenda.colService}</th>
+                      <th>{t.agenda.colResource}</th>
+                      <th>{t.agenda.colStatus}</th>
+                      <th>{t.agenda.colAction}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {appointments.map((appt) => (
+                      <tr key={appt.id}>
+                        <td className="bt-code">{appt.timeLabel}</td>
+                        <td>{appt.customerName}</td>
+                        <td>{appt.serviceName}</td>
+                        <td>{appt.resourceName}</td>
+                        <td>
+                          <Badge
+                            tone={
+                              appt.status === 'checked_in'
+                                ? 'success'
+                                : appt.status === 'cancelled'
+                                  ? 'danger'
+                                  : 'neutral'
+                            }
+                          >
+                            {appt.status} · v{appt.version}
+                          </Badge>
+                        </td>
+                        <td>
+                          <div className="bt-row">
+                            <button
+                              type="button"
+                              className="bt-btn bt-btn-primary"
+                              disabled={appt.status !== 'confirmed'}
+                              onClick={() => void handleCheckIn(appt)}
+                            >
+                              {t.agenda.checkIn}
+                            </button>
+                            <button
+                              type="button"
+                              className="bt-btn"
+                              disabled={appt.status === 'cancelled'}
+                              onClick={() => void handleCancelAppointment(appt)}
+                            >
+                              {t.agenda.cancel}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {activeSection === 'pos' && (
+            <section aria-labelledby="pos-heading">
+              <div className="bt-panel-header">
+                <div>
+                  <h1 id="pos-heading" className="bt-panel-title">
+                    {t.pos.title}
+                  </h1>
+                  <p className="bt-panel-subtitle">{t.pos.subtitle}</p>
+                </div>
+                <div className="bt-row">
+                  <Badge tone={cashOpen ? 'success' : 'warning'}>
+                    {cashOpen ? t.pos.cashOpenBadge : t.pos.cashClosedBadge}
+                  </Badge>
+                  <button
+                    type="button"
+                    className="bt-btn"
+                    onClick={() => setCashOpen((prev) => !prev)}
+                  >
+                    {cashOpen ? t.pos.closeCashBtn : t.pos.openCashBtn}
+                  </button>
+                </div>
+              </div>
+
+              <div className="bt-split">
+                <div className="bt-card bt-stack">
+                  <div className="bt-row">
+                    <button
+                      type="button"
+                      className="bt-btn"
+                      onClick={() =>
+                        setCart((prev) => [
+                          ...prev,
+                          {
+                            id: `line-${Date.now()}`,
+                            description: 'Corte Clásico + Navaja',
+                            unitPriceMinor: 35_000,
+                            taxRateBps: 1_600,
+                          },
+                        ])
+                      }
+                    >
+                      + {t.pos.addService} ({formatMinorMoney(35_000, 'MXN', locale)})
+                    </button>
+                  </div>
+                  <div className="bt-table-wrap">
+                    <table className="bt-table">
+                      <thead>
+                        <tr>
+                          <th>{t.agenda.colService}</th>
+                          <th className="bt-num">{t.pos.subtotal}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cart.map((line) => (
+                          <tr key={line.id}>
+                            <td>{line.description}</td>
+                            <td className="bt-num">
+                              {formatMinorMoney(line.unitPriceMinor, 'MXN', locale)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <aside className="bt-card bt-stack" aria-label={t.pos.summaryTitle}>
+                  <h2 className="bt-section-title">{t.pos.summaryTitle}</h2>
+                  <div>
+                    <div className="bt-summary-row">
+                      <span>{t.pos.subtotal}</span>
+                      <span className="bt-num">
+                        {formatMinorMoney(subtotalMinor, 'MXN', locale)}
+                      </span>
+                    </div>
+                    <div className="bt-summary-row">
+                      <span>{t.pos.tax}</span>
+                      <span className="bt-num">{formatMinorMoney(taxMinor, 'MXN', locale)}</span>
+                    </div>
+                    <div className="bt-summary-row">
+                      <span>{t.pos.total}</span>
+                      <span className="bt-num">{formatMinorMoney(totalMinor, 'MXN', locale)}</span>
+                    </div>
+                  </div>
+
+                  <label className="bt-field">
+                    <span className="bt-label">{t.pos.methodLabel}</span>
+                    <select
+                      className="bt-select"
+                      value={paymentMethod}
+                      onChange={(e) =>
+                        setPaymentMethod(e.target.value as 'cash' | 'card_tokenized' | 'transfer')
+                      }
+                    >
+                      <option value="card_tokenized">Card (Tokenized)</option>
+                      <option value="cash">Cash</option>
+                      <option value="transfer">Transfer</option>
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    className="bt-btn bt-btn-primary"
+                    disabled={submittingPos || cart.length === 0 || !cashOpen}
+                    onClick={() => void handleCapturePayment()}
+                  >
+                    {t.pos.captureBtn}
+                  </button>
+                </aside>
+              </div>
+            </section>
+          )}
+
+          {activeSection === 'commissions' && (
+            <section aria-labelledby="commissions-heading">
+              <div className="bt-panel-header">
+                <div>
+                  <h1 id="commissions-heading" className="bt-panel-title">
+                    {t.commissions.title}
+                  </h1>
+                  <p className="bt-panel-subtitle">{t.commissions.subtitle}</p>
+                </div>
+                <button
+                  type="button"
+                  className="bt-btn bt-btn-primary"
+                  disabled={commissions.every((c) => c.batchStatus === 'paid')}
+                  onClick={handleLiquidateBatch}
+                >
+                  {t.commissions.liquidateBtn}
+                </button>
+              </div>
+
+              <div className="bt-table-wrap">
+                <table className="bt-table">
+                  <thead>
+                    <tr>
+                      <th>{t.commissions.colProvider}</th>
+                      <th>{t.commissions.colPlan}</th>
+                      <th className="bt-num">{t.commissions.colBase}</th>
+                      <th className="bt-num">{t.commissions.colRate}</th>
+                      <th className="bt-num">{t.commissions.colAmount}</th>
+                      <th>{t.commissions.colBatch}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {commissions.map((row) => (
+                      <tr key={row.id}>
+                        <td>{row.providerName}</td>
+                        <td>{row.planLabel}</td>
+                        <td className="bt-num">{formatMinorMoney(row.baseMinor, 'MXN', locale)}</td>
+                        <td className="bt-num">{row.rateBps} bps</td>
+                        <td className="bt-num">
+                          {formatMinorMoney(row.commissionMinor, 'MXN', locale)}
+                        </td>
+                        <td>
+                          <Badge tone={row.batchStatus === 'paid' ? 'success' : 'warning'}>
+                            {row.batchStatus}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {activeSection === 'inventory' && (
+            <section aria-labelledby="inventory-heading">
+              <div className="bt-panel-header">
+                <div>
+                  <h1 id="inventory-heading" className="bt-panel-title">
+                    {t.inventory.title}
+                  </h1>
+                  <p className="bt-panel-subtitle">{t.inventory.subtitle}</p>
+                </div>
+              </div>
+
+              <div className="bt-table-wrap">
+                <table className="bt-table">
+                  <thead>
+                    <tr>
+                      <th>{t.inventory.colSku}</th>
+                      <th>{t.inventory.colProduct}</th>
+                      <th className="bt-num">{t.inventory.colOnHand}</th>
+                      <th className="bt-num">{t.inventory.colInTransit}</th>
+                      <th>{t.inventory.colAlert}</th>
+                      <th>{t.inventory.colAction}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {inventory.map((item) => {
+                      const isLow = item.onHand < item.minThreshold;
+                      return (
+                        <tr key={item.id}>
+                          <td className="bt-code">{item.sku}</td>
+                          <td>{item.name}</td>
+                          <td className="bt-num">{item.onHand}</td>
+                          <td className="bt-num">{item.inTransit}</td>
+                          <td>
+                            <Badge tone={isLow ? 'warning' : 'success'}>
+                              {isLow ? t.inventory.alertLow : t.inventory.alertOk}
+                            </Badge>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="bt-btn"
+                              onClick={() => handleReceiveStock(item.id)}
+                            >
+                              {t.inventory.receiveBtn}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {activeSection === 'reports' && (
+            <section aria-labelledby="reports-heading">
+              <div className="bt-panel-header">
+                <div>
+                  <h1 id="reports-heading" className="bt-panel-title">
+                    {t.reports.title}
+                  </h1>
+                  <p className="bt-panel-subtitle">{t.reports.subtitle}</p>
+                </div>
+                <div className="bt-row">
+                  <button
+                    type="button"
+                    className="bt-btn"
+                    onClick={() => void handleRefreshReports()}
+                  >
+                    {t.reports.refreshBtn}
+                  </button>
+                  <button
+                    type="button"
+                    className="bt-btn bt-btn-primary"
+                    onClick={() => void handleExportCsv()}
+                  >
+                    {t.reports.exportBtn}
+                  </button>
+                </div>
+              </div>
+
+              <div className="bt-row" style={{ marginBottom: '16px' }}>
+                <Badge tone={report.ledgerReconciled ? 'success' : 'warning'}>
+                  {report.ledgerReconciled ? t.reports.reconciledOk : t.reports.reconciledWarn}
+                </Badge>
+                <Badge tone="neutral">
+                  {t.reports.statusLabel}: {report.status}
+                </Badge>
+                <Badge tone="neutral">
+                  {t.reports.sourceLabel}: {report.accountingSource}
+                </Badge>
+              </div>
+
+              <div className="bt-table-wrap">
+                <table className="bt-table">
+                  <tbody>
+                    <tr>
+                      <td>{t.reports.grossSales}</td>
+                      <td className="bt-num">
+                        {formatMinorMoney(report.grossSalesMinor, report.currency, locale)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>{t.reports.refunds}</td>
+                      <td className="bt-num">
+                        {formatMinorMoney(report.refundsMinor, report.currency, locale)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>
+                        <strong>{t.reports.netSales}</strong>
+                      </td>
+                      <td className="bt-num">
+                        <strong>
+                          {formatMinorMoney(report.netSalesMinor, report.currency, locale)}
+                        </strong>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>{t.reports.commissions}</td>
+                      <td className="bt-num">
+                        {formatMinorMoney(report.commissionMinor, report.currency, locale)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>{t.reports.margin}</td>
+                      <td className="bt-num">
+                        {formatMinorMoney(report.marginMinor, report.currency, locale)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>{t.reports.occupancy}</td>
+                      <td className="bt-num">{report.occupancyPercent}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {activeSection === 'assistant' && (
+            <section aria-labelledby="assistant-heading">
+              <div className="bt-panel-header">
+                <div>
+                  <h1 id="assistant-heading" className="bt-panel-title">
+                    {t.assistant.title}
+                  </h1>
+                  <p className="bt-panel-subtitle">{t.assistant.subtitle}</p>
+                </div>
+                <Badge tone="neutral">{t.assistant.badgeReadOnly}</Badge>
+              </div>
+
+              <div className="bt-card bt-stack">
+                <div className="bt-row">
+                  <button
+                    type="button"
+                    className="bt-btn"
+                    onClick={() => void handleAskAssistant(t.assistant.sampleSales)}
+                  >
+                    {t.assistant.sampleSales}
+                  </button>
+                  <button
+                    type="button"
+                    className="bt-btn"
+                    onClick={() => void handleAskAssistant(t.assistant.sampleOccupancy)}
+                  >
+                    {t.assistant.sampleOccupancy}
+                  </button>
+                  <button
+                    type="button"
+                    className="bt-btn"
+                    onClick={() => void handleAskAssistant(t.assistant.sampleBlocked)}
+                  >
+                    {t.assistant.sampleBlocked}
+                  </button>
+                </div>
+
+                <form
+                  className="bt-row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleAskAssistant(prompt);
+                  }}
+                >
+                  <label className="bt-field" style={{ flex: 1 }}>
+                    <span className="bt-label">{t.assistant.promptLabel}</span>
+                    <input
+                      className="bt-input"
+                      value={prompt}
+                      onChange={(e) => setPrompt(e.target.value)}
+                      placeholder={t.assistant.promptPlaceholder}
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="bt-btn bt-btn-primary"
+                    style={{ alignSelf: 'flex-end' }}
+                  >
+                    {t.assistant.askBtn}
+                  </button>
+                </form>
+
+                {assistantReply && (
+                  <div
+                    role={assistantReply.refused ? 'alert' : 'status'}
+                    className="bt-card"
+                    style={{ background: 'var(--bt-surface-elevated)' }}
+                  >
+                    <div className="bt-row" style={{ marginBottom: '8px' }}>
+                      <Badge tone={assistantReply.refused ? 'danger' : 'success'}>
+                        {assistantReply.refused ? 'BR-071' : t.assistant.badgeReadOnly}
+                      </Badge>
+                    </div>
+                    <p style={{ margin: 0 }}>{assistantReply.answer}</p>
+                    {assistantReply.citations.length > 0 && (
+                      <div className="bt-citation">
+                        <strong>{t.assistant.citationsTitle}:</strong>{' '}
+                        {assistantReply.citations
+                          .map((c) => `${c.source} (${c.timeZone}, ${c.status})`)
+                          .join(' · ')}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}

@@ -47,6 +47,8 @@ export default defineConfig({
         'src/app/api/v1/public/**/*.ts',
         'src/app/api/v1/messages/**/*.ts',
         'src/app/api/v1/webhooks/**/*.ts',
+        'src/app/api/v1/reports/**/*.ts',
+        'src/app/api/v1/exports/**/*.ts',
       ],
       thresholds: {
         lines: 75,

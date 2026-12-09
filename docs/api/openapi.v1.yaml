@@ -994,6 +994,65 @@ paths:
           description: Webhook duplicado ignorado sin doble efecto
         '401':
           description: Firma HMAC inválida o timestamp fuera de ventana
+  /reports:
+    get:
+      operationId: getReport
+      summary: Consultar reportes de ventas/rentabilidad y ocupación con periodo, zona IANA y fuente contable (FR-014, BR-067, BR-068)
+      tags:
+        - Reports
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [sales_and_profitability, occupancy]
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: timeZone
+          in: query
+          required: false
+          schema:
+            type: string
+            default: America/Mexico_City
+        - name: currency
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [MXN, USD]
+            default: MXN
+      responses:
+        '200':
+          description: Reporte con metadatos BR-067 y KPIs trazables a libro contable
+  /exports:
+    post:
+      operationId: exportReportCsv
+      summary: Exportar reporte en CSV seguro contra inyección de fórmulas con report.export + MFA y auditoría (SEC-005, SEC-013)
+      tags:
+        - Reports
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: CSV generado y auditado
+        '403':
+          description: Permiso insuficiente o MFA requerido (SEC-005)
 components:
   securitySchemes:
     BearerAuth:

@@ -31,6 +31,7 @@ for (const requiredPath of [
   '/services',
   '/availability',
   '/customers',
+  '/inventory',
 ]) {
   if (!doc.paths?.[requiredPath]?.get) {
     errors.push(`Missing GET operation for path ${requiredPath}.`);
@@ -45,6 +46,8 @@ for (const requiredPostPath of [
   '/commission-plans',
   '/commission-calculations',
   '/commission-batches',
+  '/inventory/movements',
+  '/inventory/transfers',
 ]) {
   if (!doc.paths?.[requiredPostPath]?.post) {
     errors.push(`Missing POST operation for path ${requiredPostPath}.`);

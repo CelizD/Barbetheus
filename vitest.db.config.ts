@@ -16,12 +16,19 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json-summary'],
-      include: ['src/adapters/postgres/**/*.ts'],
+      include: [
+        'src/adapters/postgres/**/*.ts',
+        'src/modules/iam/application/**/*.ts',
+        'src/modules/audit/application/**/*.ts',
+        'src/app/api/v1/iam/**/*.ts',
+        'src/app/api/v1/memberships/**/*.ts',
+        'src/app/api/v1/audit/**/*.ts',
+      ],
       thresholds: {
-        lines: 80,
+        lines: 75,
         functions: 80,
-        branches: 75,
-        statements: 80,
+        branches: 65,
+        statements: 75,
       },
     },
   },

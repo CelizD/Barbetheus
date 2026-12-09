@@ -1,28 +1,41 @@
-import type { BranchId, TenantId, UserId } from '@/shared/kernel/ids';
+export {
+  DEFAULT_REAUTH_WINDOW_MS,
+  ROLE_PERMISSION_TEMPLATES,
+  SYSTEM_ROLES,
+  assertAuthorized,
+  evaluateAuthorization,
+  requiresMfa,
+  requiresRecentReauth,
+  type AuthorizationDecision,
+  type AuthorizationRequest,
+  type SystemRole,
+  type VerifiedActorContext,
+} from './domain/rbac';
 
-/**
- * Canonical roles (MASTER_SPECIFICATION.md §3).
- */
-export const SYSTEM_ROLES = [
-  'owner',
-  'admin',
-  'manager',
-  'receptionist',
-  'barber',
-  'customer',
-  'volantius_support',
-] as const;
+export {
+  SESSION_COOKIE_NAME,
+  buildSessionCookieHeader,
+  extractSessionToken,
+  generateOpaqueSessionToken,
+  hashSessionToken,
+  isValidCsrfOrigin,
+} from './domain/session';
 
-export type SystemRole = (typeof SYSTEM_ROLES)[number];
+export { resolveRequestActor } from './application/auth-context';
 
-/**
- * Verified server-side execution context (SEC-001, SEC-002).
- * Must NEVER be constructed directly from unverified client headers.
- */
-export interface VerifiedActorContext {
-  readonly userId: UserId;
-  readonly tenantId: TenantId;
-  readonly branchId?: BranchId;
-  readonly role: SystemRole;
-  readonly permissions: ReadonlySet<string>;
-}
+export {
+  assignMembership,
+  assignMembershipSchema,
+  listMemberships,
+  revokeMembership,
+  type AssignMembershipInput,
+  type MembershipView,
+  type MutationAuditMeta,
+} from './application/membership-service';
+
+export {
+  issueSupportGrant,
+  issueSupportGrantSchema,
+  revokeSupportGrant,
+  type IssueSupportGrantInput,
+} from './application/support-grant-service';

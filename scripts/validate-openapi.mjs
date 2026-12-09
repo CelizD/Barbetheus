@@ -21,13 +21,21 @@ if (!Array.isArray(doc.servers) || !doc.servers.some((s) => s.url === '/api/v1')
   errors.push('OpenAPI document must declare /api/v1 server base path (ADR-006).');
 }
 
-for (const requiredPath of ['/health', '/ready']) {
+for (const requiredPath of ['/health', '/ready', '/iam/me', '/memberships', '/audit/events']) {
   if (!doc.paths?.[requiredPath]?.get) {
     errors.push(`Missing GET operation for path ${requiredPath}.`);
   }
 }
 
-for (const requiredSchema of ['ApiMeta', 'CursorPage', 'Money', 'ErrorEnvelope']) {
+for (const requiredSchema of [
+  'ApiMeta',
+  'CursorPage',
+  'Money',
+  'ErrorEnvelope',
+  'VerifiedActor',
+  'Membership',
+  'AuditEvent',
+]) {
   if (!doc.components?.schemas?.[requiredSchema]) {
     errors.push(`Missing canonical component schema: ${requiredSchema}.`);
   }

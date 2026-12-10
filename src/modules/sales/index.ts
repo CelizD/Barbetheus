@@ -42,3 +42,26 @@ export {
   type PosCommandMeta,
   type RefundSaleInput,
 } from './application/pos-service';
+
+export {
+  assertGiftCardRedeemable,
+  selectBestPromotion,
+  type PromotionCandidate,
+  type SelectedPromotionOutcome,
+} from './domain/commercial';
+
+export {
+  cancelClientMembership,
+  consumeClientMembershipCredit,
+  createClientMembership,
+  createClientMembershipSchema,
+  createPromotion,
+  createPromotionSchema,
+  evaluatePromotions,
+  evaluatePromotionsSchema,
+  issueGiftCard,
+  issueGiftCardSchema,
+  redeemGiftCard,
+  redeemGiftCardSchema,
+  type CommercialAuditMeta,
+} from './application/commercial-service';

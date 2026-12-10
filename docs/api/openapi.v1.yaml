@@ -1141,6 +1141,134 @@ paths:
           description: Respuesta consultiva con citas de fuente/periodo o rechazo explícito BR-071
         '403':
           description: Permiso report.read insuficiente
+  /onboarding:
+    post:
+      operationId: provisionTenantOnboarding
+      summary: Alta autoservicio de barbería con tenant, roles RBAC, sucursal y primer servicio
+      tags:
+        - IAM
+      responses:
+        '201':
+          description: Tenant, propietario, sucursal y primer servicio creados atómicamente
+        '409':
+          description: Slug ya registrado
+  /cron/dispatch-outbox:
+    get:
+      operationId: dispatchOutboxCron
+      summary: Despachar eventos vencidos de audit.outbox_events protegido por CRON_SECRET
+      tags:
+        - Messaging
+      responses:
+        '200':
+          description: Lote de outbox procesado
+        '401':
+          description: CRON_SECRET ausente o inválido
+    post:
+      operationId: dispatchOutboxCronPost
+      summary: Despachar eventos vencidos de audit.outbox_events vía POST protegido por CRON_SECRET
+      tags:
+        - Messaging
+      responses:
+        '200':
+          description: Lote de outbox procesado
+        '401':
+          description: CRON_SECRET ausente o inválido
+  /gift-cards:
+    post:
+      operationId: issueGiftCard
+      summary: Emitir tarjeta de regalo como pasivo con transacción inmutable (BR-056)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Tarjeta de regalo emitida
+  /gift-cards/{giftCardId}/redeem:
+    post:
+      operationId: redeemGiftCard
+      summary: Redimir saldo de tarjeta de regalo de forma idempotente y atómica (BR-056)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Saldo redimido
+        '200':
+          description: Redención idempotente repetida
+        '409':
+          description: Saldo insuficiente o tarjeta expirada
+  /promotions/evaluate:
+    post:
+      operationId: evaluatePromotions
+      summary: Evaluar códigos promocionales y elegir la mejor oferta no apilable (BR-057)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Mejor promoción seleccionada
+  /client-memberships:
+    post:
+      operationId: createClientMembership
+      summary: Crear membresía mensual de cliente con créditos consumibles (BR-058)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Membresía de cliente creada
+  /waitlist:
+    post:
+      operationId: addToWaitlist
+      summary: Registrar cliente en lista de espera de sucursal
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Registro en lista de espera creado
+  /waitlist/{entryId}/offer:
+    post:
+      operationId: offerWaitlistSlot
+      summary: Ofertar espacio liberado con TTL y notificación en outbox sin confirmar falsamente
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Oferta temporal emitida y evento en outbox registrado
+  /reviews:
+    post:
+      operationId: submitPostVisitReview
+      summary: Registrar reseña post-visita de una cita completada sin HTML/JS
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Reseña registrada
 components:
   securitySchemes:
     BearerAuth:

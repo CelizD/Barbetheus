@@ -991,6 +991,135 @@ a {
   color: var(--bt-muted);
 }
 
+/* Customer Booking Portal (/book/[slug]) — Fresha / Booksy layout */
+.bt-booking-shell {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 28px 24px 64px;
+}
+
+.bt-booking-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(290px, 1fr);
+  gap: 28px;
+  align-items: start;
+  margin-top: 24px;
+}
+
+.bt-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.bt-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--bt-border);
+  background: var(--bt-surface);
+  color: var(--bt-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.bt-step-pill[aria-current='step'] {
+  background: var(--bt-primary);
+  border-color: var(--bt-primary);
+  color: var(--bt-white);
+  font-weight: 600;
+}
+
+.bt-booking-option {
+  width: 100%;
+  background: var(--bt-surface);
+  border: 1px solid var(--bt-border);
+  border-radius: 12px;
+  padding: 18px 20px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--bt-text);
+  font-family: inherit;
+  box-shadow: var(--bt-shadow-xs);
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    transform 120ms ease;
+}
+
+.bt-booking-option:hover {
+  border-color: var(--bt-ink-950);
+  box-shadow: var(--bt-shadow-sm);
+  transform: translateY(-1px);
+}
+
+.bt-booking-price {
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bt-booking-cta-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--bt-border-strong);
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--bt-slate-50);
+  color: var(--bt-text);
+}
+
+.bt-booking-summary {
+  position: sticky;
+  top: 24px;
+  background: var(--bt-surface);
+  border: 1px solid var(--bt-border);
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: var(--bt-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bt-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.875rem;
+  color: var(--bt-text);
+  cursor: pointer;
+}
+
+.bt-checkbox-row input {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--bt-primary);
+}
+
+@media (max-width: 860px) {
+  .bt-booking-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bt-booking-summary {
+    position: static;
+  }
+}
+
 @media (max-width: 960px) {
   .bt-landing-hero-inner {
     grid-template-columns: 1fr;

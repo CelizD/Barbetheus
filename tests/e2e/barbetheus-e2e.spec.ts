@@ -6,9 +6,14 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
     request,
   }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: /BARBETHEUS/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Consola Operativa', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Super-Admin', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: /operar y hacer crecer tu barbería/i }),
+    ).toBeVisible();
+    const mainNav = page.getByRole('navigation', { name: 'Navegación principal' });
+    await expect(
+      mainNav.getByRole('link', { name: 'Consola Operativa', exact: true }),
+    ).toBeVisible();
+    await expect(mainNav.getByRole('link', { name: 'Super-Admin', exact: true })).toBeVisible();
 
     const manifestRes = await request.get('/manifest.webmanifest');
     expect(manifestRes.status()).toBe(200);

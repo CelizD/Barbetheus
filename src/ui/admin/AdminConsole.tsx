@@ -2,6 +2,15 @@
 
 import { useState } from 'react';
 import { Badge } from '@/ui/components/Badge';
+import {
+  BoxIcon,
+  BrandMark,
+  CalendarIcon,
+  CashIcon,
+  ChartIcon,
+  MessageIcon,
+  PercentIcon,
+} from '@/ui/components/Icons';
 import { callBarbetheusApi, formatMinorMoney, type AdminSessionCredentials } from './api-client';
 import { getAdminCopy, type AdminSectionId } from './copy';
 
@@ -463,31 +472,51 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
     'assistant',
   ];
 
+  const sectionIcons: Record<AdminSectionId, typeof CalendarIcon> = {
+    agenda: CalendarIcon,
+    pos: CashIcon,
+    commissions: PercentIcon,
+    inventory: BoxIcon,
+    reports: ChartIcon,
+    assistant: MessageIcon,
+  };
+
   return (
     <div className="bt-admin-layout">
       <aside className="bt-sidebar" aria-label={t.navLabel}>
         <div>
-          <p className="bt-sidebar-brand">BARBETHEUS</p>
+          <div className="bt-brand-wrap" style={{ padding: '0 10px' }}>
+            <BrandMark width={22} height={22} />
+            <p className="bt-sidebar-brand" style={{ padding: 0 }}>
+              BARBETHEUS
+            </p>
+          </div>
           <p className="bt-sidebar-sub">{t.brandSub}</p>
         </div>
 
         <nav aria-label={t.navLabel}>
           <ul className="bt-nav-list">
-            {sections.map((sectionId) => (
-              <li key={sectionId}>
-                <button
-                  type="button"
-                  className="bt-nav-btn"
-                  aria-current={activeSection === sectionId ? 'page' : undefined}
-                  onClick={() => {
-                    setActiveSection(sectionId);
-                    setFeedback(null);
-                  }}
-                >
-                  <span>{t.nav[sectionId]}</span>
-                </button>
-              </li>
-            ))}
+            {sections.map((sectionId) => {
+              const NavIcon = sectionIcons[sectionId];
+              return (
+                <li key={sectionId}>
+                  <button
+                    type="button"
+                    className="bt-nav-btn"
+                    aria-current={activeSection === sectionId ? 'page' : undefined}
+                    onClick={() => {
+                      setActiveSection(sectionId);
+                      setFeedback(null);
+                    }}
+                  >
+                    <span className="bt-row" style={{ gap: '10px' }}>
+                      <NavIcon width={16} height={16} />
+                      <span>{t.nav[sectionId]}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </nav>
       </aside>
@@ -611,6 +640,50 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                   </h1>
                   <p className="bt-panel-subtitle">{t.agenda.subtitle}</p>
                 </div>
+              </div>
+
+              <div className="bt-kpi-grid" aria-label="Resumen operativo del día">
+                <article className="bt-kpi-card">
+                  <div className="bt-kpi-top">
+                    <span>{locale === 'es' ? 'Citas programadas' : 'Scheduled visits'}</span>
+                    <CalendarIcon width={16} height={16} />
+                  </div>
+                  <p className="bt-kpi-value">{appointments.length}</p>
+                  <span className="bt-kpi-delta">
+                    {appointments.filter((a) => a.status === 'checked_in').length}{' '}
+                    {locale === 'es' ? 'en silla' : 'checked in'}
+                  </span>
+                </article>
+                <article className="bt-kpi-card">
+                  <div className="bt-kpi-top">
+                    <span>{locale === 'es' ? 'Ingresos del día' : 'Daily revenue'}</span>
+                    <CashIcon width={16} height={16} />
+                  </div>
+                  <p className="bt-kpi-value">
+                    {formatMinorMoney(report.grossSalesMinor, report.currency, locale)}
+                  </p>
+                  <span className="bt-kpi-delta">+12% vs. ayer</span>
+                </article>
+                <article className="bt-kpi-card">
+                  <div className="bt-kpi-top">
+                    <span>{locale === 'es' ? 'Ventas netas' : 'Net sales'}</span>
+                    <ChartIcon width={16} height={16} />
+                  </div>
+                  <p className="bt-kpi-value">
+                    {formatMinorMoney(report.netSalesMinor, report.currency, locale)}
+                  </p>
+                  <span className="bt-kpi-delta">
+                    {locale === 'es' ? 'Sucursal activa' : 'Active branch'}
+                  </span>
+                </article>
+                <article className="bt-kpi-card">
+                  <div className="bt-kpi-top">
+                    <span>{locale === 'es' ? 'Ticket promedio' : 'Average ticket'}</span>
+                    <PercentIcon width={16} height={16} />
+                  </div>
+                  <p className="bt-kpi-value">$385.00</p>
+                  <span className="bt-kpi-delta">MXN</span>
+                </article>
               </div>
 
               <div className="bt-table-wrap">

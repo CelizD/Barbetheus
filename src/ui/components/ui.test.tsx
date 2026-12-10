@@ -24,17 +24,28 @@ describe('UI primitives and HomePage accessibility (UI_UX_DESIGN_SYSTEM.md, NFR-
     expect(screen.getByRole('alert')).toHaveTextContent('No tienes permiso');
   });
 
-  it('renders HomePage with main landmark, heading hierarchy, and all 11 domain modules', () => {
+  it('renders HomePage with main landmark, heading hierarchy, features, and pricing plans', () => {
     render(<HomePage />);
     expect(screen.getByRole('main')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'BARBETHEUS' })).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { level: 2, name: /Estado de la plataforma/i }),
+      screen.getByRole('heading', {
+        level: 1,
+        name: /El sistema todo en uno para operar y hacer crecer tu barbería/i,
+      }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { level: 2, name: /Dominios del monolito modular/i }),
+      screen.getByRole('heading', {
+        level: 2,
+        name: /Todo lo que necesitas en el mostrador/i,
+      }),
     ).toBeInTheDocument();
-    expect(screen.getByText('booking')).toBeInTheDocument();
-    expect(screen.getByText('finance')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        level: 2,
+        name: /Planes simples que escalan con tus sucursales/i,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Agenda sin dobles reservas')).toBeInTheDocument();
+    expect(screen.getByText('Growth')).toBeInTheDocument();
   });
 });

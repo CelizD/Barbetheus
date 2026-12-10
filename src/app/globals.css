@@ -692,6 +692,313 @@ a {
   color: var(--bt-muted);
 }
 
+/* ============================================================================
+ * Commercial Product Landing & Dashboard Enrichment (Fresha / Square style)
+ * ============================================================================ */
+
+.bt-brand-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+}
+
+.bt-landing-hero {
+  background: var(--bt-surface);
+  border-bottom: 1px solid var(--bt-border);
+}
+
+.bt-landing-hero-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 56px 24px 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 48px;
+  align-items: center;
+}
+
+.bt-hero-heading {
+  margin: 0;
+  font-size: clamp(2rem, 3.6vw, 2.85rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+  color: var(--bt-text);
+}
+
+.bt-hero-lead {
+  margin: 16px 0 28px;
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  color: var(--bt-muted);
+  max-width: 50ch;
+}
+
+.bt-hero-trust {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  font-size: 0.8125rem;
+  color: var(--bt-muted);
+}
+
+.bt-hero-trust-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Live Product Preview Window */
+.bt-preview-window {
+  background: var(--bt-surface);
+  border: 1px solid var(--bt-border);
+  border-radius: 14px;
+  box-shadow:
+    0 4px 6px -1px rgba(15, 23, 42, 0.05),
+    0 20px 40px -12px rgba(15, 23, 42, 0.1);
+  overflow: hidden;
+}
+
+.bt-preview-bar {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--bt-border);
+  background: var(--bt-slate-50);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.bt-preview-body {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bt-preview-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bt-preview-metric {
+  background: var(--bt-slate-50);
+  border: 1px solid var(--bt-border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.bt-preview-metric-val {
+  margin: 4px 0 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.bt-preview-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--bt-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.bt-preview-row {
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--bt-border);
+  font-size: 0.875rem;
+}
+
+.bt-preview-row:last-child {
+  border-bottom: none;
+}
+
+/* KPI Strip (used in /admin and landing) */
+.bt-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.bt-kpi-card {
+  background: var(--bt-surface);
+  border: 1px solid var(--bt-border);
+  border-radius: 10px;
+  padding: 16px 18px;
+  box-shadow: var(--bt-shadow-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bt-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--bt-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.bt-kpi-value {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+
+.bt-kpi-delta {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--bt-success);
+}
+
+/* Feature Grid */
+.bt-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 20px;
+}
+
+.bt-feature-card {
+  background: var(--bt-surface);
+  border: 1px solid var(--bt-border);
+  border-radius: 12px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--bt-shadow-xs);
+}
+
+.bt-icon-box {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  background: var(--bt-slate-100);
+  color: var(--bt-ink-950);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (prefers-color-scheme: dark) {
+  .bt-icon-box {
+    background: #1f2937;
+    color: #f8fafc;
+  }
+}
+
+/* Avatars */
+.bt-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--bt-slate-100);
+  color: var(--bt-ink-800);
+  font-size: 0.75rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bt-person-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Pricing Grid */
+.bt-pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 20px;
+  align-items: stretch;
+}
+
+.bt-plan-card {
+  background: var(--bt-surface);
+  border: 1px solid var(--bt-border);
+  border-radius: 12px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+  box-shadow: var(--bt-shadow-xs);
+}
+
+.bt-plan-card-featured {
+  background: #0f172a;
+  color: #f8fafc;
+  border-color: #0f172a;
+  box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.25);
+}
+
+.bt-plan-price {
+  margin: 4px 0 0;
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.bt-plan-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+
+.bt-plan-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bt-footer {
+  margin-top: 64px;
+  border-top: 1px solid var(--bt-border);
+  background: var(--bt-surface);
+}
+
+.bt-footer-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 0.8125rem;
+  color: var(--bt-muted);
+}
+
+@media (max-width: 960px) {
+  .bt-landing-hero-inner {
+    grid-template-columns: 1fr;
+    padding: 36px 20px 44px;
+    gap: 32px;
+  }
+}
+
 @media (max-width: 1199px) {
   .bt-admin-layout {
     grid-template-columns: 210px minmax(0, 1fr);

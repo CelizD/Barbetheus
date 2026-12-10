@@ -351,7 +351,7 @@ export function OnboardingWizard({
                   <button type="button" className="bt-btn bt-btn-ghost" onClick={() => setStep(2)}>
                     {t.backBtn}
                   </button>
-                  <button type="submit" className="bt-btn bt-btn-bronze" disabled={submitting}>
+                  <button type="submit" className="bt-btn bt-btn-primary" disabled={submitting}>
                     {submitting ? t.submitting : t.submitBtn}
                   </button>
                 </div>

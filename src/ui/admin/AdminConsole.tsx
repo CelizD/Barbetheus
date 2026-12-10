@@ -3,16 +3,22 @@
 import { useState } from 'react';
 import { Badge } from '@/ui/components/Badge';
 import {
+  BellIcon,
   BoxIcon,
   BrandMark,
   CalendarIcon,
   CashIcon,
   ChartIcon,
+  GiftIcon,
   MessageIcon,
   PercentIcon,
+  ScissorsIcon,
+  SettingsIcon,
+  UsersIcon,
 } from '@/ui/components/Icons';
 import { callBarbetheusApi, formatMinorMoney, type AdminSessionCredentials } from './api-client';
 import { getAdminCopy, type AdminSectionId } from './copy';
+import { OwnerModules } from './OwnerModules';
 
 interface DemoAppointment {
   readonly id: string;
@@ -93,6 +99,15 @@ const INITIAL_APPOINTMENTS: readonly DemoAppointment[] = [
     resourceName: 'Carlos V.',
     status: 'confirmed',
     version: 1,
+  },
+  {
+    id: 'appt-103',
+    timeLabel: '11:30 – 12:15',
+    customerName: 'Ricardo Mendoza',
+    serviceName: 'Skin Fade / Degradado',
+    resourceName: 'Sofía G.',
+    status: 'checked_in',
+    version: 2,
   },
 ];
 
@@ -466,20 +481,32 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
   const sections: readonly AdminSectionId[] = [
     'agenda',
     'pos',
+    'crm',
+    'catalog',
     'commissions',
     'inventory',
+    'marketing',
+    'messaging',
     'reports',
     'assistant',
+    'settings',
   ];
 
   const sectionIcons: Record<AdminSectionId, typeof CalendarIcon> = {
     agenda: CalendarIcon,
     pos: CashIcon,
+    crm: UsersIcon,
+    catalog: ScissorsIcon,
     commissions: PercentIcon,
     inventory: BoxIcon,
+    marketing: GiftIcon,
+    messaging: BellIcon,
     reports: ChartIcon,
     assistant: MessageIcon,
+    settings: SettingsIcon,
   };
+
+  const barberColumns = ['Mateo R.', 'Carlos V.', 'Sofía G.'] as const;
 
   return (
     <div className="bt-admin-layout">
@@ -491,7 +518,23 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
               BARBETHEUS
             </p>
           </div>
-          <p className="bt-sidebar-sub">{t.brandSub}</p>
+          <p className="bt-sidebar-sub">{locale === 'es' ? 'Panel del dueño' : 'Owner console'}</p>
+        </div>
+
+        <div
+          className="bt-role-switch"
+          role="navigation"
+          aria-label={locale === 'es' ? 'Cambiar vista por rol' : 'Switch role view'}
+        >
+          <a href="/admin" className="bt-role-pill" aria-current="page">
+            {locale === 'es' ? 'Dueño' : 'Owner'}
+          </a>
+          <a href="/reception" className="bt-role-pill">
+            {locale === 'es' ? 'Recepción' : 'Desk'}
+          </a>
+          <a href="/barber" className="bt-role-pill">
+            {locale === 'es' ? 'Barbero' : 'Barber'}
+          </a>
         </div>
 
         <nav aria-label={t.navLabel}>
@@ -684,6 +727,47 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                   <p className="bt-kpi-value">$385.00</p>
                   <span className="bt-kpi-delta">MXN</span>
                 </article>
+              </div>
+
+              <div
+                className="bt-cal-grid"
+                aria-label={
+                  locale === 'es' ? 'Calendario visual por barbero' : 'Multi-barber visual schedule'
+                }
+              >
+                {barberColumns.map((barber) => {
+                  const barberAppts = appointments.filter((a) => a.resourceName === barber);
+                  return (
+                    <div key={barber} className="bt-cal-col">
+                      <div className="bt-cal-col-head">
+                        <span>{barber}</span>
+                        <Badge tone="neutral">{barberAppts.length}</Badge>
+                      </div>
+                      {barberAppts.length === 0 ? (
+                        <p className="bt-panel-subtitle" style={{ fontSize: '0.82rem', margin: 0 }}>
+                          {locale === 'es' ? 'Sin citas asignadas' : 'No visits assigned'}
+                        </p>
+                      ) : (
+                        barberAppts.map((appt) => (
+                          <div
+                            key={appt.id}
+                            className={`bt-cal-slot ${
+                              appt.status === 'checked_in'
+                                ? 'bt-cal-slot-active'
+                                : appt.status === 'cancelled'
+                                  ? 'bt-cal-slot-cancelled'
+                                  : ''
+                            }`}
+                          >
+                            <div className="bt-cal-slot-time">{appt.timeLabel}</div>
+                            <div className="bt-cal-slot-client">{appt.customerName}</div>
+                            <div className="bt-cal-slot-svc">{appt.serviceName}</div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="bt-table-wrap">
@@ -1140,6 +1224,14 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                 )}
               </div>
             </section>
+          )}
+
+          {(activeSection === 'crm' ||
+            activeSection === 'catalog' ||
+            activeSection === 'marketing' ||
+            activeSection === 'messaging' ||
+            activeSection === 'settings') && (
+            <OwnerModules section={activeSection} locale={locale} branchName={branchName} />
           )}
         </main>
       </div>

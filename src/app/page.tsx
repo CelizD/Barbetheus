@@ -130,6 +130,12 @@ export default function HomePage() {
             <a href="#planes" className="bt-btn bt-btn-ghost">
               Planes
             </a>
+            <Link href="/barber" className="bt-btn bt-btn-ghost">
+              Barbero
+            </Link>
+            <Link href="/reception" className="bt-btn bt-btn-ghost">
+              Recepción
+            </Link>
             <Link href="/superadmin" className="bt-btn bt-btn-ghost">
               Super-Admin
             </Link>

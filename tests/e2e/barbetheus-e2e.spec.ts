@@ -50,7 +50,7 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
     await expect(page.getByLabel('Código TOTP de 6 dígitos')).toBeVisible();
   });
 
-  test('navigates /admin operational workspaces and /superadmin governance console', async ({
+  test('navigates /admin operational workspaces, /barber station, /reception desk, and /superadmin', async ({
     page,
   }) => {
     await page.goto('/admin');
@@ -59,6 +59,21 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: 'Punto de venta y caja' }),
     ).toBeVisible();
+    await page.getByRole('button', { name: 'Clientes y CRM' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Clientes y CRM' })).toBeVisible();
+
+    await page.goto('/barber');
+    await expect(page.getByRole('heading', { level: 1, name: /Hola, Mateo R\./i })).toBeVisible();
+    await page.getByRole('button', { name: 'Iniciar corte' }).click();
+    await expect(page.getByText(/Servicio iniciado/i)).toBeVisible();
+
+    await page.goto('/reception');
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Mostrador de recepción' }),
+    ).toBeVisible();
+    await page.getByLabel('Nombre del cliente').fill('Mauricio Delgado');
+    await page.getByRole('button', { name: 'Registrar llegada' }).click();
+    await expect(page.getByText('Mauricio Delgado', { exact: true })).toBeVisible();
 
     await page.goto('/superadmin');
     await expect(

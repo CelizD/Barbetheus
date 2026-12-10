@@ -15,6 +15,7 @@ export const publicEnvSchema = z.object({
   NEXT_PUBLIC_DEFAULT_LOCALE: LocaleEnum.default('es'),
   NEXT_PUBLIC_SUPABASE_URL: z.string().url().optional(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1).optional(),
+  NEXT_PUBLIC_VAPID_PUBLIC_KEY: z.string().min(16).optional(),
 });
 
 export const serverEnvSchema = publicEnvSchema.extend({
@@ -33,6 +34,8 @@ export const serverEnvSchema = publicEnvSchema.extend({
   RESEND_FROM_EMAIL: z.string().email().optional(),
   WHATSAPP_ACCESS_TOKEN: z.string().min(1).optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().min(1).optional(),
+  VAPID_PRIVATE_KEY: z.string().min(16).optional(),
+  VAPID_SUBJECT: z.string().min(5).optional(),
   CRON_SECRET: z.string().min(8).optional(),
   WEBHOOK_SIGNING_SECRET: z.string().min(8).optional(),
   FF_PUBLIC_BOOKING_PORTAL: BooleanFlagSchema,
@@ -54,6 +57,7 @@ export function parsePublicEnv(
     NEXT_PUBLIC_DEFAULT_LOCALE: source.NEXT_PUBLIC_DEFAULT_LOCALE,
     NEXT_PUBLIC_SUPABASE_URL: source.NEXT_PUBLIC_SUPABASE_URL || undefined,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: source.NEXT_PUBLIC_SUPABASE_ANON_KEY || undefined,
+    NEXT_PUBLIC_VAPID_PUBLIC_KEY: source.NEXT_PUBLIC_VAPID_PUBLIC_KEY || undefined,
   });
 }
 
@@ -64,6 +68,7 @@ export function parseServerEnv(
     ...source,
     NEXT_PUBLIC_SUPABASE_URL: source.NEXT_PUBLIC_SUPABASE_URL || undefined,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: source.NEXT_PUBLIC_SUPABASE_ANON_KEY || undefined,
+    NEXT_PUBLIC_VAPID_PUBLIC_KEY: source.NEXT_PUBLIC_VAPID_PUBLIC_KEY || undefined,
     DATABASE_URL: source.DATABASE_URL || undefined,
     DIRECT_DATABASE_URL: source.DIRECT_DATABASE_URL || undefined,
     SUPABASE_SERVICE_ROLE_KEY: source.SUPABASE_SERVICE_ROLE_KEY || undefined,
@@ -74,6 +79,8 @@ export function parseServerEnv(
     RESEND_FROM_EMAIL: source.RESEND_FROM_EMAIL || undefined,
     WHATSAPP_ACCESS_TOKEN: source.WHATSAPP_ACCESS_TOKEN || undefined,
     WHATSAPP_PHONE_NUMBER_ID: source.WHATSAPP_PHONE_NUMBER_ID || undefined,
+    VAPID_PRIVATE_KEY: source.VAPID_PRIVATE_KEY || undefined,
+    VAPID_SUBJECT: source.VAPID_SUBJECT || undefined,
     CRON_SECRET: source.CRON_SECRET || undefined,
     WEBHOOK_SIGNING_SECRET: source.WEBHOOK_SIGNING_SECRET || undefined,
   });

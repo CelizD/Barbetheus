@@ -59,6 +59,8 @@ export default defineConfig({
         'src/app/api/v1/client-memberships/**/*.ts',
         'src/app/api/v1/waitlist/**/*.ts',
         'src/app/api/v1/reviews/**/*.ts',
+        'src/app/api/v1/superadmin/**/*.ts',
+        'src/app/api/v1/push/**/*.ts',
       ],
       thresholds: {
         lines: 75,

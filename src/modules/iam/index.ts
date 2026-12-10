@@ -46,3 +46,10 @@ export {
   type OnboardingInput,
   type OnboardingResult,
 } from './application/onboarding-service';
+
+export {
+  listPlatformSupportGrants,
+  listPlatformTenants,
+  type PlatformSupportGrantSummary,
+  type PlatformTenantSummary,
+} from './application/superadmin-service';

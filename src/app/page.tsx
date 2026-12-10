@@ -22,6 +22,9 @@ export default function HomePage() {
           <Link href="/onboarding" className="bt-btn bt-btn-ghost">
             Crear Barbería
           </Link>
+          <Link href="/superadmin" className="bt-btn bt-btn-ghost">
+            Super-Admin
+          </Link>
           <Link href="/admin" className="bt-btn bt-btn-primary">
             Consola Operativa
           </Link>

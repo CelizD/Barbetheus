@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { getMessages } from '@/shared/i18n/messages';
+import { PwaRegistrar } from '@/ui/pwa/PwaRegistrar';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -18,6 +19,7 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
         <a href="#main-content" className="bt-skip-link">
           {t.app.skipToContent}
         </a>
+        <PwaRegistrar />
         {children}
       </body>
     </html>

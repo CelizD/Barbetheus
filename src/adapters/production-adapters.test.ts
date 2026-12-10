@@ -4,6 +4,7 @@ import { AppError } from '@/shared/http/errors';
 import { createResendMessagingAdapter } from './resend/client';
 import { createStripePaymentAdapter, verifyStripeWebhookSignature } from './stripe/client';
 import { createSupabaseAdapter } from './supabase/client';
+import { createWhatsAppCloudAdapter } from './whatsapp/client';
 
 describe('Production External Adapters (Supabase, Stripe, Resend)', () => {
   it('Supabase adapter verifies access tokens, routes pooled vs direct DB URLs, and reports health', async () => {
@@ -193,6 +194,68 @@ describe('Production External Adapters (Supabase, Stripe, Resend)', () => {
       subject: 'Confirmación',
       textBody: 'Tu cita está confirmada.',
       idempotencyKey: 'idem-email-4',
+    });
+    expect(netErr.outcome).toBe('retryable_error');
+  });
+
+  it('WhatsApp Cloud API adapter sends template messages and maps 429/5xx vs 4xx per BR-062', async () => {
+    const unconfigured = createWhatsAppCloudAdapter({});
+    expect((await unconfigured.checkHealth()).state).toBe('unconfigured');
+    await expect(
+      unconfigured.sendTemplateMessage({
+        toE164: '+525512345678',
+        templateName: 'appointment_reminder',
+        languageCode: 'es',
+        bodyParameters: ['Carlos', '14:00'],
+      }),
+    ).rejects.toThrow(AppError);
+
+    const mockFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ messages: [{ id: 'wamid.12345' }] }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(new Response('rate limited', { status: 429 }))
+      .mockResolvedValueOnce(new Response('invalid template', { status: 400 }))
+      .mockRejectedValueOnce(new Error('ETIMEDOUT'));
+
+    const wa = createWhatsAppCloudAdapter({
+      accessToken: 'wa_test_token',
+      phoneNumberId: '1000123456789',
+      fetchImpl: mockFetch,
+    });
+
+    expect((await wa.checkHealth()).state).toBe('ready');
+
+    const sent = await wa.sendTemplateMessage({
+      toE164: '+525512345678',
+      templateName: 'appointment_reminder',
+      languageCode: 'es',
+      bodyParameters: ['Carlos', '14:00'],
+    });
+    expect(sent).toEqual({ outcome: 'sent', providerMessageId: 'wamid.12345', errorDetail: null });
+
+    const rateLimited = await wa.sendTemplateMessage({
+      toE164: '+525512345678',
+      templateName: 'appointment_reminder',
+      languageCode: 'en',
+      bodyParameters: [],
+    });
+    expect(rateLimited.outcome).toBe('retryable_error');
+
+    const badReq = await wa.sendTemplateMessage({
+      toE164: '+525512345678',
+      templateName: 'missing_template',
+      languageCode: 'es',
+      bodyParameters: [],
+    });
+    expect(badReq.outcome).toBe('permanent_error');
+
+    const netErr = await wa.sendTemplateMessage({
+      toE164: '+525512345678',
+      templateName: 'appointment_reminder',
+      languageCode: 'es',
+      bodyParameters: ['Carlos'],
     });
     expect(netErr.outcome).toBe('retryable_error');
   });

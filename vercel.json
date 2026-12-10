@@ -23,5 +23,11 @@
         }
       ]
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/v1/cron/dispatch-outbox",
+      "schedule": "*/5 * * * *"
+    }
   ]
 }

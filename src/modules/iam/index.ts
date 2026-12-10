@@ -39,3 +39,10 @@ export {
   revokeSupportGrant,
   type IssueSupportGrantInput,
 } from './application/support-grant-service';
+
+export {
+  onboardingSchema,
+  provisionTenantOnboarding,
+  type OnboardingInput,
+  type OnboardingResult,
+} from './application/onboarding-service';

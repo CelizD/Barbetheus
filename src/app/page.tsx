@@ -16,6 +16,12 @@ export default function HomePage() {
         </div>
         <div className="bt-row">
           <Badge tone="success">{t.app.phaseBadge}</Badge>
+          <Link href="/login" className="bt-btn bt-btn-ghost">
+            Iniciar sesión
+          </Link>
+          <Link href="/onboarding" className="bt-btn bt-btn-ghost">
+            Crear Barbería
+          </Link>
           <Link href="/admin" className="bt-btn bt-btn-primary">
             Consola Operativa
           </Link>

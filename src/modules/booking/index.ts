@@ -35,3 +35,13 @@ export {
   type ConfirmAppointmentInput,
   type RescheduleAppointmentInput,
 } from './application/booking-service';
+
+export {
+  addToWaitlist,
+  addToWaitlistSchema,
+  offerWaitlistSlot,
+  offerWaitlistSlotSchema,
+  submitPostVisitReview,
+  submitReviewSchema,
+  type WaitlistAuditMeta,
+} from './application/waitlist-and-reviews-service';

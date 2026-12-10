@@ -31,6 +31,9 @@ export const serverEnvSchema = publicEnvSchema.extend({
   STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
   RESEND_API_KEY: z.string().min(1).optional(),
   RESEND_FROM_EMAIL: z.string().email().optional(),
+  WHATSAPP_ACCESS_TOKEN: z.string().min(1).optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().min(1).optional(),
+  CRON_SECRET: z.string().min(8).optional(),
   WEBHOOK_SIGNING_SECRET: z.string().min(8).optional(),
   FF_PUBLIC_BOOKING_PORTAL: BooleanFlagSchema,
   FF_OFFLINE_SYNC: BooleanFlagSchema,
@@ -69,6 +72,9 @@ export function parseServerEnv(
     STRIPE_WEBHOOK_SECRET: source.STRIPE_WEBHOOK_SECRET || undefined,
     RESEND_API_KEY: source.RESEND_API_KEY || undefined,
     RESEND_FROM_EMAIL: source.RESEND_FROM_EMAIL || undefined,
+    WHATSAPP_ACCESS_TOKEN: source.WHATSAPP_ACCESS_TOKEN || undefined,
+    WHATSAPP_PHONE_NUMBER_ID: source.WHATSAPP_PHONE_NUMBER_ID || undefined,
+    CRON_SECRET: source.CRON_SECRET || undefined,
     WEBHOOK_SIGNING_SECRET: source.WEBHOOK_SIGNING_SECRET || undefined,
   });
 

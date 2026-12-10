@@ -36,6 +36,7 @@ for (const requiredPath of [
   '/reports',
   '/subscriptions',
   '/sync/changes',
+  '/cron/dispatch-outbox',
 ]) {
   if (!doc.paths?.[requiredPath]?.get) {
     errors.push(`Missing GET operation for path ${requiredPath}.`);
@@ -60,6 +61,15 @@ for (const requiredPostPath of [
   '/subscriptions/check',
   '/sync/push',
   '/assistant/query',
+  '/onboarding',
+  '/cron/dispatch-outbox',
+  '/gift-cards',
+  '/gift-cards/{giftCardId}/redeem',
+  '/promotions/evaluate',
+  '/client-memberships',
+  '/waitlist',
+  '/waitlist/{entryId}/offer',
+  '/reviews',
 ]) {
   if (!doc.paths?.[requiredPostPath]?.post) {
     errors.push(`Missing POST operation for path ${requiredPostPath}.`);

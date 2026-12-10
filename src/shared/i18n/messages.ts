@@ -11,7 +11,7 @@ export const messages = {
       name: 'BARBETHEUS',
       tagline: 'Sistema modular de gestión para barberías',
       skipToContent: 'Saltar al contenido principal',
-      phaseBadge: 'Fase 01 · Arquitectura base operativa',
+      phaseBadge: 'v1.3 · Plataforma operativa',
       statusTitle: 'Estado de la plataforma',
       statusDescription:
         'Monolito modular Next.js y TypeScript estricto con observabilidad, contratos OpenAPI 3.1, internacionalización y tokens de diseño accesibles.',

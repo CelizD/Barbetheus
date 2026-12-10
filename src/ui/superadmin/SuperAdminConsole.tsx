@@ -152,8 +152,8 @@ export function SuperAdminConsole({
         <form onSubmit={handleLoadLive} className="bt-card" aria-label={t.connectTitle}>
           <h2 className="bt-section-title">{t.connectTitle}</h2>
           <div className="bt-grid" style={{ marginBlock: '0.75rem' }}>
-            <div>
-              <label htmlFor="sa-token" className="bt-card-label">
+            <div className="bt-field">
+              <label htmlFor="sa-token" className="bt-label">
                 {t.tokenLabel}
               </label>
               <input
@@ -165,8 +165,8 @@ export function SuperAdminConsole({
                 className="bt-input"
               />
             </div>
-            <div>
-              <label htmlFor="sa-tenant" className="bt-card-label">
+            <div className="bt-field">
+              <label htmlFor="sa-tenant" className="bt-label">
                 {t.tenantLabel}
               </label>
               <input
@@ -184,8 +184,8 @@ export function SuperAdminConsole({
         </form>
 
         {errorMessage ? (
-          <div role="alert" className="bt-card" style={{ marginTop: '1rem' }}>
-            <p>{errorMessage}</p>
+          <div role="alert" className="bt-alert" style={{ marginTop: '1rem' }}>
+            {errorMessage}
           </div>
         ) : null}
 

@@ -4,6 +4,7 @@ import { AppError } from '@/shared/http/errors';
 import { createResendMessagingAdapter } from './resend/client';
 import { createStripePaymentAdapter, verifyStripeWebhookSignature } from './stripe/client';
 import { createSupabaseAdapter } from './supabase/client';
+import { createWebPushAdapter } from './webpush/client';
 import { createWhatsAppCloudAdapter } from './whatsapp/client';
 
 describe('Production External Adapters (Supabase, Stripe, Resend)', () => {
@@ -258,5 +259,83 @@ describe('Production External Adapters (Supabase, Stripe, Resend)', () => {
       bodyParameters: ['Carlos'],
     });
     expect(netErr.outcome).toBe('retryable_error');
+  });
+
+  it('Web Push VAPID adapter sends notifications and classifies 410/429/400/network outcomes', async () => {
+    const unconfigured = createWebPushAdapter({});
+    expect((await unconfigured.checkHealth()).state).toBe('unconfigured');
+    await expect(
+      unconfigured.sendNotification({
+        endpoint: 'https://push.example.com/sub/1',
+        title: 'Cita',
+        body: 'Confirmada',
+      }),
+    ).rejects.toThrow(AppError);
+
+    const mockFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockResolvedValueOnce(new Response('gone', { status: 410 }))
+      .mockResolvedValueOnce(new Response('rate limited', { status: 429 }))
+      .mockResolvedValueOnce(new Response('bad request', { status: 400 }))
+      .mockRejectedValueOnce(new Error('ETIMEDOUT'));
+
+    const push = createWebPushAdapter({
+      publicKey: 'vapid-public-key-test-123456',
+      privateKey: 'vapid-private-key-test-123456',
+      subject: 'mailto:soporte@barbetheus.example',
+      fetchImpl: mockFetch,
+    });
+    expect((await push.checkHealth()).state).toBe('ready');
+
+    await expect(
+      push.sendNotification({ endpoint: 'http://insecure.example/sub', title: 'X', body: 'Y' }),
+    ).rejects.toThrow(AppError);
+
+    expect(
+      (
+        await push.sendNotification({
+          endpoint: 'https://push.example.com/sub/1',
+          title: 'Cita',
+          body: 'Confirmada',
+        })
+      ).outcome,
+    ).toBe('sent');
+    expect(
+      (
+        await push.sendNotification({
+          endpoint: 'https://push.example.com/sub/2',
+          title: 'Cita',
+          body: 'Confirmada',
+        })
+      ).outcome,
+    ).toBe('subscription_expired');
+    expect(
+      (
+        await push.sendNotification({
+          endpoint: 'https://push.example.com/sub/3',
+          title: 'Cita',
+          body: 'Confirmada',
+        })
+      ).outcome,
+    ).toBe('retryable_error');
+    expect(
+      (
+        await push.sendNotification({
+          endpoint: 'https://push.example.com/sub/4',
+          title: 'Cita',
+          body: 'Confirmada',
+        })
+      ).outcome,
+    ).toBe('permanent_error');
+    expect(
+      (
+        await push.sendNotification({
+          endpoint: 'https://push.example.com/sub/5',
+          title: 'Cita',
+          body: 'Confirmada',
+        })
+      ).outcome,
+    ).toBe('retryable_error');
   });
 });

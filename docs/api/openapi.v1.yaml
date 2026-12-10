@@ -1269,6 +1269,100 @@ paths:
       responses:
         '201':
           description: Reseña registrada
+  /superadmin/tenants:
+    get:
+      operationId: listPlatformTenants
+      summary: Listar barberías registradas y salud operativa sin PII (requiere volantius_support + MFA)
+      tags:
+        - SuperAdmin
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Resumen de tenants registrados
+        '403':
+          description: Requiere rol volantius_support y MFA verificado
+  /superadmin/support-grants:
+    get:
+      operationId: listPlatformSupportGrants
+      summary: Listar grants auditados de soporte en la plataforma (requiere volantius_support + MFA)
+      tags:
+        - SuperAdmin
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Historial de support grants
+    post:
+      operationId: issuePlatformSupportGrant
+      summary: Emitir grant temporal auditado para soporte Volantius
+      tags:
+        - SuperAdmin
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Grant temporal creado y auditado
+  /push/subscriptions:
+    post:
+      operationId: registerPushSubscription
+      summary: Registrar o reactivar suscripción Web Push PWA bajo RLS
+      tags:
+        - Messaging
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Suscripción Web Push registrada
+    delete:
+      operationId: unregisterPushSubscription
+      summary: Desactivar suscripción Web Push PWA del actor actual
+      tags:
+        - Messaging
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Suscripción desactivada
+  /sales/{saleId}/receipt:
+    get:
+      operationId: getSaleThermalReceipt
+      summary: Generar ticket térmico ESC/POS de 58mm o 80mm con montos enteros exactos
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Ticket plano y secuencia ESC/POS en base64
+  /sales/{saleId}/fiscal-invoice:
+    post:
+      operationId: issueSaleFiscalInvoice
+      summary: Generar y persistir comprobante fiscal CFDI 4.0 de forma idempotente e inmutable
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Comprobante CFDI 4.0 creado
+        '200':
+          description: Comprobante idempotente repetido
 components:
   securitySchemes:
     BearerAuth:

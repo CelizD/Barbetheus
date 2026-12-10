@@ -37,6 +37,9 @@ for (const requiredPath of [
   '/subscriptions',
   '/sync/changes',
   '/cron/dispatch-outbox',
+  '/superadmin/tenants',
+  '/superadmin/support-grants',
+  '/sales/{saleId}/receipt',
 ]) {
   if (!doc.paths?.[requiredPath]?.get) {
     errors.push(`Missing GET operation for path ${requiredPath}.`);
@@ -70,6 +73,9 @@ for (const requiredPostPath of [
   '/waitlist',
   '/waitlist/{entryId}/offer',
   '/reviews',
+  '/superadmin/support-grants',
+  '/push/subscriptions',
+  '/sales/{saleId}/fiscal-invoice',
 ]) {
   if (!doc.paths?.[requiredPostPath]?.post) {
     errors.push(`Missing POST operation for path ${requiredPostPath}.`);

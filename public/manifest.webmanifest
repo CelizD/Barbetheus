@@ -1,10 +1,30 @@
 {
-  "name": "BARBETHEUS",
+  "name": "BARBETHEUS — Barber Management System",
   "short_name": "BARBETHEUS",
-  "description": "Barber Management System",
-  "start_url": "/",
+  "description": "Plataforma multiempresa para gestión de barberías: agenda, POS, caja, comisiones e inventario.",
+  "start_url": "/admin",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#141414",
-  "theme_color": "#141414",
-  "lang": "es"
+  "orientation": "portrait-primary",
+  "background_color": "#0F1115",
+  "theme_color": "#7D6234",
+  "lang": "es-MX",
+  "categories": ["business", "productivity"],
+  "shortcuts": [
+    {
+      "name": "Consola Operativa",
+      "short_name": "Admin",
+      "url": "/admin"
+    },
+    {
+      "name": "Iniciar Sesión",
+      "short_name": "Login",
+      "url": "/login"
+    },
+    {
+      "name": "Nueva Barbería",
+      "short_name": "Onboarding",
+      "url": "/onboarding"
+    }
+  ]
 }

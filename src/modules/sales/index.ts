@@ -65,3 +65,20 @@ export {
   redeemGiftCardSchema,
   type CommercialAuditMeta,
 } from './application/commercial-service';
+
+export {
+  buildCfdi40DraftXml,
+  buildEscPosReceipt,
+  formatMinorDecimal,
+  type Cfdi40DraftInput,
+  type EscPosReceiptInput,
+  type EscPosReceiptOutput,
+  type ReceiptLineItem,
+} from './domain/receipts-and-fiscal';
+
+export {
+  generateSaleThermalReceipt,
+  issueFiscalInvoiceSchema,
+  issueSaleFiscalInvoice,
+  type FiscalInvoiceResult,
+} from './application/fiscal-service';

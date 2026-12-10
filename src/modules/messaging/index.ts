@@ -32,3 +32,10 @@ export {
   type EnqueueMessageInput,
   type MessagingAuditMeta,
 } from './application/messaging-service';
+
+export {
+  deactivatePushSubscription,
+  registerPushSubscriptionSchema,
+  unregisterPushSubscriptionSchema,
+  upsertPushSubscription,
+} from './application/push-service';

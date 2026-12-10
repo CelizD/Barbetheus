@@ -105,3 +105,37 @@ jobs:
 
       - name: Run T-DB & T-RLS suites against real PostgreSQL
         run: pnpm test:db
+
+  e2e-browser:
+    name: Playwright Chromium E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      APP_ENV: preview
+      APP_RELEASE: ${{ github.sha }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build production bundle
+        run: pnpm build
+
+      - name: Run Playwright E2E suite in Chromium
+        run: pnpm test:e2e

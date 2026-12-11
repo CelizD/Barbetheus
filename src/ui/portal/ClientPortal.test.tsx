@@ -49,5 +49,12 @@ describe('ClientPortal (/book/[slug]/client — Wave 1)', () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: /Referrals/i }));
     expect(screen.getByText(/Refer a friend/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Reception chat/i }));
+    fireEvent.change(screen.getByLabelText('Write a message'), {
+      target: { value: 'Arriving in 5 min!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(screen.getByText('Arriving in 5 min!')).toBeInTheDocument();
   });
 });

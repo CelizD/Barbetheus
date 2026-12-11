@@ -58,9 +58,19 @@ export function ClientPortal({
 }: ClientPortalProps) {
   const [locale, setLocale] = useState<'es' | 'en'>(initialLocale);
   const isEs = locale === 'es';
-  const [activeTab, setActiveTab] = useState<'appointments' | 'stamps' | 'referrals' | 'vip'>(
-    'appointments',
-  );
+  const [activeTab, setActiveTab] = useState<
+    'appointments' | 'stamps' | 'referrals' | 'vip' | 'chat'
+  >('appointments');
+  const [chatMessages, setChatMessages] = useState<
+    readonly { readonly id: string; readonly sender: string; readonly text: string }[]
+  >([
+    {
+      id: 'cm-1',
+      sender: 'Recepción',
+      text: '¡Hola Diego! Tu cita del Sábado a las 11:00 con Mateo R. está confirmada.',
+    },
+  ]);
+  const [chatDraft, setChatDraft] = useState('');
 
   const [appointments, setAppointments] = useState<readonly ClientAppointment[]>(
     INITIAL_CLIENT_APPOINTMENTS,
@@ -204,6 +214,15 @@ export function ClientPortal({
             onClick={() => setActiveTab('vip')}
           >
             <StarIcon width={15} height={15} /> {isEs ? 'Puntos y VIP' : 'Points & VIP'}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'chat'}
+            className={activeTab === 'chat' ? 'bt-btn bt-btn-primary' : 'bt-btn'}
+            onClick={() => setActiveTab('chat')}
+          >
+            {isEs ? 'Chat recepción' : 'Reception chat'}
           </button>
         </div>
 
@@ -498,6 +517,68 @@ export function ClientPortal({
               <p className="bt-kpi-value">$550.00</p>
               <span className="bt-tagline">BT-GIFT-3104</span>
             </article>
+          </section>
+        ) : null}
+
+        {activeTab === 'chat' ? (
+          <section
+            className="bt-card bt-stack"
+            aria-label={isEs ? 'Chat con recepción' : 'Chat with reception'}
+          >
+            <h2 className="bt-section-title">
+              {isEs ? 'Chat directo con recepción' : 'Direct chat with reception'}
+            </h2>
+            <div className="bt-stack" style={{ gap: '10px' }}>
+              {chatMessages.map((msg) => (
+                <div
+                  key={msg.id}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    background:
+                      msg.sender === 'Diego Morales'
+                        ? 'var(--bt-brand-brass-soft)'
+                        : 'var(--bt-slate-50)',
+                    border: '1px solid var(--bt-border)',
+                  }}
+                >
+                  <strong style={{ fontSize: '0.82rem' }}>{msg.sender}</strong>
+                  <p style={{ margin: '4px 0 0' }}>{msg.text}</p>
+                </div>
+              ))}
+            </div>
+            <form
+              className="bt-row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!chatDraft.trim()) return;
+                setChatMessages((prev) => [
+                  ...prev,
+                  { id: `cm-${Date.now()}`, sender: 'Diego Morales', text: chatDraft.trim() },
+                ]);
+                setChatDraft('');
+                setFeedback(isEs ? 'Mensaje enviado a recepción.' : 'Message sent to reception.');
+              }}
+            >
+              <label className="bt-field" style={{ flex: 1 }}>
+                <span className="bt-label">{isEs ? 'Escribe un mensaje' : 'Write a message'}</span>
+                <input
+                  className="bt-input"
+                  value={chatDraft}
+                  onChange={(e) => setChatDraft(e.target.value)}
+                  placeholder={
+                    isEs ? 'Ej. ¿Puedo cambiar mi hora 15 min?' : 'e.g. Can I arrive 15m later?'
+                  }
+                />
+              </label>
+              <button
+                type="submit"
+                className="bt-btn bt-btn-primary"
+                style={{ alignSelf: 'flex-end' }}
+              >
+                {isEs ? 'Enviar' : 'Send'}
+              </button>
+            </form>
           </section>
         ) : null}
       </main>

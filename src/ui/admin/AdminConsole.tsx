@@ -1042,7 +1042,30 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                 {barberColumns.map((barber) => {
                   const barberAppts = appointments.filter((a) => a.resourceName === barber);
                   return (
-                    <div key={barber} className="bt-cal-col">
+                    <div
+                      key={barber}
+                      className="bt-cal-col"
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const draggedId = e.dataTransfer?.getData('text/plain');
+                        if (!draggedId) return;
+                        setAppointments((prev) =>
+                          prev.map((a) =>
+                            a.id === draggedId
+                              ? { ...a, resourceName: barber, version: a.version + 1 }
+                              : a,
+                          ),
+                        );
+                        setFeedback({
+                          tone: 'success',
+                          text:
+                            locale === 'es'
+                              ? `Cita reasignada a ${barber} (drag & drop).`
+                              : `Appointment reassigned to ${barber} (drag & drop).`,
+                        });
+                      }}
+                    >
                       <div className="bt-cal-col-head">
                         <span>{barber}</span>
                         <Badge tone="neutral">{barberAppts.length}</Badge>
@@ -1055,6 +1078,11 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                         barberAppts.map((appt) => (
                           <div
                             key={appt.id}
+                            draggable
+                            onDragStart={(e) => {
+                              e.dataTransfer?.setData('text/plain', appt.id);
+                            }}
+                            style={{ cursor: 'grab' }}
                             className={`bt-cal-slot ${
                               appt.status === 'checked_in'
                                 ? 'bt-cal-slot-active'

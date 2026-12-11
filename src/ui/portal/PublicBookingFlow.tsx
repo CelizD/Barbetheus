@@ -31,6 +31,7 @@ export interface PortalServiceOption {
 }
 
 export interface PublicBookingFlowProps {
+  readonly slug?: string;
   readonly displayName: string;
   readonly tagline: string;
   readonly bookingPolicyText: string;
@@ -65,6 +66,7 @@ const STEP_LABELS: Record<
  * Never stores PII in URLs and clearly states availability is confirmed only by the server.
  */
 export function PublicBookingFlow({
+  slug = 'barberia-roma',
   displayName,
   tagline,
   bookingPolicyText,
@@ -123,7 +125,14 @@ export function PublicBookingFlow({
               ) : null}
             </div>
           </div>
-          <Badge tone="success">{isEs ? 'Reservación en línea 24/7' : '24/7 Online booking'}</Badge>
+          <div className="bt-row">
+            <a href={`/book/${slug}/client`} className="bt-btn">
+              {isEs ? 'Mis citas y sellos' : 'My visits & stamps'}
+            </a>
+            <Badge tone="success">
+              {isEs ? 'Reservación en línea 24/7' : '24/7 Online booking'}
+            </Badge>
+          </div>
         </div>
       </header>
 

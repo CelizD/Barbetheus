@@ -18,6 +18,10 @@ import {
   UsersIcon,
 } from '@/ui/components/Icons';
 import { callBarbetheusApi, formatMinorMoney, type AdminSessionCredentials } from './api-client';
+import {
+  buildCalendarMonthDays,
+  buildCalendarWeekDays,
+} from '@/modules/booking/domain/multi-service-and-recurrence';
 import { getAdminCopy, type AdminSectionId } from './copy';
 import { OwnerModules } from './OwnerModules';
 import { MobileBottomNav } from '@/ui/components/MobileBottomNav';
@@ -225,6 +229,13 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
     0,
   );
   const totalMinor = subtotalMinor + taxMinor;
+
+  const [calendarView, setCalendarView] = useState<'day' | 'week' | 'month'>('day');
+  const [timeBlocks, setTimeBlocks] = useState<
+    readonly { readonly id: string; readonly barber: string; readonly label: string }[]
+  >([]);
+  const [blockBarber, setBlockBarber] = useState('Mateo R.');
+  const [blockReason, setBlockReason] = useState('');
 
   const [activeShopMeta, setActiveShopMeta] = useState<{
     readonly businessName?: string;
@@ -750,6 +761,33 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                   </h1>
                   <p className="bt-panel-subtitle">{t.agenda.subtitle}</p>
                 </div>
+                <div
+                  className="bt-row"
+                  role="group"
+                  aria-label={locale === 'es' ? 'Vista de calendario' : 'Calendar view'}
+                >
+                  <button
+                    type="button"
+                    className={calendarView === 'day' ? 'bt-btn bt-btn-primary' : 'bt-btn'}
+                    onClick={() => setCalendarView('day')}
+                  >
+                    {locale === 'es' ? 'Día' : 'Day'}
+                  </button>
+                  <button
+                    type="button"
+                    className={calendarView === 'week' ? 'bt-btn bt-btn-primary' : 'bt-btn'}
+                    onClick={() => setCalendarView('week')}
+                  >
+                    {locale === 'es' ? 'Semana' : 'Week'}
+                  </button>
+                  <button
+                    type="button"
+                    className={calendarView === 'month' ? 'bt-btn bt-btn-primary' : 'bt-btn'}
+                    onClick={() => setCalendarView('month')}
+                  >
+                    {locale === 'es' ? 'Mes' : 'Month'}
+                  </button>
+                </div>
               </div>
 
               <div className="bt-kpi-grid" aria-label="Resumen operativo del día">
@@ -809,6 +847,157 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                   <span className="bt-kpi-delta">{report.currency}</span>
                 </article>
               </div>
+
+              {calendarView === 'week' ? (
+                <div
+                  className="bt-card bt-stack"
+                  aria-label={locale === 'es' ? 'Vista semanal' : 'Weekly calendar view'}
+                >
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+                      gap: '10px',
+                    }}
+                  >
+                    {buildCalendarWeekDays(new Date().toISOString(), locale).map((day) => (
+                      <div
+                        key={day.isoDate}
+                        style={{
+                          padding: '12px',
+                          borderRadius: '12px',
+                          border: day.isToday
+                            ? '2px solid var(--bt-brand-brass)'
+                            : '1px solid var(--bt-border)',
+                          background: day.isToday
+                            ? 'var(--bt-brand-brass-soft)'
+                            : 'var(--bt-slate-50)',
+                        }}
+                      >
+                        <div style={{ fontSize: '0.78rem', color: 'var(--bt-muted)' }}>
+                          {day.dayLabel}
+                        </div>
+                        <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>{day.dayNumber}</div>
+                        <div style={{ fontSize: '0.75rem', marginTop: '6px' }}>
+                          {day.isToday
+                            ? `${appointments.length} ${locale === 'es' ? 'citas' : 'visits'}`
+                            : locale === 'es'
+                              ? 'Disponible'
+                              : 'Open'}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {calendarView === 'month' ? (
+                <div
+                  className="bt-card bt-stack"
+                  aria-label={locale === 'es' ? 'Vista mensual' : 'Monthly calendar view'}
+                >
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+                      gap: '8px',
+                    }}
+                  >
+                    {buildCalendarMonthDays(
+                      new Date().getUTCFullYear(),
+                      new Date().getUTCMonth(),
+                      new Date().toISOString(),
+                      locale,
+                    ).map((day) => (
+                      <div
+                        key={day.isoDate}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: '10px',
+                          border: day.isToday
+                            ? '2px solid var(--bt-brand-brass)'
+                            : '1px solid var(--bt-border)',
+                          background: day.isToday
+                            ? 'var(--bt-brand-brass-soft)'
+                            : 'var(--bt-white)',
+                          fontSize: '0.8rem',
+                        }}
+                      >
+                        <strong>{day.dayNumber}</strong>{' '}
+                        <span style={{ color: 'var(--bt-muted)' }}>{day.dayLabel}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              <form
+                className="bt-card bt-row"
+                style={{ padding: '14px 18px' }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const label =
+                    blockReason.trim() ||
+                    (locale === 'es' ? 'Comida (14:00–15:00)' : 'Lunch (14:00–15:00)');
+                  setTimeBlocks((prev) => [
+                    { id: `blk-${Date.now()}`, barber: blockBarber, label },
+                    ...prev,
+                  ]);
+                  setBlockReason('');
+                  setFeedback({
+                    tone: 'success',
+                    text:
+                      locale === 'es'
+                        ? `Bloqueo registrado para ${blockBarber}: ${label}`
+                        : `Time block added for ${blockBarber}: ${label}`,
+                  });
+                }}
+              >
+                <label className="bt-field" style={{ flex: 0.7 }}>
+                  <span className="bt-label">
+                    {locale === 'es' ? 'Bloquear barbero' : 'Block barber'}
+                  </span>
+                  <select
+                    className="bt-select"
+                    value={blockBarber}
+                    onChange={(e) => setBlockBarber(e.target.value)}
+                  >
+                    {barberColumns.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="bt-field" style={{ flex: 1.3 }}>
+                  <span className="bt-label">
+                    {locale === 'es'
+                      ? 'Descanso / comida / tarea interna'
+                      : 'Break / lunch / internal block'}
+                  </span>
+                  <input
+                    className="bt-input"
+                    value={blockReason}
+                    onChange={(e) => setBlockReason(e.target.value)}
+                    placeholder={
+                      locale === 'es' ? 'Ej. Comida 14:00 – 15:00' : 'e.g. Lunch 14:00 – 15:00'
+                    }
+                  />
+                </label>
+                <button type="submit" className="bt-btn" style={{ alignSelf: 'flex-end' }}>
+                  {locale === 'es' ? 'Bloquear horario' : 'Block slot'}
+                </button>
+              </form>
+
+              {timeBlocks.length > 0 ? (
+                <div className="bt-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                  {timeBlocks.map((blk) => (
+                    <Badge key={blk.id} tone="warning">
+                      {blk.barber} · {blk.label}
+                    </Badge>
+                  ))}
+                </div>
+              ) : null}
 
               <div
                 className="bt-cal-grid"

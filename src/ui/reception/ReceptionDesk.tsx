@@ -13,6 +13,7 @@ import {
   type TipPresetBps,
 } from '@/modules/sales/domain/tips';
 import { redeemVipCredit } from '@/modules/sales/domain/vip-memberships';
+import { parseScannedCode } from '@/modules/booking/domain/qr-scanner';
 
 interface DeskArrival {
   readonly id: string;
@@ -105,6 +106,7 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
   const [walkInBarber, setWalkInBarber] = useState('Mateo R.');
   const [walkInService, setWalkInService] = useState<string>(WALKIN_SERVICES[0].name);
   const [selectedTipBps, setSelectedTipBps] = useState<TipPresetBps>(1_500);
+  const [scanInput, setScanInput] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
@@ -122,6 +124,33 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
   const totalTipsMinor = arrivals
     .filter((a) => a.status === 'paid')
     .reduce((sum, a) => sum + (a.tipMinor ?? 0), 0);
+
+  function handleScanSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const parsed = parseScannedCode(scanInput);
+    if (!parsed.ok) {
+      setFeedback(
+        isEs
+          ? 'Código no reconocido. Usa QR de cita (BT:APPT:<uuid>) o código de barras EAN/SKU.'
+          : 'Unrecognized code. Use appointment QR (BT:APPT:<uuid>) or EAN/SKU barcode.',
+      );
+      return;
+    }
+    if (parsed.kind === 'appointment_checkin') {
+      setFeedback(
+        isEs
+          ? `Check-in QR verificado para cita ${parsed.appointmentId.slice(0, 8)}…`
+          : `QR check-in verified for appointment ${parsed.appointmentId.slice(0, 8)}…`,
+      );
+    } else {
+      setFeedback(
+        isEs
+          ? `Producto escaneado (${parsed.code}) listo para agregar a ticket POS.`
+          : `Product scanned (${parsed.code}) ready to add to POS ticket.`,
+      );
+    }
+    setScanInput('');
+  }
 
   function handleWalkInSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -308,6 +337,36 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
                 style={{ alignSelf: 'flex-end' }}
               >
                 {isEs ? 'Registrar llegada' : 'Check in walk-in'}
+              </button>
+            </div>
+          </form>
+
+          <form className="bt-card bt-stack" onSubmit={handleScanSubmit}>
+            <h2 style={{ margin: 0, fontSize: '1.05rem' }}>
+              {isEs
+                ? 'Escáner QR de Check-in y Código de Barras (USB / Cámara)'
+                : 'QR Check-in & Barcode Scanner (USB / Camera)'}
+            </h2>
+            <div className="bt-row">
+              <label className="bt-field" style={{ flex: 1 }}>
+                <span className="bt-label">
+                  {isEs
+                    ? 'Código QR de cita o EAN/SKU de producto'
+                    : 'Appointment QR or product EAN/SKU'}
+                </span>
+                <input
+                  className="bt-input"
+                  value={scanInput}
+                  onChange={(e) => setScanInput(e.target.value)}
+                  placeholder="BT:APPT:123e4567-... o 7501055300075"
+                />
+              </label>
+              <button
+                type="submit"
+                className="bt-btn bt-btn-ghost"
+                style={{ alignSelf: 'flex-end' }}
+              >
+                {isEs ? 'Procesar lectura' : 'Process scan'}
               </button>
             </div>
           </form>

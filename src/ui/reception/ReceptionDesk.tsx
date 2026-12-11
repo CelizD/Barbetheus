@@ -183,6 +183,9 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
             <Link href="/tv/barberia-roma" className="bt-btn">
               {isEs ? 'Abrir TV de sala' : 'Open Lobby TV'}
             </Link>
+            <Link href="/kiosk/barberia-roma" className="bt-btn">
+              {isEs ? 'Abrir Kiosko' : 'Open Kiosk'}
+            </Link>
             <button
               type="button"
               className="bt-btn"

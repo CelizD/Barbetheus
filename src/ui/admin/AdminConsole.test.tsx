@@ -87,6 +87,8 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
     });
     fireEvent.click(screen.getByRole('button', { name: 'Registrar gasto' }));
     expect(screen.getByRole('status')).toHaveTextContent('Gasto operativo registrado.');
+    fireEvent.click(screen.getByRole('button', { name: '30d' }));
+    expect(screen.getByText('Comparativa multi-sucursal')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar KPIs' }));
     fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV seguro (MFA)' }));
     await waitFor(() => {

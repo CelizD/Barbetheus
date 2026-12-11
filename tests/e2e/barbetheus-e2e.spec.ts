@@ -91,6 +91,9 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
       page.getByRole('heading', { level: 2, name: /Tarjeta de Sellos Digital/i }),
     ).toBeVisible();
 
+    await page.goto('/kiosk/barberia-roma');
+    await expect(page.getByRole('heading', { level: 1, name: /Bienvenido/i })).toBeVisible();
+
     await page.goto('/superadmin');
     await expect(
       page.getByRole('heading', { level: 1, name: /Volantius Super-Admin/i }),

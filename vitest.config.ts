@@ -76,6 +76,7 @@ export default defineConfig({
         'src/app/barber/**',
         'src/app/reception/**',
         'src/app/tv/**',
+        'src/app/kiosk/**',
         'src/app/book/**',
         'src/app/login/**',
         'src/app/onboarding/**',

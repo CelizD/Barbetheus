@@ -28,6 +28,7 @@ import {
 } from '@/modules/finance/domain/expenses-and-pnl';
 import { getAdminCopy, type AdminSectionId } from './copy';
 import { OwnerModules } from './OwnerModules';
+import { AnalyticsCharts } from '@/ui/reports/AnalyticsCharts';
 import { MobileBottomNav } from '@/ui/components/MobileBottomNav';
 
 interface DemoAppointment {
@@ -1662,6 +1663,13 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                   </div>
                 );
               })()}
+
+              <AnalyticsCharts
+                locale={locale}
+                currency={report.currency}
+                isLive={Boolean(liveSession)}
+                activeBranchName={branchName}
+              />
             </section>
           )}
 

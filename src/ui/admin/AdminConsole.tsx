@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge } from '@/ui/components/Badge';
+import { clearActiveSession, loadActiveSession, saveActiveSession } from '@/ui/auth/session-store';
 import {
   BellIcon,
   BoxIcon,
@@ -225,13 +226,64 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
   );
   const totalMinor = subtotalMinor + taxMinor;
 
+  useEffect(() => {
+    const stored = loadActiveSession();
+    if (!stored) return;
+    const creds: AdminSessionCredentials = {
+      tenantId: stored.tenantId,
+      bearerToken: stored.bearerToken,
+    };
+    setLiveSession(creds);
+    if (stored.branchName) {
+      setBranchName(stored.branchName);
+    }
+    void callBarbetheusApi<{
+      readonly appointments?: readonly {
+        readonly id: string;
+        readonly startAt?: string;
+        readonly customerName?: string;
+        readonly serviceName?: string;
+        readonly resourceName?: string;
+        readonly status?: string;
+        readonly version?: number;
+      }[];
+    }>({
+      path: '/appointments',
+      method: 'GET',
+      session: creds,
+      locale,
+      ...(fetchImpl ? { fetchImpl } : {}),
+    }).then((res) => {
+      if (res.ok && Array.isArray(res.data?.appointments)) {
+        setAppointments(
+          res.data.appointments.map((a) => ({
+            id: a.id,
+            timeLabel: a.startAt ? a.startAt.slice(11, 16) : '10:00',
+            customerName: a.customerName ?? 'Cliente',
+            serviceName: a.serviceName ?? 'Servicio',
+            resourceName: a.resourceName ?? 'Barbero',
+            status:
+              a.status === 'checked_in'
+                ? 'checked_in'
+                : a.status === 'cancelled'
+                  ? 'cancelled'
+                  : 'confirmed',
+            version: a.version ?? 1,
+          })),
+        );
+      }
+    });
+  }, [fetchImpl, locale]);
+
   function handleConnectSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (tenantInput.trim().length >= 8 && tokenInput.trim().length >= 8) {
-      setLiveSession({
+      const creds = {
         tenantId: tenantInput.trim(),
         bearerToken: tokenInput.trim(),
-      });
+      };
+      saveActiveSession(creds);
+      setLiveSession(creds);
       setShowConnect(false);
       setFeedback({ tone: 'success', text: t.modeLive });
     }
@@ -602,6 +654,7 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                 type="button"
                 className="bt-btn"
                 onClick={() => {
+                  clearActiveSession();
                   setLiveSession(null);
                   setTokenInput('');
                 }}

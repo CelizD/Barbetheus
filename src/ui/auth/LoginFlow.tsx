@@ -112,6 +112,11 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
         setErrorMessage(t.authError);
         return;
       }
+      const { saveActiveSession } = await import('./session-store');
+      saveActiveSession({
+        tenantId: payload.data.tenantId,
+        bearerToken: token.trim(),
+      });
       setActor(payload.data);
       setStep('verified');
     } catch {

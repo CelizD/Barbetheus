@@ -302,8 +302,7 @@ export default function HomePage() {
                       style={{
                         margin: '8px 0 18px',
                         fontSize: '0.875rem',
-                        opacity: plan.featured ? 0.82 : 1,
-                        color: plan.featured ? '#cbd5e1' : 'var(--bt-muted)',
+                        color: 'var(--bt-muted)',
                       }}
                     >
                       {plan.desc}
@@ -319,17 +318,8 @@ export default function HomePage() {
                   </div>
                   <Link
                     href="/onboarding"
-                    className={plan.featured ? 'bt-btn' : 'bt-btn bt-btn-primary'}
-                    style={
-                      plan.featured
-                        ? {
-                            width: '100%',
-                            background: '#ffffff',
-                            color: '#0f172a',
-                            borderColor: '#ffffff',
-                          }
-                        : { width: '100%' }
-                    }
+                    className="bt-btn bt-btn-primary"
+                    style={{ width: '100%' }}
                   >
                     Comenzar con {plan.name}
                   </Link>

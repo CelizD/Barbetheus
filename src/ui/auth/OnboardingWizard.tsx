@@ -9,6 +9,7 @@ interface ProvisionedWorkspace {
   readonly slug: string;
   readonly branchId: string;
   readonly serviceId: string;
+  readonly sessionToken?: string;
   readonly publicPortalPath: string;
   readonly adminConsolePath: string;
 }
@@ -123,6 +124,17 @@ export function OnboardingWizard({
       if (!payload.data) {
         setErrorMessage(t.errorGeneric);
         return;
+      }
+      if (payload.data.sessionToken) {
+        const { saveActiveSession } = await import('./session-store');
+        saveActiveSession({
+          tenantId: payload.data.tenantId,
+          bearerToken: payload.data.sessionToken,
+          branchId: payload.data.branchId,
+          branchName,
+          businessName,
+          slug: payload.data.slug,
+        });
       }
       setResult(payload.data);
     } catch {

@@ -162,7 +162,7 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
     });
     const connectSubmitButtons = screen.getAllByRole('button', { name: 'Conectar API' });
     fireEvent.click(connectSubmitButtons[1]!);
-    expect(screen.getAllByText('Conectado a API /api/v1').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Conectado en vivo · PostgreSQL').length).toBeGreaterThanOrEqual(1);
 
     // Live check-in & cancel
     fireEvent.click(screen.getAllByRole('button', { name: 'Registrar llegada' })[0]!);
@@ -189,9 +189,9 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
       expect(screen.getByText('Live net sales: 900.00 MXN.')).toBeInTheDocument(),
     );
 
-    // Disconnect returns to demo mode
-    fireEvent.click(screen.getByRole('button', { name: 'Volver a modo demo' }));
-    expect(screen.getByText('Modo demostración sintética')).toBeInTheDocument();
+    // Sign out clears live session
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+    expect(screen.getByText('Sin sesión · Crea tu barbería')).toBeInTheDocument();
   });
 
   it('calls /api/v1 endpoints with headers and handles HTTP and network errors cleanly', async () => {

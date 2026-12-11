@@ -5,7 +5,6 @@ import {
   BrandMark,
   CalendarIcon,
   CashIcon,
-  ChartIcon,
   CheckIcon,
   GlobeIcon,
   MessageIcon,
@@ -130,20 +129,11 @@ export default function HomePage() {
             <a href="#planes" className="bt-btn bt-btn-ghost">
               Planes
             </a>
-            <Link href="/barber" className="bt-btn bt-btn-ghost">
-              Barbero
-            </Link>
-            <Link href="/reception" className="bt-btn bt-btn-ghost">
-              Recepción
-            </Link>
-            <Link href="/superadmin" className="bt-btn bt-btn-ghost">
-              Super-Admin
-            </Link>
             <Link href="/login" className="bt-btn bt-btn-ghost">
               Iniciar sesión
             </Link>
-            <Link href="/admin" className="bt-btn bt-btn-primary">
-              Consola Operativa
+            <Link href="/onboarding" className="bt-btn bt-btn-primary">
+              Crear mi barbería
             </Link>
           </nav>
         </div>
@@ -165,8 +155,8 @@ export default function HomePage() {
                 <Link href="/onboarding" className="bt-btn bt-btn-primary">
                   Crear mi barbería en 2 min
                 </Link>
-                <Link href="/admin" className="bt-btn">
-                  Probar Consola Operativa
+                <Link href="/login" className="bt-btn">
+                  Iniciar sesión
                 </Link>
               </div>
               <div className="bt-hero-trust">
@@ -338,19 +328,18 @@ export default function HomePage() {
             <span>· Plataforma de gestión para barberías</span>
           </div>
           <div className="bt-row">
-            <Link href="/admin" className="bt-link">
-              Consola Operativa
-            </Link>
+            <a href="#funciones" className="bt-link">
+              Funciones
+            </a>
+            <a href="#planes" className="bt-link">
+              Planes
+            </a>
             <Link href="/onboarding" className="bt-link">
               Crear Barbería
             </Link>
             <Link href="/login" className="bt-link">
               Iniciar sesión
             </Link>
-            <Link href="/superadmin" className="bt-link">
-              Super-Admin
-            </Link>
-            <ChartIcon width={14} height={14} />
           </div>
         </div>
       </footer>

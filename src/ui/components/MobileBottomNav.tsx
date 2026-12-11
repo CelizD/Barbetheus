@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { CalendarIcon, GlobeIcon, ScissorsIcon, UsersIcon } from '@/ui/components/Icons';
 
 export interface MobileBottomNavProps {
@@ -8,56 +9,38 @@ export interface MobileBottomNavProps {
 }
 
 /**
- * PWA / mobile bottom tab bar (visible on <= 768px viewports, WCAG 2.2 AA 44px touch targets).
+ * Role-isolated PWA mobile bottom bar (WCAG 2.2 AA 44px touch targets).
+ * Never exposes owner/admin routes to barbers or receptionists.
  */
 export function MobileBottomNav({ activeRoute, locale = 'es' }: MobileBottomNavProps) {
   const isEs = locale === 'es';
-  const items = [
-    {
-      key: 'admin' as const,
-      href: '/admin',
-      label: isEs ? 'Dueño' : 'Owner',
-      Icon: CalendarIcon,
-    },
-    {
-      key: 'reception' as const,
-      href: '/reception',
-      label: isEs ? 'Recepción' : 'Desk',
-      Icon: UsersIcon,
-    },
-    {
-      key: 'barber' as const,
-      href: '/barber',
-      label: isEs ? 'Barbero' : 'Barber',
-      Icon: ScissorsIcon,
-    },
-    {
-      key: 'home' as const,
-      href: '/',
-      label: isEs ? 'Inicio' : 'Home',
-      Icon: GlobeIcon,
-    },
-  ];
+  const roleItem =
+    activeRoute === 'admin'
+      ? { href: '/admin', label: isEs ? 'Panel Dueño' : 'Owner', Icon: CalendarIcon }
+      : activeRoute === 'reception'
+        ? { href: '/reception', label: isEs ? 'Recepción' : 'Desk', Icon: UsersIcon }
+        : { href: '/barber', label: isEs ? 'Mi silla' : 'My chair', Icon: ScissorsIcon };
+
+  const ActiveIcon = roleItem.Icon;
 
   return (
     <nav
       className="bt-mobile-nav"
+      style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}
       aria-label={isEs ? 'Navegación rápida móvil' : 'Mobile quick navigation'}
     >
-      {items.map(({ key, href, label, Icon }) => {
-        const isCurrent = key === activeRoute;
-        return (
-          <a
-            key={key}
-            href={href}
-            className={`bt-mobile-nav-item ${isCurrent ? 'bt-mobile-nav-item-active' : ''}`}
-            aria-current={isCurrent ? 'page' : undefined}
-          >
-            <Icon width={20} height={20} />
-            <span>{label}</span>
-          </a>
-        );
-      })}
+      <Link
+        href={roleItem.href}
+        className="bt-mobile-nav-item bt-mobile-nav-item-active"
+        aria-current="page"
+      >
+        <ActiveIcon width={20} height={20} />
+        <span>{roleItem.label}</span>
+      </Link>
+      <Link href="/login" className="bt-mobile-nav-item">
+        <GlobeIcon width={20} height={20} />
+        <span>{isEs ? 'Cambiar cuenta' : 'Switch account'}</span>
+      </Link>
     </nav>
   );
 }

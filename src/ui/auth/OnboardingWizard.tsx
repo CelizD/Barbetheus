@@ -79,6 +79,8 @@ export function OnboardingWizard({
   const [businessName, setBusinessName] = useState('Barbería Central');
   const [slug, setSlug] = useState('barberia-central');
   const [ownerName, setOwnerName] = useState('Carlos Méndez');
+  const [ownerEmail, setOwnerEmail] = useState('');
+  const [ownerPassword, setOwnerPassword] = useState('');
   const [branchName, setBranchName] = useState('Sucursal Roma Norte');
   const [branchCode, setBranchCode] = useState('roma-norte');
   const [timeZone, setTimeZone] = useState('America/Mexico_City');
@@ -107,6 +109,8 @@ export function OnboardingWizard({
           businessName,
           slug,
           ownerName,
+          ...(ownerEmail.trim() ? { ownerEmail: ownerEmail.trim() } : {}),
+          ...(ownerPassword.length >= 6 ? { ownerPassword } : {}),
           branchName,
           branchCode,
           timeZone,
@@ -134,6 +138,8 @@ export function OnboardingWizard({
           branchName,
           businessName,
           slug: payload.data.slug,
+          displayName: ownerName,
+          roleCode: 'owner',
         });
       }
       setResult(payload.data);
@@ -237,6 +243,32 @@ export function OnboardingWizard({
                     type="text"
                     value={ownerName}
                     onChange={(e) => setOwnerName(e.target.value)}
+                    className="bt-input"
+                  />
+                </div>
+                <div className="bt-field">
+                  <label htmlFor="ob-email" className="bt-label">
+                    {locale === 'es' ? 'Correo de acceso (dueño)' : 'Owner login email'}
+                  </label>
+                  <input
+                    id="ob-email"
+                    type="email"
+                    value={ownerEmail}
+                    onChange={(e) => setOwnerEmail(e.target.value)}
+                    placeholder="dueno@tubarberia.com"
+                    className="bt-input"
+                  />
+                </div>
+                <div className="bt-field">
+                  <label htmlFor="ob-password" className="bt-label">
+                    {locale === 'es' ? 'Contraseña (mín. 6 caracteres)' : 'Password (min 6 chars)'}
+                  </label>
+                  <input
+                    id="ob-password"
+                    type="password"
+                    value={ownerPassword}
+                    onChange={(e) => setOwnerPassword(e.target.value)}
+                    placeholder="••••••••"
                     className="bt-input"
                   />
                 </div>

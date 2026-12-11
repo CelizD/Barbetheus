@@ -193,22 +193,6 @@ export function BarberStation({ initialLocale = 'es' }: BarberStationProps) {
           <p className="bt-sidebar-sub">{isEs ? 'Estación de barbero' : 'Barber station'}</p>
         </div>
 
-        <div
-          className="bt-role-switch"
-          role="navigation"
-          aria-label={isEs ? 'Cambiar vista por rol' : 'Switch role view'}
-        >
-          <a href="/admin" className="bt-role-pill">
-            {isEs ? 'Dueño' : 'Owner'}
-          </a>
-          <a href="/reception" className="bt-role-pill">
-            {isEs ? 'Recepción' : 'Desk'}
-          </a>
-          <a href="/barber" className="bt-role-pill" aria-current="page">
-            {isEs ? 'Barbero' : 'Barber'}
-          </a>
-        </div>
-
         <div className="bt-stack" style={{ padding: '0 6px' }}>
           <label className="bt-field">
             <span className="bt-label">{isEs ? 'Tu perfil' : 'Your profile'}</span>

@@ -603,22 +603,6 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
           <p className="bt-sidebar-sub">{locale === 'es' ? 'Panel del dueño' : 'Owner console'}</p>
         </div>
 
-        <div
-          className="bt-role-switch"
-          role="navigation"
-          aria-label={locale === 'es' ? 'Cambiar vista por rol' : 'Switch role view'}
-        >
-          <a href="/admin" className="bt-role-pill" aria-current="page">
-            {locale === 'es' ? 'Dueño' : 'Owner'}
-          </a>
-          <a href="/reception" className="bt-role-pill">
-            {locale === 'es' ? 'Recepción' : 'Desk'}
-          </a>
-          <a href="/barber" className="bt-role-pill">
-            {locale === 'es' ? 'Barbero' : 'Barber'}
-          </a>
-        </div>
-
         <nav aria-label={t.navLabel}>
           <ul className="bt-nav-list">
             {sections.map((sectionId) => {

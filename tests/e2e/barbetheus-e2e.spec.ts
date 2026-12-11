@@ -10,10 +10,11 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
       page.getByRole('heading', { level: 1, name: /operar y hacer crecer tu barbería/i }),
     ).toBeVisible();
     const mainNav = page.getByRole('navigation', { name: 'Navegación principal' });
+    await expect(mainNav.getByRole('link', { name: 'Iniciar sesión', exact: true })).toBeVisible();
     await expect(
-      mainNav.getByRole('link', { name: 'Consola Operativa', exact: true }),
+      mainNav.getByRole('link', { name: 'Crear mi barbería', exact: true }),
     ).toBeVisible();
-    await expect(mainNav.getByRole('link', { name: 'Super-Admin', exact: true })).toBeVisible();
+    await expect(mainNav.getByRole('link', { name: 'Super-Admin', exact: true })).toHaveCount(0);
 
     const manifestRes = await request.get('/manifest.webmanifest');
     expect(manifestRes.status()).toBe(200);
@@ -29,7 +30,7 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
     expect(healthRes.status()).toBe(200);
   });
 
-  test('walks through /onboarding 3-step wizard and /login MFA step in real Chromium', async ({
+  test('walks through /onboarding 3-step wizard and /login role & MFA steps in real Chromium', async ({
     page,
   }) => {
     await page.goto('/onboarding');
@@ -43,6 +44,8 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
 
     await page.goto('/login');
     await expect(page.getByRole('heading', { level: 1, name: /Iniciar sesión/i })).toBeVisible();
+    await expect(page.getByLabel('Correo electrónico')).toBeVisible();
+    await page.getByRole('button', { name: 'Token + MFA' }).click();
     await page
       .getByLabel('Token de sesión emitido (solo en memoria)')
       .fill('opaque-demo-token-123456');

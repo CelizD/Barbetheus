@@ -12,7 +12,53 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('LoginFlow (WCAG 2.2 AA Login + 6-digit MFA)', () => {
+describe('LoginFlow (WCAG 2.2 AA Email+Password role login & Token+MFA)', () => {
+  it('signs in with email and password via /api/v1/iam/login and routes barber to /barber', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: {
+            tenantId: 't-1',
+            userId: 'u-barber',
+            roleCode: 'barber',
+            displayName: 'Luis Barber',
+            branchId: 'b-1',
+            branchName: 'Sucursal Norte',
+            businessName: 'Barbería Norte',
+            slug: 'barberia-norte',
+            sessionToken: 'tok-barber-123',
+            redirectPath: '/barber',
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    render(<LoginFlow initialLocale="es" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar a mi estación' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Ingresa tu correo y una contraseña de al menos 6 caracteres.',
+    );
+
+    fireEvent.change(screen.getByLabelText('Correo electrónico'), {
+      target: { value: 'luis@barberianorte.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Contraseña'), {
+      target: { value: 'Barber2026!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar a mi estación' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Sesión verificada')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('link', { name: /Abrir mi estación/i })).toHaveAttribute(
+      'href',
+      '/barber',
+    );
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('validates token & 6-digit MFA code, verifies session via /api/v1/iam/me, and supports ES/EN toggle', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
@@ -35,6 +81,9 @@ describe('LoginFlow (WCAG 2.2 AA Login + 6-digit MFA)', () => {
     expect(screen.getByText('Sign in to BARBETHEUS')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'ES' }));
 
+    // Switch to Token + MFA tab
+    fireEvent.click(screen.getByRole('button', { name: 'Token + MFA' }));
+
     // Empty token validation
     fireEvent.click(screen.getByRole('button', { name: 'Continuar a MFA' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Ingresa un token de sesión válido.');
@@ -50,9 +99,7 @@ describe('LoginFlow (WCAG 2.2 AA Login + 6-digit MFA)', () => {
       target: { value: '12' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Verificar y entrar' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Ingresa un código numérico de exactamente 6 dígitos.',
-    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Ingresa un código numérico de 6 dígitos.');
 
     // Valid 6-digit MFA code calls /api/v1/iam/me
     fireEvent.change(screen.getByLabelText('Código TOTP de 6 dígitos'), {
@@ -63,7 +110,7 @@ describe('LoginFlow (WCAG 2.2 AA Login + 6-digit MFA)', () => {
     await waitFor(() => {
       expect(screen.getByText('Sesión verificada')).toBeInTheDocument();
     });
-    expect(screen.getByText('MFA verificado')).toBeInTheDocument();
+    expect(screen.getByText('Acceso verificado')).toBeInTheDocument();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -73,6 +120,7 @@ describe('LoginFlow (WCAG 2.2 AA Login + 6-digit MFA)', () => {
     );
 
     render(<LoginFlow initialLocale="en" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Token + MFA' }));
     fireEvent.change(screen.getByLabelText('Issued session token (in-memory only)'), {
       target: { value: 'bad-token-123456' },
     });
@@ -84,7 +132,7 @@ describe('LoginFlow (WCAG 2.2 AA Login + 6-digit MFA)', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'Unable to verify session. Check your credentials.',
+        'Invalid credentials or inactive account.',
       );
     });
   });

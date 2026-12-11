@@ -19,6 +19,7 @@ import {
 } from '@/ui/barbers/barber-profiles';
 import { readImageFileAsDataUrl, validateImageFile } from '@/ui/barbers/image-upload';
 import { evaluateRebooking } from '@/modules/crm/domain/rebooking';
+import { loadActiveSession } from '@/ui/auth/session-store';
 
 export type OwnerExtraSectionId = 'crm' | 'catalog' | 'marketing' | 'messaging' | 'settings';
 
@@ -322,7 +323,12 @@ export function OwnerModules({
   const [services, setServices] = useState<readonly CatalogServiceRow[]>(
     isLive ? [] : INITIAL_SERVICES,
   );
-  const [staff] = useState<readonly StaffMemberRow[]>(isLive ? [] : INITIAL_STAFF);
+  const [staff, setStaff] = useState<readonly StaffMemberRow[]>(isLive ? [] : INITIAL_STAFF);
+  const [newStaffName, setNewStaffName] = useState('');
+  const [newStaffEmail, setNewStaffEmail] = useState('');
+  const [newStaffPassword, setNewStaffPassword] = useState('');
+  const [newStaffRole, setNewStaffRole] = useState<'barber' | 'receptionist' | 'manager'>('barber');
+  const [staffFeedback, setStaffFeedback] = useState<string | null>(null);
   const [barberProfiles, setBarberProfiles] = useState<readonly BarberProfile[]>(
     isLive ? [] : INITIAL_BARBER_PROFILES,
   );
@@ -395,7 +401,7 @@ export function OwnerModules({
               <span>{isEs ? 'Tasa de retorno' : 'Return rate'}</span>
               <StarIcon width={16} height={16} />
             </div>
-            <p className="bt-kpi-value">74%</p>
+            <p className="bt-kpi-value">{clients.length === 0 ? '0%' : '74%'}</p>
             <span className="bt-kpi-delta">{isEs ? 'Últimos 60 días' : 'Last 60 days'}</span>
           </article>
           <article className="bt-kpi-card">
@@ -780,6 +786,193 @@ export function OwnerModules({
               {uploadFeedback}
             </p>
           ) : null}
+
+          <form
+            className="bt-stack"
+            style={{ paddingTop: '14px', borderTop: '1px solid var(--bt-border)' }}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (
+                !newStaffName.trim() ||
+                !newStaffEmail.trim().includes('@') ||
+                newStaffPassword.length < 6
+              ) {
+                setStaffFeedback(
+                  isEs
+                    ? 'Completa nombre, correo válido y contraseña (mínimo 6 caracteres).'
+                    : 'Enter full name, valid email, and a password (min 6 characters).',
+                );
+                return;
+              }
+              setStaffFeedback(null);
+              const session = loadActiveSession();
+              const roleLabel: StaffMemberRow['role'] =
+                newStaffRole === 'receptionist' ? 'Recepcionista' : 'Barbero';
+
+              if (session?.tenantId && session.bearerToken && session.branchId) {
+                try {
+                  const res = await fetch('/api/v1/staff', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${session.bearerToken}`,
+                      'X-Tenant-Id': session.tenantId,
+                    },
+                    body: JSON.stringify({
+                      branchId: session.branchId,
+                      displayName: newStaffName.trim(),
+                      email: newStaffEmail.trim(),
+                      password: newStaffPassword,
+                      roleCode: newStaffRole,
+                    }),
+                  });
+                  if (!res.ok) {
+                    setStaffFeedback(
+                      isEs
+                        ? 'No se pudo registrar el acceso. Verifica que el correo no exista ya.'
+                        : 'Unable to register account. Check that the email is not already in use.',
+                    );
+                    return;
+                  }
+                } catch {
+                  setStaffFeedback(
+                    isEs
+                      ? 'Error de conexión al guardar en el servidor.'
+                      : 'Network error while saving to server.',
+                  );
+                  return;
+                }
+              }
+
+              const createdId = `stf-${Date.now()}`;
+              setStaff((prev) => [
+                {
+                  id: createdId,
+                  name: newStaffName.trim(),
+                  role: roleLabel,
+                  schedule: 'Lun–Sáb · 10:00 – 19:00',
+                  commissionLabel:
+                    newStaffRole === 'receptionist'
+                      ? isEs
+                        ? 'Recepción · acceso /reception'
+                        : 'Reception · /reception access'
+                      : isEs
+                        ? '40% servicios · acceso /barber'
+                        : '40% services · /barber access',
+                  status: 'Activo',
+                },
+                ...prev,
+              ]);
+              if (newStaffRole === 'barber') {
+                const initials = newStaffName
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((p) => p[0]?.toUpperCase() ?? '')
+                  .join('');
+                setBarberProfiles((prev) => [
+                  ...prev,
+                  {
+                    id: createdId,
+                    name: newStaffName.trim(),
+                    chairLabel: `Silla ${prev.length + 1}`,
+                    avatarInitials: initials || 'BR',
+                    avatarAccent: '#111111',
+                    specialization: isEs ? 'Corte clásico y fade' : 'Classic cut & fade',
+                    experienceYears: 2,
+                    bio: isEs ? `Barbero en ${branchName}.` : `Barber at ${branchName}.`,
+                    characteristics: [isEs ? 'Nuevo integrante' : 'New team member'],
+                    portfolio: [],
+                    reviews: [],
+                  },
+                ]);
+              }
+              setStaffFeedback(
+                isEs
+                  ? `Cuenta creada para ${newStaffName.trim()} (${newStaffEmail.trim()}). Ya puede entrar en /login.`
+                  : `Account created for ${newStaffName.trim()} (${newStaffEmail.trim()}). Ready to sign in at /login.`,
+              );
+              setNewStaffName('');
+              setNewStaffEmail('');
+              setNewStaffPassword('');
+            }}
+          >
+            <div>
+              <h3 style={{ margin: 0, fontSize: '0.98rem' }}>
+                {isEs
+                  ? 'Agregar Barbero, Recepcionista o Manager (con su propio acceso en /login)'
+                  : 'Add Barber, Receptionist, or Manager (with their own /login)'}
+              </h3>
+              <p className="bt-panel-subtitle" style={{ margin: '4px 0 0' }}>
+                {isEs
+                  ? 'Cada integrante entra con su correo y contraseña y ve únicamente su estación de trabajo.'
+                  : 'Each team member signs in with email and password and sees only their own workspace.'}
+              </p>
+            </div>
+            <div className="bt-row">
+              <label className="bt-field" style={{ flex: 1 }}>
+                <span className="bt-label">{isEs ? 'Nombre completo' : 'Full name'}</span>
+                <input
+                  className="bt-input"
+                  value={newStaffName}
+                  onChange={(e) => setNewStaffName(e.target.value)}
+                  placeholder={isEs ? 'Ej. Luis Hernández' : 'e.g. Luis Hernandez'}
+                />
+              </label>
+              <label className="bt-field" style={{ flex: 1 }}>
+                <span className="bt-label">{isEs ? 'Correo de acceso' : 'Login email'}</span>
+                <input
+                  className="bt-input"
+                  type="email"
+                  value={newStaffEmail}
+                  onChange={(e) => setNewStaffEmail(e.target.value)}
+                  placeholder="barbero@tubarberia.com"
+                />
+              </label>
+              <label className="bt-field" style={{ flex: 0.9 }}>
+                <span className="bt-label">{isEs ? 'Contraseña' : 'Password'}</span>
+                <input
+                  className="bt-input"
+                  type="password"
+                  value={newStaffPassword}
+                  onChange={(e) => setNewStaffPassword(e.target.value)}
+                  placeholder="••••••••"
+                />
+              </label>
+              <label className="bt-field" style={{ flex: 0.8 }}>
+                <span className="bt-label">{isEs ? 'Rol y estación' : 'Role & workspace'}</span>
+                <select
+                  className="bt-select"
+                  value={newStaffRole}
+                  onChange={(e) =>
+                    setNewStaffRole(e.target.value as 'barber' | 'receptionist' | 'manager')
+                  }
+                >
+                  <option value="barber">{isEs ? 'Barbero (/barber)' : 'Barber (/barber)'}</option>
+                  <option value="receptionist">
+                    {isEs ? 'Recepcionista (/reception)' : 'Receptionist (/reception)'}
+                  </option>
+                  <option value="manager">{isEs ? 'Manager (/admin)' : 'Manager (/admin)'}</option>
+                </select>
+              </label>
+              <button
+                type="submit"
+                className="bt-btn bt-btn-primary"
+                style={{ alignSelf: 'flex-end' }}
+              >
+                {isEs ? 'Crear acceso' : 'Create access'}
+              </button>
+            </div>
+            {staffFeedback ? (
+              <p
+                role="status"
+                className="bt-panel-subtitle"
+                style={{ margin: 0, color: 'var(--bt-accent)', fontWeight: 600 }}
+              >
+                {staffFeedback}
+              </p>
+            ) : null}
+          </form>
 
           <div className="bt-table-wrap">
             <table className="bt-table">

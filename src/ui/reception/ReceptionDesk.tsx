@@ -162,24 +162,8 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
           <p className="bt-sidebar-sub">{isEs ? 'Mostrador de recepción' : 'Front desk'}</p>
         </div>
 
-        <div
-          className="bt-role-switch"
-          role="navigation"
-          aria-label={isEs ? 'Cambiar vista por rol' : 'Switch role view'}
-        >
-          <a href="/admin" className="bt-role-pill">
-            {isEs ? 'Dueño' : 'Owner'}
-          </a>
-          <a href="/reception" className="bt-role-pill" aria-current="page">
-            {isEs ? 'Recepción' : 'Desk'}
-          </a>
-          <a href="/barber" className="bt-role-pill">
-            {isEs ? 'Barbero' : 'Barber'}
-          </a>
-        </div>
-
-        <div className="bt-card" style={{ padding: '14px', fontSize: '0.84rem' }}>
-          <strong>{isEs ? 'Permisos de recepción' : 'Desk permissions'}</strong>
+        <div className="bt-card" style={{ padding: '14px 0', fontSize: '0.84rem' }}>
+          <strong>{isEs ? 'Rol: Recepcionista' : 'Role: Receptionist'}</strong>
           <p className="bt-panel-subtitle" style={{ margin: '6px 0 0', fontSize: '0.8rem' }}>
             {isEs
               ? 'Check-in, walk-ins, lista de espera y cobro rápido. Sin acceso a comisiones ni finanzas globales.'

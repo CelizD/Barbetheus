@@ -30,7 +30,7 @@ describe('OwnerModules (CRM, Catalog, Marketing, Messaging, Settings)', () => {
     expect(screen.getByText('Luis Ramírez')).toBeInTheDocument();
   });
 
-  it('renders Catalog and toggles service visibility', () => {
+  it('renders Catalog, toggles service visibility, and creates a new barber account', () => {
     render(<OwnerModules section="catalog" locale="es" branchName="Sucursal Roma Norte" />);
     expect(
       screen.getByRole('heading', { level: 1, name: 'Servicios y equipo' }),
@@ -39,6 +39,18 @@ describe('OwnerModules (CRM, Catalog, Marketing, Messaging, Settings)', () => {
     expect(pauseButtons.length).toBeGreaterThan(0);
     fireEvent.click(pauseButtons[0]!);
     expect(screen.getByText('Pausado')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Nombre completo'), {
+      target: { value: 'Andrés Navaja' },
+    });
+    fireEvent.change(screen.getByLabelText('Correo de acceso'), {
+      target: { value: 'andres@barberia.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Contraseña'), {
+      target: { value: 'Barbero2026!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear acceso' }));
+    expect(screen.getAllByText('Andrés Navaja').length).toBeGreaterThan(0);
   });
 
   it('renders Marketing, toggles promos, issues gift cards, and notifies waitlist', () => {

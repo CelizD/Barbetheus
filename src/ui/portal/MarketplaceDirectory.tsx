@@ -30,9 +30,7 @@ export function MarketplaceDirectory({ initialShops = [] }: MarketplaceDirectory
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(
-          `/api/v1/public/marketplace?q=${encodeURIComponent(query.trim())}`,
-        );
+        const res = await fetch(`/api/v1/public/marketplace?q=${encodeURIComponent(query.trim())}`);
         if (!res.ok) {
           throw new Error('No se pudo cargar el directorio de barberías.');
         }

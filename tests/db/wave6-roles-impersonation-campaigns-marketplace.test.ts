@@ -7,10 +7,7 @@ import {
   GET as customRolesGet,
   POST as customRolesPost,
 } from '@/app/api/v1/iam/custom-roles/route';
-import {
-  GET as campaignsGet,
-  POST as campaignsPost,
-} from '@/app/api/v1/marketing/campaigns/route';
+import { GET as campaignsGet, POST as campaignsPost } from '@/app/api/v1/marketing/campaigns/route';
 import { POST as onboardingPost } from '@/app/api/v1/onboarding/route';
 import { GET as marketplaceGet } from '@/app/api/v1/public/marketplace/route';
 import { POST as impersonatePost } from '@/app/api/v1/superadmin/impersonate/route';
@@ -46,9 +43,10 @@ describe.skipIf(!RUN_DB_TESTS)(
             await client.query('DELETE FROM messaging.marketing_campaigns WHERE tenant_id = $1', [
               tid,
             ]);
-            await client.query('DELETE FROM iam.impersonation_sessions WHERE target_tenant_id = $1', [
-              tid,
-            ]);
+            await client.query(
+              'DELETE FROM iam.impersonation_sessions WHERE target_tenant_id = $1',
+              [tid],
+            );
             await client.query('DELETE FROM iam.custom_roles WHERE tenant_id = $1', [tid]);
             await client.query('DELETE FROM iam.staff_credentials WHERE tenant_id = $1', [tid]);
             await client.query('DELETE FROM iam.auth_sessions WHERE tenant_id = $1', [tid]);

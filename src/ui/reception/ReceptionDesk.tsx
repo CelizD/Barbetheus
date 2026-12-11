@@ -350,7 +350,9 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
             <div className="bt-row">
               <label className="bt-field" style={{ flex: 1 }}>
                 <span className="bt-label">
-                  {isEs ? 'Código QR de cita o EAN/SKU de producto' : 'Appointment QR or product EAN/SKU'}
+                  {isEs
+                    ? 'Código QR de cita o EAN/SKU de producto'
+                    : 'Appointment QR or product EAN/SKU'}
                 </span>
                 <input
                   className="bt-input"

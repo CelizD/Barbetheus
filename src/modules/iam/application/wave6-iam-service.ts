@@ -32,28 +32,32 @@ export async function listCustomRoles(
   actor: VerifiedActorContext,
 ): Promise<readonly CustomRoleRecord[]> {
   assertAuthorized(actor, { action: 'iam.manage', tenantId: actor.tenantId });
-  return withTenantTransaction(pool, { tenantId: actor.tenantId, userId: actor.userId }, async (c) => {
-    const { rows } = await c.query<{
-      id: string;
-      role_name: string;
-      description: string;
-      permissions: string[];
-      created_at: Date;
-    }>(
-      `SELECT id, role_name, description, permissions, created_at
+  return withTenantTransaction(
+    pool,
+    { tenantId: actor.tenantId, userId: actor.userId },
+    async (c) => {
+      const { rows } = await c.query<{
+        id: string;
+        role_name: string;
+        description: string;
+        permissions: string[];
+        created_at: Date;
+      }>(
+        `SELECT id, role_name, description, permissions, created_at
        FROM iam.custom_roles
        WHERE tenant_id = $1
        ORDER BY role_name ASC`,
-      [actor.tenantId],
-    );
-    return rows.map((r) => ({
-      id: r.id,
-      roleName: r.role_name,
-      description: r.description,
-      permissions: r.permissions,
-      createdAt: r.created_at.toISOString(),
-    }));
-  });
+        [actor.tenantId],
+      );
+      return rows.map((r) => ({
+        id: r.id,
+        roleName: r.role_name,
+        description: r.description,
+        permissions: r.permissions,
+        createdAt: r.created_at.toISOString(),
+      }));
+    },
+  );
 }
 
 export async function createCustomRole(
@@ -73,36 +77,40 @@ export async function createCustomRole(
     });
   }
 
-  return withTenantTransaction(pool, { tenantId: actor.tenantId, userId: actor.userId }, async (c) => {
-    const { rows } = await c.query<{
-      id: string;
-      role_name: string;
-      description: string;
-      permissions: string[];
-      created_at: Date;
-    }>(
-      `INSERT INTO iam.custom_roles (tenant_id, role_name, description, permissions, created_by)
+  return withTenantTransaction(
+    pool,
+    { tenantId: actor.tenantId, userId: actor.userId },
+    async (c) => {
+      const { rows } = await c.query<{
+        id: string;
+        role_name: string;
+        description: string;
+        permissions: string[];
+        created_at: Date;
+      }>(
+        `INSERT INTO iam.custom_roles (tenant_id, role_name, description, permissions, created_by)
        VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (tenant_id, role_name)
        DO UPDATE SET description = EXCLUDED.description, permissions = EXCLUDED.permissions
        RETURNING id, role_name, description, permissions, created_at`,
-      [
-        actor.tenantId,
-        input.roleName.trim(),
-        (input.description ?? '').trim(),
-        uniquePerms,
-        actor.userId,
-      ],
-    );
-    const r = rows[0]!;
-    return {
-      id: r.id,
-      roleName: r.role_name,
-      description: r.description,
-      permissions: r.permissions,
-      createdAt: r.created_at.toISOString(),
-    };
-  });
+        [
+          actor.tenantId,
+          input.roleName.trim(),
+          (input.description ?? '').trim(),
+          uniquePerms,
+          actor.userId,
+        ],
+      );
+      const r = rows[0]!;
+      return {
+        id: r.id,
+        roleName: r.role_name,
+        description: r.description,
+        permissions: r.permissions,
+        createdAt: r.created_at.toISOString(),
+      };
+    },
+  );
 }
 
 export async function deleteCustomRole(
@@ -111,13 +119,17 @@ export async function deleteCustomRole(
   roleId: string,
 ): Promise<{ readonly deleted: boolean; readonly id: string }> {
   assertAuthorized(actor, { action: 'iam.manage', tenantId: actor.tenantId });
-  return withTenantTransaction(pool, { tenantId: actor.tenantId, userId: actor.userId }, async (c) => {
-    const res = await c.query(
-      `DELETE FROM iam.custom_roles WHERE tenant_id = $1 AND id = $2`,
-      [actor.tenantId, roleId],
-    );
-    return { deleted: (res.rowCount ?? 0) > 0, id: roleId };
-  });
+  return withTenantTransaction(
+    pool,
+    { tenantId: actor.tenantId, userId: actor.userId },
+    async (c) => {
+      const res = await c.query(`DELETE FROM iam.custom_roles WHERE tenant_id = $1 AND id = $2`, [
+        actor.tenantId,
+        roleId,
+      ]);
+      return { deleted: (res.rowCount ?? 0) > 0, id: roleId };
+    },
+  );
 }
 
 export async function startImpersonationSession(

@@ -11,6 +11,7 @@ import {
   calculateDepositQuote,
   type DepositPolicy,
 } from '@/modules/booking/domain/deposits';
+import { VIP_MEMBERSHIP_PLANS } from '@/modules/sales/domain/vip-memberships';
 
 export interface PortalBranchOption {
   readonly id: string;
@@ -76,6 +77,7 @@ export function PublicBookingFlow({
   const [selectedBranchId, setSelectedBranchId] = useState<string>(branches[0]?.id ?? '');
   const [selectedServiceId, setSelectedServiceId] = useState<string>('');
   const [selectedBarberName, setSelectedBarberName] = useState<string | null>(null);
+  const [selectedVipPlanId, setSelectedVipPlanId] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [transactionalConsent, setTransactionalConsent] = useState(true);
@@ -521,6 +523,90 @@ export function PublicBookingFlow({
           selectedBarberName={selectedBarberName}
           onSelectBarber={(name) => setSelectedBarberName(name)}
         />
+
+        <section
+          aria-labelledby="vip-club-heading"
+          className="bt-stack"
+          style={{ marginTop: '40px' }}
+        >
+          <div className="bt-panel-header">
+            <div>
+              <h2 id="vip-club-heading" className="bt-page-title" style={{ margin: 0 }}>
+                {isEs ? 'Club VIP — Membresías mensuales' : 'VIP Club — Monthly memberships'}
+              </h2>
+              <p className="bt-section-desc" style={{ margin: '4px 0 0' }}>
+                {isEs
+                  ? 'Ahorra en tus cortes del mes, evita anticipos y canjea visitas directo en recepción.'
+                  : 'Save on monthly cuts, skip deposits, and redeem visits at the front desk.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="bt-vip-grid">
+            {VIP_MEMBERSHIP_PLANS.map((plan) => {
+              const isSelected = selectedVipPlanId === plan.id;
+              return (
+                <article
+                  key={plan.id}
+                  className={`bt-barber-card ${isSelected || plan.featured ? 'bt-barber-card-selected' : ''}`}
+                >
+                  <div className="bt-row" style={{ justifyContent: 'space-between' }}>
+                    <strong style={{ fontSize: '1.05rem' }}>{plan.name}</strong>
+                    {plan.featured ? (
+                      <Badge tone="success">{isEs ? 'Más popular' : 'Most popular'}</Badge>
+                    ) : null}
+                  </div>
+                  <div className="bt-kpi-value" style={{ fontSize: '1.45rem' }}>
+                    {formatMoney({ amount: plan.priceMinor, currency: plan.currency }, locale)}{' '}
+                    <span className="bt-tagline" style={{ fontWeight: 500 }}>
+                      / {isEs ? 'mes' : 'mo'}
+                    </span>
+                  </div>
+                  <ul
+                    style={{
+                      margin: 0,
+                      paddingLeft: '18px',
+                      fontSize: '0.88rem',
+                      color: 'var(--bt-muted)',
+                    }}
+                  >
+                    {plan.perks.map((perk) => (
+                      <li key={perk} style={{ marginBottom: '4px' }}>
+                        {perk}
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    className={isSelected ? 'bt-btn bt-btn-primary' : 'bt-btn'}
+                    style={{ marginTop: 'auto' }}
+                    onClick={() => setSelectedVipPlanId(plan.id)}
+                  >
+                    {isSelected
+                      ? isEs
+                        ? 'Membresía elegida ✓'
+                        : 'Plan selected ✓'
+                      : isEs
+                        ? 'Suscribirme al Club'
+                        : 'Join VIP Club'}
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+
+          {selectedVipPlanId ? (
+            <p
+              role="status"
+              className="bt-tagline"
+              style={{ color: 'var(--bt-success)', fontWeight: 600, margin: 0 }}
+            >
+              {isEs
+                ? 'Tu membresía VIP quedó seleccionada para activarse en recepción o en tu próxima cita.'
+                : 'Your VIP plan is selected and ready to activate at checkout.'}
+            </p>
+          ) : null}
+        </section>
       </div>
     </div>
   );

@@ -75,6 +75,10 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
     await page.getByRole('button', { name: 'Registrar llegada' }).click();
     await expect(page.getByText('Mauricio Delgado', { exact: true })).toBeVisible();
 
+    await page.goto('/tv/barberia-roma');
+    await expect(page.getByText('En silla ahora')).toBeVisible();
+    await expect(page.getByRole('img', { name: 'QR /book/barberia-roma' })).toBeVisible();
+
     await page.goto('/superadmin');
     await expect(
       page.getByRole('heading', { level: 1, name: /Volantius Super-Admin/i }),

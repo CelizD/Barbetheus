@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { z } from 'zod';
+import { AppError } from '@/shared/http/errors';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { assertAuthorized, type VerifiedActorContext } from '@/modules/iam';
 
@@ -24,71 +25,18 @@ export const scheduledReportSchema = z.object({
   reportType: z.enum(['executive_pnl', 'commissions', 'inventory']).default('executive_pnl'),
 });
 
-export async function listChatMessages(pool: Pool, actor: VerifiedActorContext) {
-  assertAuthorized(actor, { action: 'booking.read', tenantId: actor.tenantId });
-  return withTenantTransaction(
-    pool,
-    { tenantId: actor.tenantId, userId: actor.userId },
-    async (client) => {
-      const res = await client.query<{
-        readonly id: string;
-        readonly branch_id: string;
-        readonly customer_name: string;
-        readonly sender_role: 'client' | 'reception' | 'barber';
-        readonly sender_name: string;
-        readonly body: string;
-        readonly created_at: Date;
-      }>(
-        `SELECT id, branch_id, customer_name, sender_role, sender_name, body, created_at
-         FROM messaging.client_chat_messages
-         ORDER BY created_at DESC
-         LIMIT 100`,
-      );
-      return res.rows.map((r) => ({
-        id: r.id,
-        branchId: r.branch_id,
-        customerName: r.customer_name,
-        senderRole: r.sender_role,
-        senderName: r.sender_name,
-        body: r.body,
-        createdAt: r.created_at.toISOString(),
-      }));
-    },
-  );
+// Fail closed until verified conversation membership and sender identity are available.
+// Tenant-only RLS is not sufficient to authorize access to private chat messages.
+export async function listChatMessages(_pool: Pool, _actor: VerifiedActorContext) {
+  throw new AppError('FORBIDDEN');
 }
 
 export async function sendChatMessage(
-  pool: Pool,
-  actor: VerifiedActorContext,
-  input: z.infer<typeof chatMessageSchema>,
+  _pool: Pool,
+  _actor: VerifiedActorContext,
+  _input: z.infer<typeof chatMessageSchema>,
 ) {
-  assertAuthorized(actor, { action: 'booking.write', tenantId: actor.tenantId });
-  return withTenantTransaction(
-    pool,
-    { tenantId: actor.tenantId, userId: actor.userId },
-    async (client) => {
-      const res = await client.query<{ readonly id: string; readonly created_at: Date }>(
-        `INSERT INTO messaging.client_chat_messages (
-           tenant_id, branch_id, customer_name, sender_role, sender_name, body
-         )
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, created_at`,
-        [
-          actor.tenantId,
-          input.branchId,
-          input.customerName,
-          input.senderRole,
-          input.senderName,
-          input.body,
-        ],
-      );
-      return {
-        id: res.rows[0]!.id,
-        ...input,
-        createdAt: res.rows[0]!.created_at.toISOString(),
-      };
-    },
-  );
+  throw new AppError('FORBIDDEN');
 }
 
 export async function listServiceConsumables(pool: Pool, actor: VerifiedActorContext) {

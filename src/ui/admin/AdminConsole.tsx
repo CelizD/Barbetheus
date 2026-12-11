@@ -19,6 +19,7 @@ import {
 import { callBarbetheusApi, formatMinorMoney, type AdminSessionCredentials } from './api-client';
 import { getAdminCopy, type AdminSectionId } from './copy';
 import { OwnerModules } from './OwnerModules';
+import { MobileBottomNav } from '@/ui/components/MobileBottomNav';
 
 interface DemoAppointment {
   readonly id: string;
@@ -1235,6 +1236,7 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
           )}
         </main>
       </div>
+      <MobileBottomNav activeRoute="admin" locale={locale} />
     </div>
   );
 }

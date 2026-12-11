@@ -1367,6 +1367,9 @@ export function OwnerModules({
             <a className="bt-btn" href={`/tv/${publicSlug}`}>
               {isEs ? 'Abrir TV de sala' : 'Open Lobby TV'}
             </a>
+            <a className="bt-btn" href={`/kiosk/${publicSlug}`}>
+              {isEs ? 'Abrir Kiosko' : 'Open Kiosk'}
+            </a>
           </div>
           {settingsSaved && (
             <p
@@ -1395,6 +1398,21 @@ export function OwnerModules({
             <span className="bt-code">
               {isEs ? 'Ej. corte $350 → seña $87.50' : 'e.g. $350 cut → $87.50 deposit'}
             </span>
+          </div>
+          <hr style={{ border: 0, borderTop: '1px solid var(--bt-border)', margin: '4px 0' }} />
+          <h2 style={{ margin: 0, fontSize: '1.05rem' }}>
+            {isEs
+              ? 'Seguridad, API Keys y Webhooks (Zapier / n8n)'
+              : 'Security, API Keys & Webhooks'}
+          </h2>
+          <p className="bt-panel-subtitle" style={{ margin: 0 }}>
+            {isEs
+              ? 'Endpoints activos con FORCE RLS: /api/v1/iam/sessions (dispositivos), /api/v1/iam/recovery (recuperación/magic links), /api/v1/developer/api-keys y /api/v1/developer/webhooks.'
+              : 'Active FORCE RLS endpoints: /api/v1/iam/sessions, /api/v1/iam/recovery, /api/v1/developer/api-keys, and /api/v1/developer/webhooks.'}
+          </p>
+          <div className="bt-row">
+            <Badge tone="success">{isEs ? 'SSRF Guard HTTPS' : 'SSRF HTTPS Guard'}</Badge>
+            <Badge tone="neutral">{isEs ? 'API Keys SHA-256' : 'SHA-256 API Keys'}</Badge>
           </div>
           <hr style={{ border: 0, borderTop: '1px solid var(--bt-border)', margin: '4px 0' }} />
           <h2 style={{ margin: 0, fontSize: '1.05rem' }}>

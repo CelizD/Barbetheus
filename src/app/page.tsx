@@ -172,57 +172,74 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div className="bt-preview-window" aria-label="Vista previa de operación diaria">
-              <div className="bt-preview-bar">
-                <span>Sucursal Roma Norte · Hoy</span>
-                <Badge tone="success">En operación</Badge>
-              </div>
-              <div className="bt-preview-body">
-                <div className="bt-preview-metrics">
-                  <div className="bt-preview-metric">
-                    <span className="bt-card-label" style={{ margin: 0 }}>
-                      Ingresos hoy
-                    </span>
-                    <p className="bt-preview-metric-val">$14,850</p>
-                  </div>
-                  <div className="bt-preview-metric">
-                    <span className="bt-card-label" style={{ margin: 0 }}>
-                      Citas del día
-                    </span>
-                    <p className="bt-preview-metric-val">26 / 30</p>
-                  </div>
-                  <div className="bt-preview-metric">
-                    <span className="bt-card-label" style={{ margin: 0 }}>
-                      Ocupación
-                    </span>
-                    <p className="bt-preview-metric-val">87%</p>
-                  </div>
+            <div className="bt-hero-visual-stack" aria-label="Vista previa de operación diaria">
+              <div className="bt-hero-photo-frame">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/barbetheus-studio.jpg"
+                  alt="Interior arquitectónico de una barbería moderna operando con BARBETHEUS"
+                  className="bt-hero-photo"
+                />
+                <div className="bt-hero-photo-caption">
+                  <span>Sucursal Roma Norte · Hoy</span>
+                  <Badge tone="success">En operación</Badge>
                 </div>
+              </div>
 
-                <div className="bt-preview-list">
-                  {PREVIEW_APPOINTMENTS.map((appt) => (
-                    <div key={appt.time} className="bt-preview-row">
-                      <div className="bt-person-cell">
-                        <span className="bt-avatar" aria-hidden="true">
-                          {appt.initials}
-                        </span>
-                        <div>
-                          <div style={{ fontWeight: 600 }}>{appt.client}</div>
-                          <div style={{ fontSize: '0.75rem', color: 'var(--bt-muted)' }}>
-                            {appt.service} · {appt.barber}
+              <div className="bt-preview-window">
+                <div className="bt-preview-body">
+                  <div className="bt-preview-metrics">
+                    <div className="bt-preview-metric">
+                      <span className="bt-card-label" style={{ margin: 0 }}>
+                        Ingresos hoy
+                      </span>
+                      <p className="bt-preview-metric-val">$14,850</p>
+                    </div>
+                    <div className="bt-preview-metric">
+                      <span className="bt-card-label" style={{ margin: 0 }}>
+                        Citas del día
+                      </span>
+                      <p className="bt-preview-metric-val">26 / 30</p>
+                    </div>
+                    <div className="bt-preview-metric">
+                      <span className="bt-card-label" style={{ margin: 0 }}>
+                        Ocupación
+                      </span>
+                      <p className="bt-preview-metric-val">87%</p>
+                    </div>
+                  </div>
+
+                  <div className="bt-preview-list">
+                    {PREVIEW_APPOINTMENTS.map((appt) => (
+                      <div key={appt.time} className="bt-preview-row">
+                        <div className="bt-person-cell">
+                          <span className="bt-avatar" aria-hidden="true">
+                            {appt.initials}
+                          </span>
+                          <div>
+                            <div style={{ fontWeight: 600 }}>{appt.client}</div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--bt-muted)' }}>
+                              {appt.service} · {appt.barber}
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <div className="bt-code" style={{ fontWeight: 600 }}>
+                            {appt.time}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              color: 'var(--bt-success)',
+                            }}
+                          >
+                            {appt.status}
                           </div>
                         </div>
                       </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <div className="bt-code" style={{ fontWeight: 600 }}>
-                          {appt.time}
-                        </div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--bt-success)' }}>
-                          {appt.status}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>

@@ -1,82 +1,369 @@
 import Link from 'next/link';
-import { DOMAIN_MODULES } from '@/modules/registry';
-import { getMessages, type Locale } from '@/shared/i18n/messages';
 import { Badge } from '@/ui/components/Badge';
+import {
+  BoxIcon,
+  BrandMark,
+  CalendarIcon,
+  CashIcon,
+  ChartIcon,
+  CheckIcon,
+  GlobeIcon,
+  MessageIcon,
+  PercentIcon,
+} from '@/ui/components/Icons';
+
+const FEATURES = [
+  {
+    icon: CalendarIcon,
+    title: 'Agenda sin dobles reservas',
+    desc: 'Control por silla y barbero con bloqueo en tiempo real, reprogramación segura y lista de espera automática.',
+  },
+  {
+    icon: CashIcon,
+    title: 'Punto de venta, caja y tickets',
+    desc: 'Cobro con tarjeta, efectivo o transferencia, tickets térmicos 58/80 mm, comprobantes CFDI 4.0 y arqueo diario.',
+  },
+  {
+    icon: PercentIcon,
+    title: 'Comisiones automáticas por barbero',
+    desc: 'Reglas por porcentaje, tramos o monto fijo con desglose transparente para cada corte y producto vendido.',
+  },
+  {
+    icon: GlobeIcon,
+    title: 'Portal de reservas 24/7 con tu marca',
+    desc: 'Tus clientes eligen sucursal, servicio y barbero desde su celular en segundos, sin descargar aplicaciones.',
+  },
+  {
+    icon: BoxIcon,
+    title: 'Inventario y traspasos entre sucursales',
+    desc: 'Kardex inmutable, alertas de stock mínimo, recepción de proveedores y control de mercancía en tránsito.',
+  },
+  {
+    icon: MessageIcon,
+    title: 'WhatsApp, correo y fidelización',
+    desc: 'Recordatorios automáticos por WhatsApp, tarjetas de regalo, promociones y membresías mensuales de clientes.',
+  },
+] as const;
+
+const PLANS = [
+  {
+    name: 'Starter',
+    price: '$790 MXN',
+    period: '/ mes',
+    desc: 'Para barberías independientes que buscan ordenar agenda y caja.',
+    featured: false,
+    items: [
+      '1 sucursal y hasta 5 barberos',
+      'Agenda online y portal público',
+      'POS, cierre de caja y tickets',
+      'Recordatorios por correo',
+    ],
+  },
+  {
+    name: 'Growth',
+    price: '$1,590 MXN',
+    period: '/ mes',
+    desc: 'Para negocios en crecimiento con varias sillas, inventario y WhatsApp.',
+    featured: true,
+    items: [
+      'Hasta 5 sucursales y 25 barberos',
+      'Comisiones automáticas y reportes',
+      'Inventario, traspasos y tarjetas de regalo',
+      'Recordatorios WhatsApp + PWA offline',
+    ],
+  },
+  {
+    name: 'Enterprise',
+    price: 'A medida',
+    period: '',
+    desc: 'Para cadenas de barberías con múltiples plazas y control corporativo.',
+    featured: false,
+    items: [
+      'Sucursales y personal ilimitados',
+      'Facturación CFDI 4.0 y exportación contable',
+      'Soporte dedicado y auditoría avanzada',
+      'Panel corporativo multiempresa',
+    ],
+  },
+] as const;
+
+const PREVIEW_APPOINTMENTS = [
+  {
+    time: '10:00',
+    initials: 'DM',
+    client: 'Diego Morales',
+    service: 'Corte Clásico + Navaja',
+    barber: 'Mateo R.',
+    status: 'Confirmada',
+  },
+  {
+    time: '10:45',
+    initials: 'AS',
+    client: 'Alejandro Silva',
+    service: 'Perfilado de Barba',
+    barber: 'Carlos V.',
+    status: 'En silla',
+  },
+  {
+    time: '11:30',
+    initials: 'RG',
+    client: 'Roberto Gómez',
+    service: 'Corte Ejecutivo',
+    barber: 'Mateo R.',
+    status: 'Confirmada',
+  },
+] as const;
 
 export default function HomePage() {
-  const locale: Locale = 'es';
-  const t = getMessages(locale);
-
   return (
-    <div className="bt-shell">
-      <header className="bt-header">
-        <div>
-          <h1 className="bt-brand">{t.app.name}</h1>
-          <p className="bt-tagline">{t.app.tagline}</p>
-        </div>
-        <div className="bt-row">
-          <Badge tone="success">{t.app.phaseBadge}</Badge>
-          <Link href="/login" className="bt-btn bt-btn-ghost">
-            Iniciar sesión
+    <div>
+      <header className="bt-topbar">
+        <div className="bt-topbar-inner">
+          <Link href="/" className="bt-brand-wrap">
+            <BrandMark />
+            <span className="bt-brand">BARBETHEUS</span>
           </Link>
-          <Link href="/onboarding" className="bt-btn bt-btn-ghost">
-            Crear Barbería
-          </Link>
-          <Link href="/superadmin" className="bt-btn bt-btn-ghost">
-            Super-Admin
-          </Link>
-          <Link href="/admin" className="bt-btn bt-btn-primary">
-            Consola Operativa
-          </Link>
+          <nav aria-label="Navegación principal" className="bt-row">
+            <a href="#funciones" className="bt-btn bt-btn-ghost">
+              Funciones
+            </a>
+            <a href="#planes" className="bt-btn bt-btn-ghost">
+              Planes
+            </a>
+            <Link href="/barber" className="bt-btn bt-btn-ghost">
+              Barbero
+            </Link>
+            <Link href="/reception" className="bt-btn bt-btn-ghost">
+              Recepción
+            </Link>
+            <Link href="/superadmin" className="bt-btn bt-btn-ghost">
+              Super-Admin
+            </Link>
+            <Link href="/login" className="bt-btn bt-btn-ghost">
+              Iniciar sesión
+            </Link>
+            <Link href="/admin" className="bt-btn bt-btn-primary">
+              Consola Operativa
+            </Link>
+          </nav>
         </div>
       </header>
 
       <main id="main-content">
-        <section className="bt-section" aria-labelledby="status-heading">
-          <h2 id="status-heading" className="bt-section-title">
-            {t.app.statusTitle}
-          </h2>
-          <p className="bt-section-desc">{t.app.statusDescription}</p>
+        <section className="bt-landing-hero" aria-labelledby="hero-title">
+          <div className="bt-landing-hero-inner">
+            <div>
+              <h1 id="hero-title" className="bt-hero-heading">
+                El sistema todo en uno para operar y hacer crecer tu barbería.
+              </h1>
+              <p className="bt-hero-lead">
+                Administra agenda, cobros en caja, comisiones de barberos, inventario y reservas
+                online desde una sola plataforma rápida, confiable y pensada para el ritmo diario
+                del local.
+              </p>
+              <div className="bt-row">
+                <Link href="/onboarding" className="bt-btn bt-btn-primary">
+                  Crear mi barbería en 2 min
+                </Link>
+                <Link href="/admin" className="bt-btn">
+                  Probar Consola Operativa
+                </Link>
+              </div>
+              <div className="bt-hero-trust">
+                <span className="bt-hero-trust-item">
+                  <CheckIcon /> Sin comisiones por reserva
+                </span>
+                <span className="bt-hero-trust-item">
+                  <CheckIcon /> Funciona en celular y escritorio (PWA)
+                </span>
+                <span className="bt-hero-trust-item">
+                  <CheckIcon /> Multi-sucursal y multi-moneda (MXN/USD)
+                </span>
+              </div>
+            </div>
 
-          <div className="bt-grid">
-            <article className="bt-card">
-              <p className="bt-card-label">{t.app.healthLabel}</p>
-              <p className="bt-card-value bt-code">{t.app.healthValue}</p>
-            </article>
-            <article className="bt-card">
-              <p className="bt-card-label">{t.app.readinessLabel}</p>
-              <p className="bt-card-value bt-code">{t.app.readinessValue}</p>
-            </article>
-            <article className="bt-card">
-              <p className="bt-card-label">{t.app.localeLabel}</p>
-              <p className="bt-card-value">ES / EN (Intl)</p>
-            </article>
-            <article className="bt-card">
-              <p className="bt-card-label">{t.app.currencyLabel}</p>
-              <p className="bt-card-value">{t.app.currencyValue}</p>
-            </article>
+            <div className="bt-preview-window" aria-label="Vista previa de operación diaria">
+              <div className="bt-preview-bar">
+                <span>Sucursal Roma Norte · Hoy</span>
+                <Badge tone="success">En operación</Badge>
+              </div>
+              <div className="bt-preview-body">
+                <div className="bt-preview-metrics">
+                  <div className="bt-preview-metric">
+                    <span className="bt-card-label" style={{ margin: 0 }}>
+                      Ingresos hoy
+                    </span>
+                    <p className="bt-preview-metric-val">$14,850</p>
+                  </div>
+                  <div className="bt-preview-metric">
+                    <span className="bt-card-label" style={{ margin: 0 }}>
+                      Citas del día
+                    </span>
+                    <p className="bt-preview-metric-val">26 / 30</p>
+                  </div>
+                  <div className="bt-preview-metric">
+                    <span className="bt-card-label" style={{ margin: 0 }}>
+                      Ocupación
+                    </span>
+                    <p className="bt-preview-metric-val">87%</p>
+                  </div>
+                </div>
+
+                <div className="bt-preview-list">
+                  {PREVIEW_APPOINTMENTS.map((appt) => (
+                    <div key={appt.time} className="bt-preview-row">
+                      <div className="bt-person-cell">
+                        <span className="bt-avatar" aria-hidden="true">
+                          {appt.initials}
+                        </span>
+                        <div>
+                          <div style={{ fontWeight: 600 }}>{appt.client}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--bt-muted)' }}>
+                            {appt.service} · {appt.barber}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <div className="bt-code" style={{ fontWeight: 600 }}>
+                          {appt.time}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--bt-success)' }}>
+                          {appt.status}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
-        <section className="bt-section" aria-labelledby="modules-heading">
-          <h2 id="modules-heading" className="bt-section-title">
-            {t.app.modulesTitle}
-          </h2>
-          <p className="bt-section-desc">{t.app.modulesDescription}</p>
+        <div className="bt-shell">
+          <section id="funciones" className="bt-section" aria-labelledby="features-heading">
+            <h2 id="features-heading" className="bt-page-title">
+              Todo lo que necesitas en el mostrador y en administración
+            </h2>
+            <p className="bt-section-desc">
+              Diseñado para recepcionistas, barberos y dueños que necesitan claridad en cada turno y
+              corte de caja.
+            </p>
+            <div className="bt-feature-grid">
+              {FEATURES.map((feat) => {
+                const Icon = feat.icon;
+                return (
+                  <article key={feat.title} className="bt-feature-card">
+                    <span className="bt-icon-box">
+                      <Icon />
+                    </span>
+                    <h3 className="bt-card-value">{feat.title}</h3>
+                    <p className="bt-tagline" style={{ margin: 0 }}>
+                      {feat.desc}
+                    </p>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
 
-          <div className="bt-grid">
-            {DOMAIN_MODULES.map((mod) => (
-              <article key={mod.id} className="bt-card">
-                <p className="bt-card-label">
-                  {mod.schema} · Fase {String(mod.targetPhase).padStart(2, '0')}
-                </p>
-                <p className="bt-card-value">{mod.id}</p>
-                <p className="bt-tagline">{mod.responsibility}</p>
-              </article>
-            ))}
-          </div>
-        </section>
+          <section
+            id="planes"
+            className="bt-section"
+            aria-labelledby="pricing-heading"
+            style={{ marginTop: '56px' }}
+          >
+            <h2 id="pricing-heading" className="bt-page-title">
+              Planes simples que escalan con tus sucursales
+            </h2>
+            <p className="bt-section-desc">
+              Empieza en minutos con el alta guiada y cambia de plan cuando agregues nuevas sillas o
+              ubicaciones.
+            </p>
+            <div className="bt-pricing-grid">
+              {PLANS.map((plan) => (
+                <article
+                  key={plan.name}
+                  className={plan.featured ? 'bt-plan-card bt-plan-card-featured' : 'bt-plan-card'}
+                >
+                  <div>
+                    <div className="bt-row" style={{ justifyContent: 'space-between' }}>
+                      <h3 className="bt-section-title" style={{ margin: 0 }}>
+                        {plan.name}
+                      </h3>
+                      {plan.featured ? <Badge tone="success">Más elegido</Badge> : null}
+                    </div>
+                    <p className="bt-plan-price">
+                      {plan.price}{' '}
+                      <span style={{ fontSize: '0.875rem', fontWeight: 500, opacity: 0.75 }}>
+                        {plan.period}
+                      </span>
+                    </p>
+                    <p
+                      style={{
+                        margin: '8px 0 18px',
+                        fontSize: '0.875rem',
+                        opacity: plan.featured ? 0.82 : 1,
+                        color: plan.featured ? '#cbd5e1' : 'var(--bt-muted)',
+                      }}
+                    >
+                      {plan.desc}
+                    </p>
+                    <ul className="bt-plan-list">
+                      {plan.items.map((item) => (
+                        <li key={item}>
+                          <CheckIcon />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <Link
+                    href="/onboarding"
+                    className={plan.featured ? 'bt-btn' : 'bt-btn bt-btn-primary'}
+                    style={
+                      plan.featured
+                        ? {
+                            width: '100%',
+                            background: '#ffffff',
+                            color: '#0f172a',
+                            borderColor: '#ffffff',
+                          }
+                        : { width: '100%' }
+                    }
+                  >
+                    Comenzar con {plan.name}
+                  </Link>
+                </article>
+              ))}
+            </div>
+          </section>
+        </div>
       </main>
+
+      <footer className="bt-footer">
+        <div className="bt-footer-inner">
+          <div className="bt-brand-wrap">
+            <BrandMark width={20} height={20} />
+            <span style={{ fontWeight: 600, color: 'var(--bt-text)' }}>BARBETHEUS</span>
+            <span>· Plataforma de gestión para barberías</span>
+          </div>
+          <div className="bt-row">
+            <Link href="/admin" className="bt-link">
+              Consola Operativa
+            </Link>
+            <Link href="/onboarding" className="bt-link">
+              Crear Barbería
+            </Link>
+            <Link href="/login" className="bt-link">
+              Iniciar sesión
+            </Link>
+            <Link href="/superadmin" className="bt-link">
+              Super-Admin
+            </Link>
+            <ChartIcon width={14} height={14} />
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

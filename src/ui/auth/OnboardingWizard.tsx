@@ -153,8 +153,12 @@ export function OnboardingWizard({
         </div>
       </header>
 
-      <main id="main-content" className="bt-section">
-        <nav aria-label="Onboarding steps" className="bt-row" style={{ marginBottom: '1rem' }}>
+      <main id="main-content" className="bt-auth-container">
+        <nav
+          aria-label="Onboarding steps"
+          className="bt-row"
+          style={{ marginBottom: '1.25rem', justifyContent: 'center' }}
+        >
           {t.stepLabels.map((label, index) => {
             const stepNum = (index + 1) as 1 | 2 | 3;
             return (
@@ -166,20 +170,16 @@ export function OnboardingWizard({
         </nav>
 
         {errorMessage ? (
-          <div
-            role="alert"
-            className="bt-card"
-            style={{ borderColor: 'var(--bt-danger, #b91c1c)' }}
-          >
-            <p>{errorMessage}</p>
+          <div role="alert" className="bt-alert">
+            {errorMessage}
           </div>
         ) : null}
 
         {result ? (
-          <section className="bt-card" aria-live="polite">
+          <section className="bt-auth-card" aria-live="polite">
             <h2 className="bt-section-title">{t.doneTitle}</h2>
             <p className="bt-tagline">{t.doneSubtitle}</p>
-            <div className="bt-row" style={{ marginTop: '1rem' }}>
+            <div className="bt-row" style={{ marginTop: '1.25rem' }}>
               <Link href={result.adminConsolePath} className="bt-btn bt-btn-primary">
                 {t.openAdmin}
               </Link>
@@ -189,11 +189,11 @@ export function OnboardingWizard({
             </div>
           </section>
         ) : (
-          <form onSubmit={handleSubmit} className="bt-card">
+          <form onSubmit={handleSubmit} className="bt-auth-card">
             {step === 1 ? (
               <div>
-                <div style={{ marginBottom: '0.75rem' }}>
-                  <label htmlFor="ob-business" className="bt-card-label">
+                <div className="bt-field">
+                  <label htmlFor="ob-business" className="bt-label">
                     {t.businessName}
                   </label>
                   <input
@@ -204,8 +204,8 @@ export function OnboardingWizard({
                     className="bt-input"
                   />
                 </div>
-                <div style={{ marginBottom: '0.75rem' }}>
-                  <label htmlFor="ob-slug" className="bt-card-label">
+                <div className="bt-field">
+                  <label htmlFor="ob-slug" className="bt-label">
                     {t.slug}
                   </label>
                   <input
@@ -216,8 +216,8 @@ export function OnboardingWizard({
                     className="bt-input"
                   />
                 </div>
-                <div style={{ marginBottom: '1rem' }}>
-                  <label htmlFor="ob-owner" className="bt-card-label">
+                <div className="bt-field">
+                  <label htmlFor="ob-owner" className="bt-label">
                     {t.ownerName}
                   </label>
                   <input
@@ -228,7 +228,12 @@ export function OnboardingWizard({
                     className="bt-input"
                   />
                 </div>
-                <button type="button" className="bt-btn bt-btn-primary" onClick={() => setStep(2)}>
+                <button
+                  type="button"
+                  className="bt-btn bt-btn-primary"
+                  style={{ width: '100%' }}
+                  onClick={() => setStep(2)}
+                >
                   {t.nextBtn}
                 </button>
               </div>
@@ -236,8 +241,8 @@ export function OnboardingWizard({
 
             {step === 2 ? (
               <div>
-                <div style={{ marginBottom: '0.75rem' }}>
-                  <label htmlFor="ob-branch" className="bt-card-label">
+                <div className="bt-field">
+                  <label htmlFor="ob-branch" className="bt-label">
                     {t.branchName}
                   </label>
                   <input
@@ -248,8 +253,8 @@ export function OnboardingWizard({
                     className="bt-input"
                   />
                 </div>
-                <div style={{ marginBottom: '0.75rem' }}>
-                  <label htmlFor="ob-branch-code" className="bt-card-label">
+                <div className="bt-field">
+                  <label htmlFor="ob-branch-code" className="bt-label">
                     {t.branchCode}
                   </label>
                   <input
@@ -260,8 +265,8 @@ export function OnboardingWizard({
                     className="bt-input"
                   />
                 </div>
-                <div style={{ marginBottom: '0.75rem' }}>
-                  <label htmlFor="ob-tz" className="bt-card-label">
+                <div className="bt-field">
+                  <label htmlFor="ob-tz" className="bt-label">
                     {t.timeZone}
                   </label>
                   <input
@@ -272,21 +277,21 @@ export function OnboardingWizard({
                     className="bt-input"
                   />
                 </div>
-                <div style={{ marginBottom: '1rem' }}>
-                  <label htmlFor="ob-currency" className="bt-card-label">
+                <div className="bt-field">
+                  <label htmlFor="ob-currency" className="bt-label">
                     {t.currency}
                   </label>
                   <select
                     id="ob-currency"
                     value={currency}
                     onChange={(e) => setCurrency(e.target.value as 'MXN' | 'USD')}
-                    className="bt-input"
+                    className="bt-select"
                   >
                     <option value="MXN">MXN</option>
                     <option value="USD">USD</option>
                   </select>
                 </div>
-                <div className="bt-row">
+                <div className="bt-row" style={{ justifyContent: 'space-between' }}>
                   <button type="button" className="bt-btn bt-btn-ghost" onClick={() => setStep(1)}>
                     {t.backBtn}
                   </button>
@@ -303,8 +308,8 @@ export function OnboardingWizard({
 
             {step === 3 ? (
               <div>
-                <div style={{ marginBottom: '0.75rem' }}>
-                  <label htmlFor="ob-service" className="bt-card-label">
+                <div className="bt-field">
+                  <label htmlFor="ob-service" className="bt-label">
                     {t.serviceName}
                   </label>
                   <input
@@ -315,8 +320,8 @@ export function OnboardingWizard({
                     className="bt-input"
                   />
                 </div>
-                <div style={{ marginBottom: '0.75rem' }}>
-                  <label htmlFor="ob-duration" className="bt-card-label">
+                <div className="bt-field">
+                  <label htmlFor="ob-duration" className="bt-label">
                     {t.serviceDuration}
                   </label>
                   <input
@@ -329,8 +334,8 @@ export function OnboardingWizard({
                     className="bt-input"
                   />
                 </div>
-                <div style={{ marginBottom: '1rem' }}>
-                  <label htmlFor="ob-price" className="bt-card-label">
+                <div className="bt-field">
+                  <label htmlFor="ob-price" className="bt-label">
                     {t.servicePrice}
                   </label>
                   <input
@@ -342,7 +347,7 @@ export function OnboardingWizard({
                     className="bt-input"
                   />
                 </div>
-                <div className="bt-row">
+                <div className="bt-row" style={{ justifyContent: 'space-between' }}>
                   <button type="button" className="bt-btn bt-btn-ghost" onClick={() => setStep(2)}>
                     {t.backBtn}
                   </button>

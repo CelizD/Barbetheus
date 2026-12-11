@@ -1,5 +1,15 @@
 export type AdminSectionId =
-  'agenda' | 'pos' | 'commissions' | 'inventory' | 'reports' | 'assistant';
+  | 'agenda'
+  | 'pos'
+  | 'crm'
+  | 'catalog'
+  | 'marketing'
+  | 'commissions'
+  | 'inventory'
+  | 'messaging'
+  | 'reports'
+  | 'assistant'
+  | 'settings';
 
 export interface AdminCopy {
   readonly brandSub: string;
@@ -117,10 +127,15 @@ const ES_COPY: AdminCopy = {
   nav: {
     agenda: 'Agenda y citas',
     pos: 'POS y caja',
+    crm: 'Clientes y CRM',
+    catalog: 'Servicios y equipo',
+    marketing: 'Marketing y promos',
     commissions: 'Comisiones',
     inventory: 'Inventario',
+    messaging: 'WhatsApp y avisos',
     reports: 'Reportes',
     assistant: 'Asistente consultivo',
+    settings: 'Configuración',
   },
   agenda: {
     title: 'Agenda y reservaciones',
@@ -230,10 +245,15 @@ const EN_COPY: AdminCopy = {
   nav: {
     agenda: 'Schedule & bookings',
     pos: 'POS & cash',
+    crm: 'Clients & CRM',
+    catalog: 'Services & team',
     commissions: 'Commissions',
     inventory: 'Inventory',
+    marketing: 'Marketing & promos',
+    messaging: 'WhatsApp & alerts',
     reports: 'Reports',
     assistant: 'Advisory assistant',
+    settings: 'Settings',
   },
   agenda: {
     title: 'Schedule & bookings',

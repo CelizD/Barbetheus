@@ -142,22 +142,23 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
         </div>
       </header>
 
-      <main id="main-content" className="bt-section">
+      <main id="main-content" className="bt-auth-container">
         {errorMessage ? (
-          <div
-            role="alert"
-            className="bt-card"
-            style={{ borderColor: 'var(--bt-danger, #b91c1c)' }}
-          >
-            <p>{errorMessage}</p>
+          <div role="alert" className="bt-alert">
+            {errorMessage}
           </div>
         ) : null}
 
         {step === 'token' ? (
-          <form onSubmit={handleContinueToMfa} className="bt-card" aria-label={t.stepCredentials}>
+          <form
+            onSubmit={handleContinueToMfa}
+            className="bt-auth-card"
+            aria-label={t.stepCredentials}
+          >
             <h2 className="bt-section-title">{t.stepCredentials}</h2>
-            <div style={{ marginBlock: '1rem' }}>
-              <label htmlFor="login-session-token" className="bt-card-label">
+            <p className="bt-section-desc">{t.subtitle}</p>
+            <div className="bt-field">
+              <label htmlFor="login-session-token" className="bt-label">
                 {t.tokenLabel}
               </label>
               <input
@@ -170,17 +171,17 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
                 className="bt-input"
               />
             </div>
-            <button type="submit" className="bt-btn bt-btn-primary">
+            <button type="submit" className="bt-btn bt-btn-primary" style={{ width: '100%' }}>
               {t.continueBtn}
             </button>
           </form>
         ) : null}
 
         {step === 'mfa' ? (
-          <form onSubmit={handleVerifyMfa} className="bt-card" aria-label={t.stepMfa}>
+          <form onSubmit={handleVerifyMfa} className="bt-auth-card" aria-label={t.stepMfa}>
             <h2 className="bt-section-title">{t.stepMfa}</h2>
-            <div style={{ marginBlock: '1rem' }}>
-              <label htmlFor="login-mfa-code" className="bt-card-label">
+            <div className="bt-field">
+              <label htmlFor="login-mfa-code" className="bt-label">
                 {t.mfaLabel}
               </label>
               <input
@@ -195,7 +196,7 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
                 className="bt-input"
               />
             </div>
-            <div className="bt-row">
+            <div className="bt-row" style={{ justifyContent: 'space-between' }}>
               <button
                 type="button"
                 className="bt-btn bt-btn-ghost"
@@ -214,8 +215,8 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
         ) : null}
 
         {step === 'verified' && actor ? (
-          <section className="bt-card" aria-live="polite">
-            <div className="bt-row">
+          <section className="bt-auth-card" aria-live="polite">
+            <div className="bt-row" style={{ justifyContent: 'space-between' }}>
               <h2 className="bt-section-title">{t.successTitle}</h2>
               <Badge tone={actor.mfaVerified ? 'success' : 'warning'}>
                 {actor.mfaVerified ? t.mfaBadgeOk : t.mfaBadgePending}
@@ -224,7 +225,7 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
             <p className="bt-tagline">
               {t.roleLabel}: <strong>{actor.roleCode}</strong>
             </p>
-            <div className="bt-row" style={{ marginTop: '1rem' }}>
+            <div className="bt-row" style={{ marginTop: '1.25rem' }}>
               <Link href="/admin" className="bt-btn bt-btn-primary">
                 {t.openAdmin}
               </Link>
@@ -232,9 +233,9 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
           </section>
         ) : null}
 
-        <p className="bt-tagline" style={{ marginTop: '1.5rem' }}>
+        <p className="bt-tagline" style={{ marginTop: '1.25rem', textAlign: 'center' }}>
           {t.newShopPrompt}{' '}
-          <Link href="/onboarding" style={{ textDecoration: 'underline' }}>
+          <Link href="/onboarding" className="bt-link">
             {t.openOnboarding}
           </Link>
         </p>

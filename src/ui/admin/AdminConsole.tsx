@@ -2,8 +2,23 @@
 
 import { useState } from 'react';
 import { Badge } from '@/ui/components/Badge';
+import {
+  BellIcon,
+  BoxIcon,
+  BrandMark,
+  CalendarIcon,
+  CashIcon,
+  ChartIcon,
+  GiftIcon,
+  MessageIcon,
+  PercentIcon,
+  ScissorsIcon,
+  SettingsIcon,
+  UsersIcon,
+} from '@/ui/components/Icons';
 import { callBarbetheusApi, formatMinorMoney, type AdminSessionCredentials } from './api-client';
 import { getAdminCopy, type AdminSectionId } from './copy';
+import { OwnerModules } from './OwnerModules';
 
 interface DemoAppointment {
   readonly id: string;
@@ -84,6 +99,15 @@ const INITIAL_APPOINTMENTS: readonly DemoAppointment[] = [
     resourceName: 'Carlos V.',
     status: 'confirmed',
     version: 1,
+  },
+  {
+    id: 'appt-103',
+    timeLabel: '11:30 – 12:15',
+    customerName: 'Ricardo Mendoza',
+    serviceName: 'Skin Fade / Degradado',
+    resourceName: 'Sofía G.',
+    status: 'checked_in',
+    version: 2,
   },
 ];
 
@@ -457,37 +481,85 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
   const sections: readonly AdminSectionId[] = [
     'agenda',
     'pos',
+    'crm',
+    'catalog',
     'commissions',
     'inventory',
+    'marketing',
+    'messaging',
     'reports',
     'assistant',
+    'settings',
   ];
+
+  const sectionIcons: Record<AdminSectionId, typeof CalendarIcon> = {
+    agenda: CalendarIcon,
+    pos: CashIcon,
+    crm: UsersIcon,
+    catalog: ScissorsIcon,
+    commissions: PercentIcon,
+    inventory: BoxIcon,
+    marketing: GiftIcon,
+    messaging: BellIcon,
+    reports: ChartIcon,
+    assistant: MessageIcon,
+    settings: SettingsIcon,
+  };
+
+  const barberColumns = ['Mateo R.', 'Carlos V.', 'Sofía G.'] as const;
 
   return (
     <div className="bt-admin-layout">
       <aside className="bt-sidebar" aria-label={t.navLabel}>
         <div>
-          <p className="bt-sidebar-brand">BARBETHEUS</p>
-          <p className="bt-sidebar-sub">{t.brandSub}</p>
+          <div className="bt-brand-wrap" style={{ padding: '0 10px' }}>
+            <BrandMark width={22} height={22} />
+            <p className="bt-sidebar-brand" style={{ padding: 0 }}>
+              BARBETHEUS
+            </p>
+          </div>
+          <p className="bt-sidebar-sub">{locale === 'es' ? 'Panel del dueño' : 'Owner console'}</p>
+        </div>
+
+        <div
+          className="bt-role-switch"
+          role="navigation"
+          aria-label={locale === 'es' ? 'Cambiar vista por rol' : 'Switch role view'}
+        >
+          <a href="/admin" className="bt-role-pill" aria-current="page">
+            {locale === 'es' ? 'Dueño' : 'Owner'}
+          </a>
+          <a href="/reception" className="bt-role-pill">
+            {locale === 'es' ? 'Recepción' : 'Desk'}
+          </a>
+          <a href="/barber" className="bt-role-pill">
+            {locale === 'es' ? 'Barbero' : 'Barber'}
+          </a>
         </div>
 
         <nav aria-label={t.navLabel}>
           <ul className="bt-nav-list">
-            {sections.map((sectionId) => (
-              <li key={sectionId}>
-                <button
-                  type="button"
-                  className="bt-nav-btn"
-                  aria-current={activeSection === sectionId ? 'page' : undefined}
-                  onClick={() => {
-                    setActiveSection(sectionId);
-                    setFeedback(null);
-                  }}
-                >
-                  <span>{t.nav[sectionId]}</span>
-                </button>
-              </li>
-            ))}
+            {sections.map((sectionId) => {
+              const NavIcon = sectionIcons[sectionId];
+              return (
+                <li key={sectionId}>
+                  <button
+                    type="button"
+                    className="bt-nav-btn"
+                    aria-current={activeSection === sectionId ? 'page' : undefined}
+                    onClick={() => {
+                      setActiveSection(sectionId);
+                      setFeedback(null);
+                    }}
+                  >
+                    <span className="bt-row" style={{ gap: '10px' }}>
+                      <NavIcon width={16} height={16} />
+                      <span>{t.nav[sectionId]}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </nav>
       </aside>
@@ -611,6 +683,91 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                   </h1>
                   <p className="bt-panel-subtitle">{t.agenda.subtitle}</p>
                 </div>
+              </div>
+
+              <div className="bt-kpi-grid" aria-label="Resumen operativo del día">
+                <article className="bt-kpi-card">
+                  <div className="bt-kpi-top">
+                    <span>{locale === 'es' ? 'Citas programadas' : 'Scheduled visits'}</span>
+                    <CalendarIcon width={16} height={16} />
+                  </div>
+                  <p className="bt-kpi-value">{appointments.length}</p>
+                  <span className="bt-kpi-delta">
+                    {appointments.filter((a) => a.status === 'checked_in').length}{' '}
+                    {locale === 'es' ? 'en silla' : 'checked in'}
+                  </span>
+                </article>
+                <article className="bt-kpi-card">
+                  <div className="bt-kpi-top">
+                    <span>{locale === 'es' ? 'Ingresos del día' : 'Daily revenue'}</span>
+                    <CashIcon width={16} height={16} />
+                  </div>
+                  <p className="bt-kpi-value">
+                    {formatMinorMoney(report.grossSalesMinor, report.currency, locale)}
+                  </p>
+                  <span className="bt-kpi-delta">+12% vs. ayer</span>
+                </article>
+                <article className="bt-kpi-card">
+                  <div className="bt-kpi-top">
+                    <span>{locale === 'es' ? 'Ventas netas' : 'Net sales'}</span>
+                    <ChartIcon width={16} height={16} />
+                  </div>
+                  <p className="bt-kpi-value">
+                    {formatMinorMoney(report.netSalesMinor, report.currency, locale)}
+                  </p>
+                  <span className="bt-kpi-delta">
+                    {locale === 'es' ? 'Sucursal activa' : 'Active branch'}
+                  </span>
+                </article>
+                <article className="bt-kpi-card">
+                  <div className="bt-kpi-top">
+                    <span>{locale === 'es' ? 'Ticket promedio' : 'Average ticket'}</span>
+                    <PercentIcon width={16} height={16} />
+                  </div>
+                  <p className="bt-kpi-value">$385.00</p>
+                  <span className="bt-kpi-delta">MXN</span>
+                </article>
+              </div>
+
+              <div
+                className="bt-cal-grid"
+                aria-label={
+                  locale === 'es' ? 'Calendario visual por barbero' : 'Multi-barber visual schedule'
+                }
+              >
+                {barberColumns.map((barber) => {
+                  const barberAppts = appointments.filter((a) => a.resourceName === barber);
+                  return (
+                    <div key={barber} className="bt-cal-col">
+                      <div className="bt-cal-col-head">
+                        <span>{barber}</span>
+                        <Badge tone="neutral">{barberAppts.length}</Badge>
+                      </div>
+                      {barberAppts.length === 0 ? (
+                        <p className="bt-panel-subtitle" style={{ fontSize: '0.82rem', margin: 0 }}>
+                          {locale === 'es' ? 'Sin citas asignadas' : 'No visits assigned'}
+                        </p>
+                      ) : (
+                        barberAppts.map((appt) => (
+                          <div
+                            key={appt.id}
+                            className={`bt-cal-slot ${
+                              appt.status === 'checked_in'
+                                ? 'bt-cal-slot-active'
+                                : appt.status === 'cancelled'
+                                  ? 'bt-cal-slot-cancelled'
+                                  : ''
+                            }`}
+                          >
+                            <div className="bt-cal-slot-time">{appt.timeLabel}</div>
+                            <div className="bt-cal-slot-client">{appt.customerName}</div>
+                            <div className="bt-cal-slot-svc">{appt.serviceName}</div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="bt-table-wrap">
@@ -1067,6 +1224,14 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                 )}
               </div>
             </section>
+          )}
+
+          {(activeSection === 'crm' ||
+            activeSection === 'catalog' ||
+            activeSection === 'marketing' ||
+            activeSection === 'messaging' ||
+            activeSection === 'settings') && (
+            <OwnerModules section={activeSection} locale={locale} branchName={branchName} />
           )}
         </main>
       </div>

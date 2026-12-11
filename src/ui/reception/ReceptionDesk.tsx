@@ -1,10 +1,17 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { Badge } from '@/ui/components/Badge';
 import { BellIcon, BrandMark, CalendarIcon, CashIcon, UsersIcon } from '@/ui/components/Icons';
 import { formatMinorMoney } from '@/ui/admin/api-client';
 import { MobileBottomNav } from '@/ui/components/MobileBottomNav';
+import {
+  TIP_PRESET_BPS,
+  calculateTipBreakdown,
+  type TipPresetBps,
+} from '@/modules/sales/domain/tips';
+import { redeemVipCredit } from '@/modules/sales/domain/vip-memberships';
 
 interface DeskArrival {
   readonly id: string;
@@ -13,6 +20,8 @@ interface DeskArrival {
   readonly serviceName: string;
   readonly barberName: string;
   readonly priceMinor: number;
+  readonly tipMinor?: number;
+  readonly vipCredits?: number;
   readonly source: 'Web' | 'Walk-in';
   readonly status: 'scheduled' | 'checked_in' | 'paid';
 }
@@ -33,6 +42,7 @@ const INITIAL_ARRIVALS: readonly DeskArrival[] = [
     serviceName: 'Corte Clásico + Navaja',
     barberName: 'Mateo R.',
     priceMinor: 35_000,
+    vipCredits: 2,
     source: 'Web',
     status: 'scheduled',
   },
@@ -93,12 +103,16 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
   const [walkInClient, setWalkInClient] = useState('');
   const [walkInBarber, setWalkInBarber] = useState('Mateo R.');
   const [walkInService, setWalkInService] = useState<string>(WALKIN_SERVICES[0].name);
+  const [selectedTipBps, setSelectedTipBps] = useState<TipPresetBps>(1_500);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const isEs = locale === 'es';
   const collectedMinor = arrivals
     .filter((a) => a.status === 'paid')
     .reduce((sum, a) => sum + a.priceMinor, 0);
+  const totalTipsMinor = arrivals
+    .filter((a) => a.status === 'paid')
+    .reduce((sum, a) => sum + (a.tipMinor ?? 0), 0);
 
   function handleWalkInSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -173,6 +187,9 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
             </Badge>
           </div>
           <div className="bt-context-group">
+            <Link href="/tv/barberia-roma" className="bt-btn">
+              {isEs ? 'Abrir TV de sala' : 'Open Lobby TV'}
+            </Link>
             <button
               type="button"
               className="bt-btn"
@@ -234,6 +251,16 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
               <p className="bt-kpi-value">{formatMinorMoney(collectedMinor, 'MXN', locale)}</p>
               <span className="bt-kpi-delta">{isEs ? 'Turno actual' : 'Current shift'}</span>
             </article>
+            <article className="bt-kpi-card">
+              <div className="bt-kpi-top">
+                <span>{isEs ? 'Propinas digitales' : 'Digital tips'}</span>
+                <CashIcon width={16} height={16} />
+              </div>
+              <p className="bt-kpi-value">{formatMinorMoney(totalTipsMinor, 'MXN', locale)}</p>
+              <span className="bt-kpi-delta">
+                {isEs ? '100% asignado al barbero' : '100% allocated to barber'}
+              </span>
+            </article>
           </div>
 
           <form className="bt-card bt-stack" onSubmit={handleWalkInSubmit}>
@@ -290,12 +317,34 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
           </form>
 
           <section aria-labelledby="arrivals-heading" className="bt-stack">
-            <h2 id="arrivals-heading" style={{ margin: 0, fontSize: '1.05rem' }}>
-              <span className="bt-row" style={{ gap: '8px' }}>
-                <UsersIcon width={16} height={16} />
-                <span>{isEs ? 'Llegadas y cobro rápido' : 'Arrivals & quick checkout'}</span>
-              </span>
-            </h2>
+            <div className="bt-row" style={{ justifyContent: 'space-between' }}>
+              <h2 id="arrivals-heading" style={{ margin: 0, fontSize: '1.05rem' }}>
+                <span className="bt-row" style={{ gap: '8px' }}>
+                  <UsersIcon width={16} height={16} />
+                  <span>{isEs ? 'Llegadas y cobro rápido' : 'Arrivals & quick checkout'}</span>
+                </span>
+              </h2>
+              <div
+                className="bt-row"
+                role="group"
+                aria-label={isEs ? 'Propina digital para cobro' : 'Digital tip preset'}
+              >
+                <span className="bt-panel-subtitle" style={{ fontSize: '0.82rem' }}>
+                  {isEs ? 'Propina:' : 'Tip:'}
+                </span>
+                {TIP_PRESET_BPS.map((bps) => (
+                  <button
+                    key={bps}
+                    type="button"
+                    className={selectedTipBps === bps ? 'bt-btn bt-btn-primary' : 'bt-btn'}
+                    style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                    onClick={() => setSelectedTipBps(bps)}
+                  >
+                    {bps === 0 ? (isEs ? 'Sin propina' : 'No tip') : `${bps / 100}%`}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="bt-table-wrap">
               <table className="bt-table">
                 <thead>
@@ -315,7 +364,12 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
                       <td className="bt-code">{item.timeLabel}</td>
                       <td>
                         <strong>{item.clientName}</strong>{' '}
-                        <Badge tone="neutral">{item.source}</Badge>
+                        <Badge tone="neutral">{item.source}</Badge>{' '}
+                        {item.vipCredits && item.vipCredits > 0 ? (
+                          <Badge tone="success">
+                            VIP ({item.vipCredits} {isEs ? 'cortes' : 'cuts'})
+                          </Badge>
+                        ) : null}
                       </td>
                       <td>{item.serviceName}</td>
                       <td>{item.barberName}</td>
@@ -367,20 +421,55 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
                               {isEs ? 'Check-in' : 'Check in'}
                             </button>
                           )}
+                          {item.status !== 'paid' && item.vipCredits && item.vipCredits > 0 && (
+                            <button
+                              type="button"
+                              className="bt-btn"
+                              onClick={() => {
+                                const res = redeemVipCredit(item.vipCredits ?? 0, item.priceMinor);
+                                setArrivals((prev) =>
+                                  prev.map((a) =>
+                                    a.id === item.id
+                                      ? {
+                                          ...a,
+                                          status: 'paid',
+                                          priceMinor: res.chargeDueMinor,
+                                          vipCredits: res.remainingCredits,
+                                          tipMinor: 0,
+                                        }
+                                      : a,
+                                  ),
+                                );
+                                setFeedback(
+                                  isEs
+                                    ? `Crédito VIP canjeado para ${item.clientName} ($0.00 · quedan ${res.remainingCredits}).`
+                                    : `VIP credit redeemed for ${item.clientName} ($0.00 · ${res.remainingCredits} left).`,
+                                );
+                              }}
+                            >
+                              {isEs ? 'Usar VIP ($0)' : 'Redeem VIP ($0)'}
+                            </button>
+                          )}
                           {item.status !== 'paid' && (
                             <button
                               type="button"
                               className="bt-btn bt-btn-primary"
                               onClick={() => {
+                                const tipInfo = calculateTipBreakdown(
+                                  item.priceMinor,
+                                  selectedTipBps,
+                                );
                                 setArrivals((prev) =>
                                   prev.map((a) =>
-                                    a.id === item.id ? { ...a, status: 'paid' } : a,
+                                    a.id === item.id
+                                      ? { ...a, status: 'paid', tipMinor: tipInfo.tipMinor }
+                                      : a,
                                   ),
                                 );
                                 setFeedback(
                                   isEs
-                                    ? `Cobro registrado (${formatMinorMoney(item.priceMinor, 'MXN', locale)}) para ${item.clientName}.`
-                                    : `Payment recorded for ${item.clientName}.`,
+                                    ? `Cobro registrado (${formatMinorMoney(tipInfo.grandTotalMinor, 'MXN', locale)} incl. ${formatMinorMoney(tipInfo.tipMinor, 'MXN', locale)} propina) para ${item.clientName}.`
+                                    : `Payment recorded (${formatMinorMoney(tipInfo.grandTotalMinor, 'MXN', locale)} incl. tip) for ${item.clientName}.`,
                                 );
                               }}
                             >

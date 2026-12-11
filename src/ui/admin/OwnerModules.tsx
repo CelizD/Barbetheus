@@ -17,6 +17,8 @@ import {
   formatStars,
   type BarberProfile,
 } from '@/ui/barbers/barber-profiles';
+import { readImageFileAsDataUrl, validateImageFile } from '@/ui/barbers/image-upload';
+import { evaluateRebooking } from '@/modules/crm/domain/rebooking';
 
 export type OwnerExtraSectionId = 'crm' | 'catalog' | 'marketing' | 'messaging' | 'settings';
 
@@ -303,6 +305,8 @@ export function OwnerModules({ section, locale, branchName }: OwnerModulesProps)
   const [clientQuery, setClientQuery] = useState('');
   const [newClientName, setNewClientName] = useState('');
   const [newClientPhone, setNewClientPhone] = useState('');
+  const [rebookSentIds, setRebookSentIds] = useState<readonly string[]>([]);
+  const [uploadFeedback, setUploadFeedback] = useState<string | null>(null);
 
   // Catalog state
   const [services, setServices] = useState<readonly CatalogServiceRow[]>(INITIAL_SERVICES);
@@ -463,37 +467,68 @@ export function OwnerModules({ section, locale, branchName }: OwnerModulesProps)
                 <th>{isEs ? 'Barbero favorito' : 'Preferred barber'}</th>
                 <th>{isEs ? 'Visitas' : 'Visits'}</th>
                 <th>{isEs ? 'Puntos' : 'Points'}</th>
-                <th>{isEs ? 'Notas de estilo' : 'Style notes'}</th>
+                <th>{isEs ? 'Receta del último corte' : 'Last cut recipe'}</th>
+                <th>{isEs ? 'Regreso (21d)' : 'Rebooking'}</th>
               </tr>
             </thead>
             <tbody>
-              {filteredClients.map((client) => (
-                <tr key={client.id}>
-                  <td>
-                    <strong>{client.name}</strong>
-                    <div className="bt-panel-subtitle" style={{ fontSize: '0.8rem' }}>
-                      {client.phone} · {client.lastVisit}
-                    </div>
-                  </td>
-                  <td>
-                    <Badge
-                      tone={
-                        client.tier === 'VIP'
-                          ? 'success'
-                          : client.tier === 'Frecuente'
-                            ? 'neutral'
-                            : 'warning'
-                      }
-                    >
-                      {client.tier}
-                    </Badge>
-                  </td>
-                  <td>{client.preferredBarber}</td>
-                  <td className="bt-code">{client.visits}</td>
-                  <td className="bt-code">{client.points} pts</td>
-                  <td>{client.notes}</td>
-                </tr>
-              ))}
+              {filteredClients.map((client, idx) => {
+                const daysAgo = idx === 2 ? 22 : idx === 3 ? 19 : 2;
+                const rebook = evaluateRebooking({
+                  clientName: client.name,
+                  preferredBarber: client.preferredBarber,
+                  daysSinceLastVisit: daysAgo,
+                  locale,
+                });
+                const sent = rebookSentIds.includes(client.id);
+                return (
+                  <tr key={client.id}>
+                    <td>
+                      <strong>{client.name}</strong>
+                      <div className="bt-panel-subtitle" style={{ fontSize: '0.8rem' }}>
+                        {client.phone} · {client.lastVisit}
+                      </div>
+                    </td>
+                    <td>
+                      <Badge
+                        tone={
+                          client.tier === 'VIP'
+                            ? 'success'
+                            : client.tier === 'Frecuente'
+                              ? 'neutral'
+                              : 'warning'
+                        }
+                      >
+                        {client.tier}
+                      </Badge>
+                    </td>
+                    <td>{client.preferredBarber}</td>
+                    <td className="bt-code">{client.visits}</td>
+                    <td className="bt-code">{client.points} pts</td>
+                    <td>{client.notes}</td>
+                    <td>
+                      {rebook.status === 'on_track' ? (
+                        <Badge tone="neutral">{isEs ? 'Al corriente' : 'On track'}</Badge>
+                      ) : (
+                        <button
+                          type="button"
+                          className="bt-btn"
+                          disabled={sent}
+                          onClick={() => setRebookSentIds((prev) => [...prev, client.id])}
+                        >
+                          {sent
+                            ? isEs
+                              ? 'Aviso enviado ✓'
+                              : 'Nudge sent ✓'
+                            : isEs
+                              ? 'WhatsApp "Ya toca corte"'
+                              : 'Send rebook nudge'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -682,6 +717,33 @@ export function OwnerModules({ section, locale, branchName }: OwnerModulesProps)
                 placeholder={isEs ? 'Ej. Atención bilingüe' : 'e.g. Bilingual'}
               />
             </label>
+            <label className="bt-field" style={{ flex: 1 }}>
+              <span className="bt-label">
+                {isEs ? 'Subir foto de perfil' : 'Upload profile photo'}
+              </span>
+              <input
+                className="bt-input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const check = validateImageFile(file, locale);
+                  if (!check.ok) {
+                    setUploadFeedback(check.error ?? 'Error');
+                    return;
+                  }
+                  void readImageFileAsDataUrl(file).then((dataUrl) => {
+                    setBarberProfiles((prev) =>
+                      prev.map((b) => (b.id === editBarberId ? { ...b, photoUrl: dataUrl } : b)),
+                    );
+                    setUploadFeedback(
+                      isEs ? 'Foto de perfil actualizada.' : 'Profile photo updated.',
+                    );
+                  });
+                }}
+              />
+            </label>
             <button
               type="submit"
               className="bt-btn bt-btn-primary"
@@ -690,6 +752,15 @@ export function OwnerModules({ section, locale, branchName }: OwnerModulesProps)
               {isEs ? 'Guardar perfil' : 'Save profile'}
             </button>
           </form>
+          {uploadFeedback ? (
+            <p
+              role="status"
+              className="bt-panel-subtitle"
+              style={{ margin: 0, color: 'var(--bt-success)', fontWeight: 600 }}
+            >
+              {uploadFeedback}
+            </p>
+          ) : null}
 
           <div className="bt-table-wrap">
             <table className="bt-table">
@@ -1080,6 +1151,9 @@ export function OwnerModules({ section, locale, branchName }: OwnerModulesProps)
             </button>
             <a className="bt-btn" href={`/book/${publicSlug}`}>
               {isEs ? 'Abrir portal de clientes' : 'Open client portal'}
+            </a>
+            <a className="bt-btn" href={`/tv/${publicSlug}`}>
+              {isEs ? 'Abrir TV de sala' : 'Open Lobby TV'}
             </a>
           </div>
           {settingsSaved && (

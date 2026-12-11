@@ -327,6 +327,18 @@ export function BarberStation({ initialLocale = 'es' }: BarberStationProps) {
                 {(rateBps / 100).toFixed(0)}% {isEs ? 'sobre servicios' : 'rate'}
               </span>
             </article>
+            <article className="bt-kpi-card">
+              <div className="bt-kpi-top">
+                <span>{isEs ? 'Mis propinas hoy' : 'My tips today'}</span>
+                <StarIcon width={16} height={16} />
+              </div>
+              <p className="bt-kpi-value">
+                {formatMinorMoney(completedVisits.length * 8_250, 'MXN', locale)}
+              </p>
+              <span className="bt-kpi-delta">
+                {isEs ? '100% para ti (aparte)' : '100% yours (separate)'}
+              </span>
+            </article>
           </div>
 
           {nextVisit ? (

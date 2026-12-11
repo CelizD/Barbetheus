@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { buildGoogleCalendarUrl } from '@/modules/booking/domain/ical-export';
 import {
   earnStamps,
   generateReferralCode,
@@ -271,6 +272,21 @@ export function ClientPortal({
                             >
                               {isEs ? 'Reagendar' : 'Reschedule'}
                             </button>
+                            <a
+                              className="bt-btn bt-btn-ghost"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              href={buildGoogleCalendarUrl({
+                                id: appt.id,
+                                title: `${appt.service} · ${shopName}`,
+                                description: `${isEs ? 'Barbero' : 'Barber'}: ${appt.barber}`,
+                                location: shopName,
+                                startsAtUtcIso: '2026-12-12T17:00:00.000Z',
+                                endsAtUtcIso: '2026-12-12T17:45:00.000Z',
+                              })}
+                            >
+                              Google Calendar
+                            </a>
                             <button
                               type="button"
                               className="bt-btn bt-btn-ghost"

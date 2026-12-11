@@ -1095,6 +1095,23 @@ export function OwnerModules({ section, locale, branchName }: OwnerModulesProps)
 
         <div className="bt-card bt-stack">
           <h2 style={{ margin: 0, fontSize: '1.05rem' }}>
+            {isEs ? 'Anticipo en línea (anti-inasistencia)' : 'Online deposit (anti no-show)'}
+          </h2>
+          <p className="bt-panel-subtitle" style={{ margin: 0 }}>
+            {isEs
+              ? 'Cobra una seña del 25% con tarjeta al reservar en línea; se descuenta del total en caja o se retiene si el cliente no asiste.'
+              : 'Collect a 25% card deposit on online bookings; credited at checkout or forfeited on no-show.'}
+          </p>
+          <div className="bt-row" style={{ justifyContent: 'space-between' }}>
+            <Badge tone="success">
+              {isEs ? 'Activo · 25% (2500 bps)' : 'Active · 25% (2500 bps)'}
+            </Badge>
+            <span className="bt-code">
+              {isEs ? 'Ej. corte $350 → seña $87.50' : 'e.g. $350 cut → $87.50 deposit'}
+            </span>
+          </div>
+          <hr style={{ border: 0, borderTop: '1px solid var(--bt-border)', margin: '4px 0' }} />
+          <h2 style={{ margin: 0, fontSize: '1.05rem' }}>
             {isEs ? 'Tu plan BARBETHEUS' : 'Your BARBETHEUS plan'}
           </h2>
           <p className="bt-kpi-value">$890 MXN / mes</p>

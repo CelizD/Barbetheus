@@ -212,12 +212,49 @@ export function BarberProfilesShowcase({
           <div className="bt-card bt-stack">
             <div className="bt-row" style={{ justifyContent: 'space-between' }}>
               <h3 style={{ margin: 0, fontSize: '1.05rem' }}>
-                {isEs ? `Reseñas de ${expandedBarber.name}` : `Reviews for ${expandedBarber.name}`}
+                {isEs
+                  ? `Portafolio y reseñas de ${expandedBarber.name}`
+                  : `Portfolio & reviews for ${expandedBarber.name}`}
               </h3>
               <Badge tone="success">
                 #{expandedBarber.rank} · ★ {expandedBarber.averageRating.toFixed(1)}
               </Badge>
             </div>
+
+            <div
+              className="bt-portfolio-grid"
+              aria-label={isEs ? 'Portafolio de cortes' : 'Haircut portfolio'}
+            >
+              {expandedBarber.portfolio.map((cut) => (
+                <article key={cut.id} className="bt-portfolio-item">
+                  <div
+                    className="bt-portfolio-visual"
+                    style={
+                      cut.imageUrl
+                        ? { backgroundImage: `url(${cut.imageUrl})` }
+                        : {
+                            background: `linear-gradient(135deg, ${cut.accent} 0%, #334155 100%)`,
+                          }
+                    }
+                  >
+                    <span
+                      className="bt-rank-badge"
+                      style={{ background: 'rgba(255,255,255,0.92)' }}
+                    >
+                      {cut.styleTag}
+                    </span>
+                    <ScissorsIcon width={16} height={16} />
+                  </div>
+                  <div className="bt-portfolio-body">
+                    <strong style={{ fontSize: '0.86rem' }}>{cut.title}</strong>
+                    <span className="bt-tagline" style={{ margin: 0, fontSize: '0.76rem' }}>
+                      {cut.finishNote}
+                    </span>
+                  </div>
+                </article>
+              ))}
+            </div>
+
             {expandedBarber.reviews.map((rev) => (
               <div
                 key={rev.id}

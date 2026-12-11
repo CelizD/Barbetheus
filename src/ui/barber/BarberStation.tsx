@@ -17,6 +17,7 @@ import {
   computeBarberRanking,
   formatStars,
 } from '@/ui/barbers/barber-profiles';
+import { MobileBottomNav } from '@/ui/components/MobileBottomNav';
 
 type BarberName = 'Mateo R.' | 'Carlos V.' | 'Sofía G.';
 type ChairStatus = 'available' | 'in_chair' | 'break';
@@ -549,6 +550,39 @@ export function BarberStation({ initialLocale = 'es' }: BarberStationProps) {
                 ))}
               </div>
 
+              <div
+                className="bt-portfolio-grid"
+                aria-label={isEs ? 'Mi portafolio de cortes' : 'My haircut portfolio'}
+              >
+                {myProfile.portfolio.map((cut) => (
+                  <article key={cut.id} className="bt-portfolio-item">
+                    <div
+                      className="bt-portfolio-visual"
+                      style={{
+                        background: `linear-gradient(135deg, ${cut.accent} 0%, #334155 100%)`,
+                      }}
+                    >
+                      <span
+                        className="bt-rank-badge"
+                        style={{ background: 'rgba(255,255,255,0.92)' }}
+                      >
+                        {cut.styleTag}
+                      </span>
+                      <ScissorsIcon width={16} height={16} />
+                    </div>
+                    <div className="bt-portfolio-body">
+                      <strong style={{ fontSize: '0.86rem' }}>{cut.title}</strong>
+                      <span
+                        className="bt-panel-subtitle"
+                        style={{ margin: 0, fontSize: '0.76rem' }}
+                      >
+                        {cut.finishNote}
+                      </span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+
               <div className="bt-stack" style={{ gap: '8px' }}>
                 {myProfile.reviews.map((rev) => (
                   <div
@@ -574,6 +608,7 @@ export function BarberStation({ initialLocale = 'es' }: BarberStationProps) {
           ) : null}
         </main>
       </div>
+      <MobileBottomNav activeRoute="barber" locale={locale} />
     </div>
   );
 }

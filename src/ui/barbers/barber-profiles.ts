@@ -1,3 +1,12 @@
+export interface BarberPortfolioCut {
+  readonly id: string;
+  readonly title: string;
+  readonly styleTag: string;
+  readonly finishNote: string;
+  readonly accent: string;
+  readonly imageUrl?: string;
+}
+
 export interface BarberReview {
   readonly id: string;
   readonly authorName: string;
@@ -18,6 +27,7 @@ export interface BarberProfile {
   readonly experienceYears: number;
   readonly bio: string;
   readonly characteristics: readonly string[];
+  readonly portfolio: readonly BarberPortfolioCut[];
   readonly reviews: readonly BarberReview[];
 }
 
@@ -42,6 +52,29 @@ export const INITIAL_BARBER_PROFILES: readonly BarberProfile[] = [
       'Navaja tradicional',
       'Degradados medios y bajos',
       'Asesoría de estilo',
+    ],
+    portfolio: [
+      {
+        id: 'pf-m1',
+        title: 'Mid Fade + Línea Clásica',
+        styleTag: 'Fade Medio',
+        finishNote: 'Acabado a navaja + pomada mate',
+        accent: '#0f172a',
+      },
+      {
+        id: 'pf-m2',
+        title: 'Corte Ejecutivo a Tijera',
+        styleTag: 'Clásico',
+        finishNote: 'Volumen natural + contornos limpios',
+        accent: '#1e293b',
+      },
+      {
+        id: 'pf-m3',
+        title: 'Taper Fade + Barba Corta',
+        styleTag: 'Taper',
+        finishNote: 'Transición suave en patillas',
+        accent: '#334155',
+      },
     ],
     reviews: [
       {
@@ -85,6 +118,29 @@ export const INITIAL_BARBER_PROFILES: readonly BarberProfile[] = [
       'Texturizado a tijera',
       'Cabello rizado y lacio',
     ],
+    portfolio: [
+      {
+        id: 'pf-s1',
+        title: 'High Skin Fade + Crop',
+        styleTag: 'Skin Fade',
+        finishNote: 'Textura francesa con polvo de volumen',
+        accent: '#1d4ed8',
+      },
+      {
+        id: 'pf-s2',
+        title: 'Burst Fade Moderno',
+        styleTag: 'Diseño',
+        finishNote: 'Contorno curvo definido a cero',
+        accent: '#2563eb',
+      },
+      {
+        id: 'pf-s3',
+        title: 'Texturizado en Cabello Rizado',
+        styleTag: 'Rizado',
+        finishNote: 'Definición ligera sin frizz',
+        accent: '#1e40af',
+      },
+    ],
     reviews: [
       {
         id: 'rev-4',
@@ -126,6 +182,29 @@ export const INITIAL_BARBER_PROFILES: readonly BarberProfile[] = [
       'Especialista en barba',
       'Ritual toalla caliente',
       'Corte ejecutivo a tijera',
+    ],
+    portfolio: [
+      {
+        id: 'pf-c1',
+        title: 'Perfilado de Barba Simétrico',
+        styleTag: 'Barba',
+        finishNote: 'Toalla caliente + aceite de cedro',
+        accent: '#0f766e',
+      },
+      {
+        id: 'pf-c2',
+        title: 'Ritual Completo Clásico',
+        styleTag: 'Ritual',
+        finishNote: 'Corte + barba + vapor facial',
+        accent: '#115e59',
+      },
+      {
+        id: 'pf-c3',
+        title: 'Slick Back a Tijera',
+        styleTag: 'Tijera',
+        finishNote: 'Peinado hacia atrás con brillo medio',
+        accent: '#134e4a',
+      },
     ],
     reviews: [
       {

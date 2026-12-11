@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Badge } from '@/ui/components/Badge';
 import { BellIcon, BrandMark, CalendarIcon, CashIcon, UsersIcon } from '@/ui/components/Icons';
 import { formatMinorMoney } from '@/ui/admin/api-client';
+import { MobileBottomNav } from '@/ui/components/MobileBottomNav';
 
 interface DeskArrival {
   readonly id: string;
@@ -443,6 +444,7 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
           </section>
         </main>
       </div>
+      <MobileBottomNav activeRoute="reception" locale={locale} />
     </div>
   );
 }

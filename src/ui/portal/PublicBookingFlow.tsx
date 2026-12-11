@@ -6,6 +6,11 @@ import type { CurrencyCode } from '@/shared/kernel/money';
 import { Badge } from '@/ui/components/Badge';
 import { BrandMark, CalendarIcon, CheckIcon } from '@/ui/components/Icons';
 import { BarberProfilesShowcase } from '@/ui/barbers/BarberProfilesShowcase';
+import {
+  DEFAULT_DEPOSIT_POLICY,
+  calculateDepositQuote,
+  type DepositPolicy,
+} from '@/modules/booking/domain/deposits';
 
 export interface PortalBranchOption {
   readonly id: string;
@@ -31,6 +36,7 @@ export interface PublicBookingFlowProps {
   readonly branches: readonly PortalBranchOption[];
   readonly services: readonly PortalServiceOption[];
   readonly locale?: Locale;
+  readonly depositPolicy?: DepositPolicy;
 }
 
 type BookingStep = 'branch' | 'service' | 'details' | 'review' | 'confirmed';
@@ -64,6 +70,7 @@ export function PublicBookingFlow({
   branches,
   services,
   locale = 'es',
+  depositPolicy = DEFAULT_DEPOSIT_POLICY,
 }: PublicBookingFlowProps) {
   const [step, setStep] = useState<BookingStep>('branch');
   const [selectedBranchId, setSelectedBranchId] = useState<string>(branches[0]?.id ?? '');
@@ -78,6 +85,12 @@ export function PublicBookingFlow({
   const selectedBranch = branches.find((b) => b.id === selectedBranchId) ?? null;
   const branchServices = services.filter((s) => s.branchIds.includes(selectedBranchId));
   const selectedService = branchServices.find((s) => s.id === selectedServiceId) ?? null;
+  const depositQuote = selectedService
+    ? calculateDepositQuote(selectedService.priceMinor, {
+        ...depositPolicy,
+        currency: selectedService.currency,
+      })
+    : null;
 
   const isEs = locale === 'es';
   const steps = STEP_LABELS[locale];
@@ -469,6 +482,33 @@ export function PublicBookingFlow({
                   : '—'}
               </span>
             </div>
+
+            {depositQuote && depositQuote.depositRequired ? (
+              <>
+                <div className="bt-summary-row">
+                  <span className="bt-tagline" style={{ margin: 0 }}>
+                    {isEs ? 'Anticipo en línea (seña)' : 'Online deposit'}
+                  </span>
+                  <strong style={{ fontSize: '0.875rem', color: 'var(--bt-accent)' }}>
+                    {formatMoney(
+                      { amount: depositQuote.depositMinor, currency: depositQuote.currency },
+                      locale,
+                    )}
+                  </strong>
+                </div>
+                <div className="bt-summary-row">
+                  <span className="bt-tagline" style={{ margin: 0 }}>
+                    {isEs ? 'Saldo en barbería' : 'Balance at shop'}
+                  </span>
+                  <strong style={{ fontSize: '0.875rem' }}>
+                    {formatMoney(
+                      { amount: depositQuote.balanceAtShopMinor, currency: depositQuote.currency },
+                      locale,
+                    )}
+                  </strong>
+                </div>
+              </>
+            ) : null}
 
             <p className="bt-citation" style={{ margin: 0 }}>
               {bookingPolicyText}

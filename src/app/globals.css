@@ -1362,6 +1362,85 @@ a {
   color: #92400e;
 }
 
+/* Barber haircut portfolio gallery */
+.bt-portfolio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.bt-portfolio-item {
+  border: 1px solid var(--bt-border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bt-surface);
+  display: flex;
+  flex-direction: column;
+}
+
+.bt-portfolio-visual {
+  height: 92px;
+  padding: 12px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  color: #ffffff;
+  background-size: cover;
+  background-position: center;
+}
+
+.bt-portfolio-body {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Mobile PWA bottom tab bar (hidden on desktop, visible <= 768px) */
+.bt-mobile-nav {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .bt-mobile-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(10px);
+    border-top: 1px solid var(--bt-border);
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
+  }
+
+  .bt-mobile-nav-item {
+    min-height: 44px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    text-decoration: none;
+    color: var(--bt-muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    border-radius: 10px;
+  }
+
+  .bt-mobile-nav-item-active {
+    color: var(--bt-ink-950);
+    background: #f1f5f9;
+  }
+
+  .bt-admin-content {
+    padding-bottom: 84px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

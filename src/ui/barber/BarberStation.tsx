@@ -8,9 +8,15 @@ import {
   CheckIcon,
   PercentIcon,
   ScissorsIcon,
+  StarIcon,
   UsersIcon,
 } from '@/ui/components/Icons';
 import { formatMinorMoney } from '@/ui/admin/api-client';
+import {
+  INITIAL_BARBER_PROFILES,
+  computeBarberRanking,
+  formatStars,
+} from '@/ui/barbers/barber-profiles';
 
 type BarberName = 'Mateo R.' | 'Carlos V.' | 'Sofía G.';
 type ChairStatus = 'available' | 'in_chair' | 'break';
@@ -138,6 +144,8 @@ export function BarberStation({ initialLocale = 'es' }: BarberStationProps) {
     (sum, v) => sum + Math.round((v.priceMinor * rateBps) / 10_000),
     0,
   );
+  const rankedBarbers = computeBarberRanking(INITIAL_BARBER_PROFILES);
+  const myProfile = rankedBarbers.find((b) => b.name === activeBarber) ?? rankedBarbers[0] ?? null;
 
   function updateVisitStatus(id: string, nextStatus: VisitStatus) {
     setVisits((prev) => prev.map((v) => (v.id === id ? { ...v, status: nextStatus } : v)));
@@ -502,6 +510,68 @@ export function BarberStation({ initialLocale = 'es' }: BarberStationProps) {
               </table>
             </div>
           </section>
+
+          {myProfile ? (
+            <section aria-labelledby="my-profile-reviews-heading" className="bt-card bt-stack">
+              <div className="bt-row" style={{ justifyContent: 'space-between' }}>
+                <div className="bt-row" style={{ gap: '12px' }}>
+                  <div
+                    className="bt-barber-avatar"
+                    style={{ background: myProfile.avatarAccent }}
+                    aria-hidden="true"
+                  >
+                    <span>{myProfile.avatarInitials}</span>
+                  </div>
+                  <div>
+                    <h2 id="my-profile-reviews-heading" style={{ margin: 0, fontSize: '1.05rem' }}>
+                      {isEs ? 'Mi perfil público y ranking' : 'My public profile & ranking'}
+                    </h2>
+                    <p className="bt-panel-subtitle" style={{ margin: '2px 0 0' }}>
+                      {myProfile.specialization}
+                    </p>
+                  </div>
+                </div>
+                <div className="bt-row">
+                  <span
+                    className={`bt-rank-badge ${myProfile.rank === 1 ? 'bt-rank-badge-top' : ''}`}
+                  >
+                    <StarIcon width={12} height={12} /> #{myProfile.rank} · ★{' '}
+                    {myProfile.averageRating.toFixed(1)} ({myProfile.reviewCount})
+                  </span>
+                </div>
+              </div>
+
+              <div className="bt-trait-list">
+                {myProfile.characteristics.map((trait) => (
+                  <span key={trait} className="bt-trait-chip">
+                    {trait}
+                  </span>
+                ))}
+              </div>
+
+              <div className="bt-stack" style={{ gap: '8px' }}>
+                {myProfile.reviews.map((rev) => (
+                  <div
+                    key={rev.id}
+                    style={{
+                      padding: '8px 0',
+                      borderTop: '1px solid var(--bt-border)',
+                    }}
+                  >
+                    <div className="bt-row" style={{ justifyContent: 'space-between' }}>
+                      <strong>{rev.authorName}</strong>
+                      <span className="bt-code" style={{ color: '#b45309' }}>
+                        {formatStars(rev.rating)}
+                      </span>
+                    </div>
+                    <p className="bt-panel-subtitle" style={{ margin: '2px 0 0' }}>
+                      {rev.comment}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
         </main>
       </div>
     </div>

@@ -11,6 +11,12 @@ import {
   UsersIcon,
 } from '@/ui/components/Icons';
 import { formatMinorMoney } from './api-client';
+import {
+  INITIAL_BARBER_PROFILES,
+  computeBarberRanking,
+  formatStars,
+  type BarberProfile,
+} from '@/ui/barbers/barber-profiles';
 
 export type OwnerExtraSectionId = 'crm' | 'catalog' | 'marketing' | 'messaging' | 'settings';
 
@@ -301,6 +307,12 @@ export function OwnerModules({ section, locale, branchName }: OwnerModulesProps)
   // Catalog state
   const [services, setServices] = useState<readonly CatalogServiceRow[]>(INITIAL_SERVICES);
   const [staff] = useState<readonly StaffMemberRow[]>(INITIAL_STAFF);
+  const [barberProfiles, setBarberProfiles] =
+    useState<readonly BarberProfile[]>(INITIAL_BARBER_PROFILES);
+  const [editBarberId, setEditBarberId] = useState<string>(INITIAL_BARBER_PROFILES[0]?.id ?? '');
+  const [editSpec, setEditSpec] = useState('');
+  const [newTrait, setNewTrait] = useState('');
+  const rankedBarbers = computeBarberRanking(barberProfiles);
 
   // Marketing state
   const [promos, setPromos] = useState<readonly PromoItem[]>(INITIAL_PROMOS);
@@ -566,10 +578,119 @@ export function OwnerModules({ section, locale, branchName }: OwnerModulesProps)
         <div className="bt-card bt-stack">
           <div className="bt-row" style={{ justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0, fontSize: '1.05rem' }}>
-              {isEs ? 'Equipo de la sucursal' : 'Branch team'}
+              {isEs
+                ? 'Perfiles de barberos, especialización y características'
+                : 'Barber profiles, specializations & traits'}
             </h2>
             <span className="bt-panel-subtitle">{branchName}</span>
           </div>
+
+          <div className="bt-barber-grid">
+            {rankedBarbers.map((barber) => (
+              <article key={barber.id} className="bt-barber-card">
+                <div className="bt-row" style={{ justifyContent: 'space-between' }}>
+                  <div className="bt-row" style={{ gap: '10px' }}>
+                    <div
+                      className="bt-barber-avatar"
+                      style={{ background: barber.avatarAccent }}
+                      aria-hidden="true"
+                    >
+                      <span>{barber.avatarInitials}</span>
+                    </div>
+                    <div>
+                      <strong>{barber.name}</strong>
+                      <div className="bt-panel-subtitle" style={{ fontSize: '0.8rem' }}>
+                        {barber.chairLabel} · {barber.experienceYears}{' '}
+                        {isEs ? 'años exp.' : 'yrs exp.'}
+                      </div>
+                    </div>
+                  </div>
+                  <span className={`bt-rank-badge ${barber.rank === 1 ? 'bt-rank-badge-top' : ''}`}>
+                    #{barber.rank} · ★ {barber.averageRating.toFixed(1)}
+                  </span>
+                </div>
+
+                <Badge tone="neutral">
+                  <ScissorsIcon width={13} height={13} /> {barber.specialization}
+                </Badge>
+
+                <div className="bt-trait-list">
+                  {barber.characteristics.map((trait) => (
+                    <span key={trait} className="bt-trait-chip">
+                      {trait}
+                    </span>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <form
+            className="bt-row"
+            style={{ paddingTop: '8px', borderTop: '1px solid var(--bt-border)' }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!editSpec.trim() && !newTrait.trim()) return;
+              setBarberProfiles((prev) =>
+                prev.map((b) =>
+                  b.id === editBarberId
+                    ? {
+                        ...b,
+                        specialization: editSpec.trim() ? editSpec.trim() : b.specialization,
+                        characteristics: newTrait.trim()
+                          ? [...b.characteristics, newTrait.trim()]
+                          : b.characteristics,
+                      }
+                    : b,
+                ),
+              );
+              setEditSpec('');
+              setNewTrait('');
+            }}
+          >
+            <label className="bt-field" style={{ flex: 0.9 }}>
+              <span className="bt-label">{isEs ? 'Barbero' : 'Barber'}</span>
+              <select
+                className="bt-select"
+                value={editBarberId}
+                onChange={(e) => setEditBarberId(e.target.value)}
+              >
+                {barberProfiles.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="bt-field" style={{ flex: 1.2 }}>
+              <span className="bt-label">
+                {isEs ? 'Actualizar especialización' : 'Update specialization'}
+              </span>
+              <input
+                className="bt-input"
+                value={editSpec}
+                onChange={(e) => setEditSpec(e.target.value)}
+                placeholder={isEs ? 'Ej. Razor Fade & Barba' : 'e.g. Razor Fade & Beard'}
+              />
+            </label>
+            <label className="bt-field" style={{ flex: 1 }}>
+              <span className="bt-label">{isEs ? 'Agregar característica' : 'Add trait'}</span>
+              <input
+                className="bt-input"
+                value={newTrait}
+                onChange={(e) => setNewTrait(e.target.value)}
+                placeholder={isEs ? 'Ej. Atención bilingüe' : 'e.g. Bilingual'}
+              />
+            </label>
+            <button
+              type="submit"
+              className="bt-btn bt-btn-primary"
+              style={{ alignSelf: 'flex-end' }}
+            >
+              {isEs ? 'Guardar perfil' : 'Save profile'}
+            </button>
+          </form>
+
           <div className="bt-table-wrap">
             <table className="bt-table">
               <thead>
@@ -613,13 +734,58 @@ export function OwnerModules({ section, locale, branchName }: OwnerModulesProps)
             </h1>
             <p className="bt-panel-subtitle">
               {isEs
-                ? 'Tarjetas de regalo, códigos promocionales, lista de espera y reseñas de clientes.'
-                : 'Gift cards, promo codes, waitlist offers, and customer reviews.'}
+                ? 'Ranking de barberos, reseñas de clientes, tarjetas de regalo, promociones y lista de espera.'
+                : 'Barber ranking, customer reviews, gift cards, promo codes, and waitlist offers.'}
             </p>
           </div>
-          <Badge tone="success">
-            <StarIcon width={14} height={14} /> 4.9 / 5.0 (128 {isEs ? 'reseñas' : 'reviews'})
-          </Badge>
+          {rankedBarbers[0] ? (
+            <Badge tone="success">
+              <StarIcon width={14} height={14} /> #1 {rankedBarbers[0].name} (
+              {rankedBarbers[0].averageRating.toFixed(1)})
+            </Badge>
+          ) : null}
+        </div>
+
+        <div className="bt-card bt-stack">
+          <h2 style={{ margin: 0, fontSize: '1.05rem' }}>
+            {isEs ? 'Ranking de barberos por reseñas' : 'Barber ranking by client reviews'}
+          </h2>
+          <div className="bt-table-wrap">
+            <table className="bt-table">
+              <thead>
+                <tr>
+                  <th>{isEs ? 'Posición' : 'Rank'}</th>
+                  <th>{isEs ? 'Barbero' : 'Barber'}</th>
+                  <th>{isEs ? 'Especialización' : 'Specialization'}</th>
+                  <th>{isEs ? 'Calificación' : 'Rating'}</th>
+                  <th>{isEs ? 'Reseñas' : 'Reviews'}</th>
+                  <th>{isEs ? 'Último comentario' : 'Latest review'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rankedBarbers.map((barber) => (
+                  <tr key={barber.id}>
+                    <td>
+                      <span
+                        className={`bt-rank-badge ${barber.rank === 1 ? 'bt-rank-badge-top' : ''}`}
+                      >
+                        #{barber.rank}
+                      </span>
+                    </td>
+                    <td>
+                      <strong>{barber.name}</strong>
+                    </td>
+                    <td>{barber.specialization}</td>
+                    <td className="bt-code" style={{ color: '#b45309', fontWeight: 700 }}>
+                      {formatStars(barber.averageRating)} {barber.averageRating.toFixed(1)}
+                    </td>
+                    <td className="bt-code">{barber.reviewCount}</td>
+                    <td>{barber.reviews[0]?.comment ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div className="bt-grid-2">

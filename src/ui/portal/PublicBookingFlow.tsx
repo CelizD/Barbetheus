@@ -5,6 +5,7 @@ import { formatMoney, type Locale } from '@/shared/i18n/messages';
 import type { CurrencyCode } from '@/shared/kernel/money';
 import { Badge } from '@/ui/components/Badge';
 import { BrandMark, CalendarIcon, CheckIcon } from '@/ui/components/Icons';
+import { BarberProfilesShowcase } from '@/ui/barbers/BarberProfilesShowcase';
 
 export interface PortalBranchOption {
   readonly id: string;
@@ -67,6 +68,7 @@ export function PublicBookingFlow({
   const [step, setStep] = useState<BookingStep>('branch');
   const [selectedBranchId, setSelectedBranchId] = useState<string>(branches[0]?.id ?? '');
   const [selectedServiceId, setSelectedServiceId] = useState<string>('');
+  const [selectedBarberName, setSelectedBarberName] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [transactionalConsent, setTransactionalConsent] = useState(true);
@@ -448,6 +450,15 @@ export function PublicBookingFlow({
             </div>
 
             <div className="bt-summary-row">
+              <span className="bt-tagline" style={{ margin: 0 }}>
+                {isEs ? 'Barbero' : 'Barber'}
+              </span>
+              <strong style={{ fontSize: '0.875rem' }}>
+                {selectedBarberName ?? (isEs ? 'Cualquiera disponible' : 'Any available')}
+              </strong>
+            </div>
+
+            <div className="bt-summary-row">
               <span>{isEs ? 'Total' : 'Total'}</span>
               <span>
                 {selectedService
@@ -464,6 +475,12 @@ export function PublicBookingFlow({
             </p>
           </aside>
         </div>
+
+        <BarberProfilesShowcase
+          locale={locale}
+          selectedBarberName={selectedBarberName}
+          onSelectBarber={(name) => setSelectedBarberName(name)}
+        />
       </div>
     </div>
   );

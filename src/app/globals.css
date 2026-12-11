@@ -1259,6 +1259,109 @@ a {
   }
 }
 
+/* Barber profiles, specializations, characteristics & live ranking */
+.bt-barber-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.bt-barber-card {
+  background: var(--bt-surface);
+  border: 1px solid var(--bt-border);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--bt-shadow-xs);
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.bt-barber-card:hover {
+  border-color: var(--bt-ink-700);
+  box-shadow: var(--bt-shadow-sm);
+}
+
+.bt-barber-card-selected {
+  border-color: var(--bt-ink-950);
+  box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.14);
+}
+
+.bt-barber-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.95rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.bt-barber-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bt-rank-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.bt-rank-badge-top {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+.bt-trait-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bt-trait-chip {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: #334155;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.bt-star-btn {
+  border: 1px solid var(--bt-border);
+  background: var(--bt-surface);
+  color: var(--bt-muted);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.bt-star-btn-active {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -1,38 +1,39 @@
 /* ============================================================================
- * BARBETHEUS — Clean B2B SaaS Design System (Linear / Stripe / Square aesthetic)
+ * BARBETHEUS — Apple-Inspired Minimalist Hairline Design System
+ * Pure flat surfaces, architectural 1px hairlines, zero boxed AI cards
  * WCAG 2.2 AA contrast >= 4.5:1 normal text, >= 3:1 large text/UI components
  * ============================================================================ */
 
 :root {
-  /* Neutral Slate Palette */
-  --bt-ink-950: #0f172a;
-  --bt-ink-800: #1e293b;
-  --bt-ink-600: #475569;
-  --bt-ink-500: #64748b;
-  --bt-slate-200: #e2e8f0;
-  --bt-slate-300: #cbd5e1;
-  --bt-slate-100: #f1f5f9;
-  --bt-slate-50: #f8fafc;
+  /* Apple Neutral Palette */
+  --bt-ink-950: #1d1d1f;
+  --bt-ink-800: #2c2c2e;
+  --bt-ink-600: #6e6e73;
+  --bt-ink-500: #86868b;
+  --bt-slate-200: #e5e5ea;
+  --bt-slate-300: #d2d2d7;
+  --bt-slate-100: #f5f5f7;
+  --bt-slate-50: #fbfbfd;
   --bt-white: #ffffff;
 
   /* Functional semantic accents */
-  --bt-primary: #0f172a;
-  --bt-primary-hover: #1e293b;
-  --bt-brand-blue: #1d4ed8;
-  --bt-success-600: #15803d;
-  --bt-success-soft: #f0fdf4;
-  --bt-success-border: #bbf7d0;
-  --bt-warning-600: #a16207;
-  --bt-warning-soft: #fefce8;
-  --bt-warning-border: #fef08a;
-  --bt-danger-600: #b91c1c;
-  --bt-danger-soft: #fef2f2;
-  --bt-danger-border: #fecaca;
+  --bt-primary: #1d1d1f;
+  --bt-primary-hover: #000000;
+  --bt-brand-blue: #0071e3;
+  --bt-success-600: #137333;
+  --bt-success-soft: #f3faf5;
+  --bt-success-border: #cce8d4;
+  --bt-warning-600: #9a5b00;
+  --bt-warning-soft: #fffaf0;
+  --bt-warning-border: #f5deb3;
+  --bt-danger-600: #c5221f;
+  --bt-danger-soft: #fef3f2;
+  --bt-danger-border: #f5c6c4;
 
-  /* Semantic tokens */
-  --bt-background: var(--bt-slate-50);
-  --bt-surface: var(--bt-white);
-  --bt-surface-elevated: var(--bt-slate-50);
+  /* Semantic tokens — pure white canvas, zero boxed card chrome */
+  --bt-background: #ffffff;
+  --bt-surface: #ffffff;
+  --bt-surface-elevated: #fbfbfd;
   --bt-text: var(--bt-ink-950);
   --bt-muted: var(--bt-ink-600);
   --bt-border: var(--bt-slate-200);
@@ -43,14 +44,15 @@
   --bt-warning: var(--bt-warning-600);
   --bt-danger: var(--bt-danger-600);
 
-  /* Subtle elevation */
-  --bt-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --bt-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  /* Zero drop-shadows — pure hairline hierarchy */
+  --bt-shadow-xs: none;
+  --bt-shadow-sm: none;
 
-  /* Typography — clean modern sans only */
+  /* Typography — Apple SF Pro / clean geometric sans */
   --bt-font-sans:
-    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  --bt-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', 'Helvetica Neue',
+    Helvetica, Arial, sans-serif;
+  --bt-font-mono: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --bt-text-xs: 0.75rem;
   --bt-text-sm: 0.875rem;
   --bt-text-md: 0.9375rem;
@@ -68,11 +70,11 @@
   --bt-space-8: 32px;
   --bt-space-12: 48px;
 
-  /* Crisp SaaS radii */
-  --bt-radius-sm: 6px;
-  --bt-radius-md: 8px;
-  --bt-radius-lg: 10px;
-  --bt-radius-pill: 999px;
+  /* Minimal architectural radii */
+  --bt-radius-sm: 0px;
+  --bt-radius-md: 0px;
+  --bt-radius-lg: 0px;
+  --bt-radius-pill: 980px;
 
   /* WCAG 2.2 AA touch target */
   --bt-touch-min: 40px;
@@ -1581,6 +1583,418 @@ a {
 @media (max-width: 900px) {
   .bt-tv-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================================================
+ * APPLE HAIRLINE EDITORIAL LAYER — Zero typical cards, pure 1px lines
+ * ============================================================================ */
+
+/* Crisp Apple translucent topbar with single hairline */
+.bt-topbar {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--bt-border);
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+
+/* Apple pill buttons — flat, crisp, zero drop shadows */
+.bt-btn {
+  border-radius: 980px;
+  box-shadow: none;
+  border: 1px solid var(--bt-border-strong);
+  background: transparent;
+  color: var(--bt-text);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  padding: 8px 18px;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.bt-btn:hover {
+  background: var(--bt-slate-100);
+  border-color: var(--bt-text);
+}
+
+.bt-btn-primary {
+  background: var(--bt-ink-950);
+  border-color: var(--bt-ink-950);
+  color: #ffffff;
+}
+
+.bt-btn-primary:hover {
+  background: #000000;
+  border-color: #000000;
+  color: #ffffff;
+}
+
+.bt-btn-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--bt-muted);
+}
+
+.bt-btn-ghost:hover {
+  background: transparent;
+  border-color: transparent;
+  color: var(--bt-text);
+}
+
+/* Strip all typical boxed cards -> pure flat surfaces separated by crisp hairlines */
+.bt-card,
+.bt-status-box,
+.bt-mock-window,
+.bt-booking-summary {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--bt-border);
+  border-bottom: 1px solid var(--bt-border);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 24px 0;
+}
+
+.bt-status-box {
+  padding: 12px 0;
+}
+
+.bt-booking-summary {
+  position: sticky;
+  top: 76px;
+  padding: 20px 0 20px 28px;
+  border-top: none;
+  border-bottom: none;
+  border-left: 1px solid var(--bt-border);
+}
+
+/* KPI strip: single architectural horizontal band with 1px vertical hairlines */
+.bt-kpi-grid {
+  gap: 0;
+  border-top: 1px solid var(--bt-border);
+  border-bottom: 1px solid var(--bt-border);
+  background: transparent;
+}
+
+.bt-kpi-card {
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--bt-border);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 20px 24px 20px 0;
+}
+
+.bt-kpi-card:not(:first-child) {
+  padding-left: 24px;
+}
+
+.bt-kpi-card:last-child {
+  border-right: none;
+}
+
+.bt-kpi-value {
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  color: var(--bt-text);
+}
+
+/* Landing Hero & Feature / Plan grids — Apple editorial hairline layout */
+.bt-landing-hero {
+  background: #ffffff;
+  border-bottom: 1px solid var(--bt-border);
+  padding: 72px 24px 64px;
+}
+
+.bt-hero-heading {
+  font-size: clamp(2.4rem, 4.8vw, 3.75rem);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1.06;
+  color: var(--bt-ink-950);
+}
+
+.bt-hero-lead {
+  font-size: 1.125rem;
+  line-height: 1.55;
+  color: var(--bt-muted);
+  letter-spacing: -0.01em;
+}
+
+.bt-feature-grid,
+.bt-plan-grid,
+.bt-barber-grid,
+.bt-vip-grid,
+.bt-portfolio-grid {
+  gap: 0;
+  border-top: 1px solid var(--bt-border);
+}
+
+.bt-feature-card,
+.bt-plan-card,
+.bt-barber-card,
+.bt-portfolio-item {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--bt-border);
+  border-right: 1px solid var(--bt-border);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 24px;
+}
+
+.bt-feature-card:hover,
+.bt-plan-card:hover,
+.bt-barber-card:hover {
+  background: var(--bt-slate-50);
+  border-color: var(--bt-border);
+  box-shadow: none;
+}
+
+.bt-barber-card-selected,
+.bt-plan-card-featured {
+  background: var(--bt-slate-50);
+  color: var(--bt-ink-950);
+  box-shadow: inset 0 2px 0 0 var(--bt-ink-950);
+}
+
+.bt-plan-card-featured .bt-plan-desc,
+.bt-plan-card-featured .bt-plan-list {
+  color: var(--bt-muted);
+}
+
+.bt-plan-card-featured .bt-btn {
+  background: var(--bt-ink-950);
+  border-color: var(--bt-ink-950);
+  color: #ffffff;
+}
+
+.bt-preview-window {
+  background: #ffffff;
+  border: none;
+  border-top: 1px solid var(--bt-border-strong);
+  border-bottom: 1px solid var(--bt-border-strong);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.bt-preview-kpi {
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--bt-border);
+  border-radius: 0;
+}
+
+.bt-preview-kpi:last-child {
+  border-right: none;
+}
+
+.bt-icon-box {
+  background: transparent;
+  border: none;
+  padding: 0;
+  width: auto;
+  height: auto;
+  color: var(--bt-ink-950);
+}
+
+/* Tables: pure horizontal hairlines, zero outer rounded card frame */
+.bt-table-wrap {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--bt-border);
+  border-bottom: 1px solid var(--bt-border);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.bt-table th {
+  background: transparent;
+  color: var(--bt-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  border-bottom: 1px solid var(--bt-border-strong);
+  padding: 12px 14px;
+}
+
+.bt-table td {
+  border-bottom: 1px solid var(--bt-border);
+  padding: 14px;
+}
+
+.bt-table tr:last-child td {
+  border-bottom: none;
+}
+
+/* Multi-barber calendar: crisp column hairlines, no rounded cards */
+.bt-cal-grid {
+  gap: 0;
+  border-top: 1px solid var(--bt-border);
+  border-bottom: 1px solid var(--bt-border);
+}
+
+.bt-cal-col {
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--bt-border);
+  border-radius: 0;
+  padding: 18px 16px;
+}
+
+.bt-cal-col:last-child {
+  border-right: none;
+}
+
+.bt-cal-slot {
+  border: none;
+  border-left: 2px solid var(--bt-ink-950);
+  border-radius: 0;
+  background: var(--bt-slate-50);
+  padding: 10px 12px;
+}
+
+.bt-cal-slot-active {
+  border-left-color: var(--bt-success);
+  background: var(--bt-success-soft);
+}
+
+/* Booking wizard options: clean Apple list rows separated by 1px rules */
+.bt-booking-option {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--bt-border);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 20px 4px;
+}
+
+.bt-booking-option:last-child {
+  border-bottom: 1px solid var(--bt-border);
+}
+
+.bt-booking-option:hover {
+  background: var(--bt-slate-50);
+  border-color: var(--bt-border);
+  transform: none;
+  box-shadow: none;
+}
+
+/* Sidebar & Role Switcher: Apple macOS Settings minimalism */
+.bt-sidebar {
+  background: #ffffff;
+  border-right: 1px solid var(--bt-border);
+}
+
+.bt-context-bar {
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--bt-border);
+}
+
+.bt-role-switch {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--bt-border);
+  border-bottom: 1px solid var(--bt-border);
+  border-radius: 0;
+  padding: 6px 0;
+}
+
+.bt-role-pill {
+  border-radius: 980px;
+}
+
+.bt-role-pill[aria-current='page'] {
+  background: var(--bt-ink-950);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.bt-nav-btn {
+  border-radius: 0;
+  border-left: 2px solid transparent;
+  padding: 9px 12px;
+  color: var(--bt-muted);
+}
+
+.bt-nav-btn:hover {
+  background: transparent;
+  color: var(--bt-ink-950);
+}
+
+.bt-nav-btn[aria-current='page'] {
+  background: transparent;
+  border-left-color: var(--bt-ink-950);
+  color: var(--bt-ink-950);
+  font-weight: 600;
+}
+
+/* Inputs & Selects: clean minimal underline / thin hairline */
+.bt-input,
+.bt-select {
+  border: none;
+  border-bottom: 1px solid var(--bt-border-strong);
+  border-radius: 0;
+  background: transparent;
+  padding: 10px 4px;
+  box-shadow: none;
+}
+
+.bt-input:focus,
+.bt-select:focus {
+  border-bottom-color: var(--bt-ink-950);
+  outline: none;
+}
+
+/* Next-client dark highlight banner on /barber: crisp Apple Pro matte bar */
+.bt-next-client-card {
+  background: #1d1d1f;
+  border: none;
+  border-radius: 0;
+  padding: 28px 28px;
+}
+
+/* Badges: ultra-light minimal inline pills */
+.bt-badge {
+  background: transparent;
+  border: 1px solid var(--bt-border-strong);
+  font-weight: 500;
+}
+
+.bt-trait-chip {
+  background: transparent;
+  border: 1px solid var(--bt-border);
+  border-radius: 980px;
+  color: var(--bt-muted);
+}
+
+/* Haircut portfolio visual strip */
+.bt-portfolio-visual {
+  height: 76px;
+}
+
+@media (max-width: 900px) {
+  .bt-kpi-card {
+    border-right: none;
+    border-bottom: 1px solid var(--bt-border);
+    padding: 16px 0 !important;
+  }
+
+  .bt-booking-summary {
+    border-left: none;
+    border-top: 1px solid var(--bt-border);
+    padding: 20px 0 0;
+  }
+
+  .bt-cal-col {
+    border-right: none;
+    border-bottom: 1px solid var(--bt-border);
   }
 }
 

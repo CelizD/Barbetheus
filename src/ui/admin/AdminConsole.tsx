@@ -22,6 +22,10 @@ import {
   buildCalendarMonthDays,
   buildCalendarWeekDays,
 } from '@/modules/booking/domain/multi-service-and-recurrence';
+import {
+  summarizeOperatingPnL,
+  type OperatingExpenseItem,
+} from '@/modules/finance/domain/expenses-and-pnl';
 import { getAdminCopy, type AdminSectionId } from './copy';
 import { OwnerModules } from './OwnerModules';
 import { MobileBottomNav } from '@/ui/components/MobileBottomNav';
@@ -237,6 +241,33 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
   const [blockBarber, setBlockBarber] = useState('Mateo R.');
   const [blockReason, setBlockReason] = useState('');
 
+  const [purchaseOrders, setPurchaseOrders] = useState<
+    readonly {
+      readonly id: string;
+      readonly supplier: string;
+      readonly items: string;
+      readonly totalMinor: number;
+      readonly status: 'ordered' | 'received';
+    }[]
+  >([
+    {
+      id: 'po-1',
+      supplier: 'Distribuidora Barber Pro MX',
+      items: '20x Pomada Mate + 50x Navajas Doble Filo',
+      totalMinor: 420_000,
+      status: 'ordered',
+    },
+  ]);
+  const [poSupplier, setPoSupplier] = useState('');
+  const [poItems, setPoItems] = useState('');
+
+  const [operatingExpenses, setOperatingExpenses] = useState<readonly OperatingExpenseItem[]>([
+    { id: 'exp-1', category: 'rent', description: 'Renta mensual sucursal', amountMinor: 85_000 },
+    { id: 'exp-2', category: 'supplies', description: 'Insumos y toallas', amountMinor: 25_000 },
+  ]);
+  const [expDesc, setExpDesc] = useState('');
+  const [expAmount, setExpAmount] = useState('');
+
   const [activeShopMeta, setActiveShopMeta] = useState<{
     readonly businessName?: string;
     readonly slug?: string;
@@ -261,6 +292,8 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
     setAppointments([]);
     setCommissions([]);
     setInventory([]);
+    setPurchaseOrders([]);
+    setOperatingExpenses([]);
     setCart([]);
     setReport({
       currency: 'MXN',
@@ -1319,6 +1352,126 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                   </tbody>
                 </table>
               </div>
+
+              <div className="bt-card bt-stack" style={{ marginTop: '20px' }}>
+                <h2 className="bt-section-title">
+                  {locale === 'es' ? 'Órdenes de compra a proveedores' : 'Supplier purchase orders'}
+                </h2>
+                <form
+                  className="bt-row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!poSupplier.trim() || !poItems.trim()) return;
+                    setPurchaseOrders((prev) => [
+                      {
+                        id: `po-${Date.now()}`,
+                        supplier: poSupplier.trim(),
+                        items: poItems.trim(),
+                        totalMinor: 150_000,
+                        status: 'ordered',
+                      },
+                      ...prev,
+                    ]);
+                    setPoSupplier('');
+                    setPoItems('');
+                    setFeedback({
+                      tone: 'success',
+                      text: locale === 'es' ? 'Orden de compra creada.' : 'Purchase order created.',
+                    });
+                  }}
+                >
+                  <label className="bt-field" style={{ flex: 1 }}>
+                    <span className="bt-label">{locale === 'es' ? 'Proveedor' : 'Supplier'}</span>
+                    <input
+                      className="bt-input"
+                      value={poSupplier}
+                      onChange={(e) => setPoSupplier(e.target.value)}
+                      placeholder={
+                        locale === 'es' ? 'Ej. Distribuidora Norte' : 'e.g. North Supply'
+                      }
+                    />
+                  </label>
+                  <label className="bt-field" style={{ flex: 1.4 }}>
+                    <span className="bt-label">
+                      {locale === 'es' ? 'Insumos / productos' : 'Items'}
+                    </span>
+                    <input
+                      className="bt-input"
+                      value={poItems}
+                      onChange={(e) => setPoItems(e.target.value)}
+                      placeholder={locale === 'es' ? 'Ej. 10x Cera mate' : 'e.g. 10x Matte wax'}
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="bt-btn bt-btn-primary"
+                    style={{ alignSelf: 'flex-end' }}
+                  >
+                    {locale === 'es' ? 'Crear orden' : 'Create order'}
+                  </button>
+                </form>
+
+                <div className="bt-table-wrap">
+                  <table className="bt-table">
+                    <thead>
+                      <tr>
+                        <th>{locale === 'es' ? 'Proveedor' : 'Supplier'}</th>
+                        <th>{locale === 'es' ? 'Detalle' : 'Items'}</th>
+                        <th className="bt-num">{locale === 'es' ? 'Costo' : 'Cost'}</th>
+                        <th>{locale === 'es' ? 'Estado' : 'Status'}</th>
+                        <th>{locale === 'es' ? 'Acción' : 'Action'}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {purchaseOrders.map((po) => (
+                        <tr key={po.id}>
+                          <td>
+                            <strong>{po.supplier}</strong>
+                          </td>
+                          <td>{po.items}</td>
+                          <td className="bt-num">
+                            {formatMinorMoney(po.totalMinor, 'MXN', locale)}
+                          </td>
+                          <td>
+                            <Badge tone={po.status === 'received' ? 'success' : 'warning'}>
+                              {po.status === 'received'
+                                ? locale === 'es'
+                                  ? 'Recibida'
+                                  : 'Received'
+                                : locale === 'es'
+                                  ? 'En camino'
+                                  : 'Ordered'}
+                            </Badge>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="bt-btn"
+                              disabled={po.status === 'received'}
+                              onClick={() => {
+                                setPurchaseOrders((prev) =>
+                                  prev.map((row) =>
+                                    row.id === po.id ? { ...row, status: 'received' } : row,
+                                  ),
+                                );
+                                setFeedback({
+                                  tone: 'success',
+                                  text:
+                                    locale === 'es'
+                                      ? `Orden de ${po.supplier} recibida en inventario.`
+                                      : `Order from ${po.supplier} received.`,
+                                });
+                              }}
+                            >
+                              {locale === 'es' ? 'Marcar recibida' : 'Mark received'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </section>
           )}
 
@@ -1405,6 +1558,110 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                   </tbody>
                 </table>
               </div>
+
+              {(() => {
+                const pnl = summarizeOperatingPnL({
+                  grossRevenueMinor: report.netSalesMinor,
+                  expenses: operatingExpenses,
+                  averageTicketMinor: 35_000,
+                });
+                return (
+                  <div className="bt-card bt-stack" style={{ marginTop: '20px' }}>
+                    <div className="bt-row" style={{ justifyContent: 'space-between' }}>
+                      <h2 className="bt-section-title">
+                        {locale === 'es'
+                          ? 'Gastos operativos e Ingresos vs. Gastos'
+                          : 'Operating expenses & Revenue vs. Expenses'}
+                      </h2>
+                      <Badge tone={pnl.isProfitable ? 'success' : 'warning'}>
+                        {locale === 'es'
+                          ? `Punto de equilibrio: ${pnl.breakEvenCutsNeeded} cortes`
+                          : `Break-even: ${pnl.breakEvenCutsNeeded} cuts`}
+                      </Badge>
+                    </div>
+
+                    <div className="bt-kpi-grid">
+                      <article className="bt-kpi-card">
+                        <span className="bt-tagline">
+                          {locale === 'es' ? 'Gastos registrados' : 'Recorded expenses'}
+                        </span>
+                        <p className="bt-kpi-value">
+                          {formatMinorMoney(pnl.totalExpensesMinor, report.currency, locale)}
+                        </p>
+                      </article>
+                      <article className="bt-kpi-card">
+                        <span className="bt-tagline">
+                          {locale === 'es' ? 'Utilidad operativa' : 'Operating profit'}
+                        </span>
+                        <p className="bt-kpi-value">
+                          {formatMinorMoney(pnl.netProfitMinor, report.currency, locale)}
+                        </p>
+                      </article>
+                    </div>
+
+                    <form
+                      className="bt-row"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const parsedPesos = Number.parseInt(expAmount, 10);
+                        if (!expDesc.trim() || !Number.isFinite(parsedPesos) || parsedPesos <= 0) {
+                          return;
+                        }
+                        setOperatingExpenses((prev) => [
+                          {
+                            id: `exp-${Date.now()}`,
+                            category: 'supplies',
+                            description: expDesc.trim(),
+                            amountMinor: parsedPesos * 100,
+                          },
+                          ...prev,
+                        ]);
+                        setExpDesc('');
+                        setExpAmount('');
+                        setFeedback({
+                          tone: 'success',
+                          text:
+                            locale === 'es'
+                              ? 'Gasto operativo registrado.'
+                              : 'Operating expense recorded.',
+                        });
+                      }}
+                    >
+                      <label className="bt-field" style={{ flex: 1.4 }}>
+                        <span className="bt-label">
+                          {locale === 'es' ? 'Concepto del gasto' : 'Expense description'}
+                        </span>
+                        <input
+                          className="bt-input"
+                          value={expDesc}
+                          onChange={(e) => setExpDesc(e.target.value)}
+                          placeholder={locale === 'es' ? 'Ej. Recibo de luz' : 'e.g. Electric bill'}
+                        />
+                      </label>
+                      <label className="bt-field" style={{ flex: 0.8 }}>
+                        <span className="bt-label">
+                          {locale === 'es' ? 'Monto (MXN)' : 'Amount (MXN)'}
+                        </span>
+                        <input
+                          className="bt-input"
+                          type="number"
+                          min="1"
+                          value={expAmount}
+                          onChange={(e) => setExpAmount(e.target.value)}
+                          placeholder="500"
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        className="bt-btn bt-btn-primary"
+                        style={{ alignSelf: 'flex-end' }}
+                      >
+                        {locale === 'es' ? 'Registrar gasto' : 'Add expense'}
+                      </button>
+                    </form>
+                  </div>
+                );
+              })()}
             </section>
           )}
 

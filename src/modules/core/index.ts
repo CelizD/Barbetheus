@@ -73,3 +73,10 @@ export {
   type SubscriptionView,
   type UpsertSubscriptionInput,
 } from './application/subscription-service';
+
+export {
+  calculateLeaveDays,
+  calculateWorkedMinutes,
+  type WorkedDurationInput,
+  type WorkedDurationResult,
+} from './domain/attendance-and-leave';

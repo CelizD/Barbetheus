@@ -132,6 +132,8 @@ export function BarberStation({ initialLocale = 'es' }: BarberStationProps) {
   const [chairStatus, setChairStatus] = useState<ChairStatus>('available');
   const [visits, setVisits] = useState<readonly BarberVisit[]>(INITIAL_VISITS);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [clockedIn, setClockedIn] = useState(true);
+  const [leaveRequested, setLeaveRequested] = useState(false);
 
   useEffect(() => {
     const stored = loadActiveSession();
@@ -224,6 +226,58 @@ export function BarberStation({ initialLocale = 'es' }: BarberStationProps) {
               <option value="break">{isEs ? 'En pausa' : 'On break'}</option>
             </select>
           </label>
+
+          <div
+            className="bt-stack"
+            style={{ paddingTop: '12px', borderTop: '1px solid var(--bt-border)', gap: '8px' }}
+          >
+            <span className="bt-label">{isEs ? 'Reloj checador' : 'Time clock'}</span>
+            <button
+              type="button"
+              className={clockedIn ? 'bt-btn' : 'bt-btn bt-btn-primary'}
+              onClick={() => {
+                setClockedIn((prev) => !prev);
+                setStatusMessage(
+                  clockedIn
+                    ? isEs
+                      ? `Salida laboral registrada para ${activeBarber}.`
+                      : `Clocked out for ${activeBarber}.`
+                    : isEs
+                      ? `Entrada laboral registrada para ${activeBarber}.`
+                      : `Clocked in for ${activeBarber}.`,
+                );
+              }}
+            >
+              {clockedIn
+                ? isEs
+                  ? 'Marcar salida'
+                  : 'Clock out'
+                : isEs
+                  ? 'Marcar entrada'
+                  : 'Clock in'}
+            </button>
+            <button
+              type="button"
+              className="bt-btn bt-btn-ghost"
+              disabled={leaveRequested}
+              onClick={() => {
+                setLeaveRequested(true);
+                setStatusMessage(
+                  isEs
+                    ? 'Solicitud de vacaciones/ausencia enviada para aprobación del dueño.'
+                    : 'Vacation/leave request sent for owner approval.',
+                );
+              }}
+            >
+              {leaveRequested
+                ? isEs
+                  ? 'Ausencia solicitada ✓'
+                  : 'Leave requested ✓'
+                : isEs
+                  ? 'Solicitar vacaciones'
+                  : 'Request time off'}
+            </button>
+          </div>
         </div>
       </aside>
 

@@ -14,8 +14,20 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
       target: { value: 'Sucursal Condesa' },
     });
 
-    // 1. Agenda check-in & cancel
+    // 1. Agenda check-in, cancel, Week/Month views & barber break block
     expect(screen.getByRole('heading', { name: 'Agenda y reservaciones' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Semana' }));
+    expect(screen.getByLabelText('Vista semanal')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mes' }));
+    expect(screen.getByLabelText('Vista mensual')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Día' }));
+
+    fireEvent.change(screen.getByLabelText('Descanso / comida / tarea interna'), {
+      target: { value: 'Comida 14:00' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Bloquear horario' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Comida 14:00');
+
     const checkInButtons = screen.getAllByRole('button', { name: 'Registrar llegada' });
     fireEvent.click(checkInButtons[0]!);
     expect(screen.getByRole('status')).toHaveTextContent('Llegada registrada');

@@ -82,6 +82,15 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
     await expect(page.getByText('En silla ahora')).toBeVisible();
     await expect(page.getByRole('img', { name: 'QR /book/barberia-roma' })).toBeVisible();
 
+    await page.goto('/book/barberia-roma/client');
+    await expect(
+      page.getByRole('heading', { level: 1, name: /Portal del Cliente/i }),
+    ).toBeVisible();
+    await page.getByRole('tab', { name: /Tarjeta de sellos/i }).click();
+    await expect(
+      page.getByRole('heading', { level: 2, name: /Tarjeta de Sellos Digital/i }),
+    ).toBeVisible();
+
     await page.goto('/superadmin');
     await expect(
       page.getByRole('heading', { level: 1, name: /Volantius Super-Admin/i }),

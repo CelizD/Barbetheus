@@ -32,6 +32,7 @@ export default async function PublicBookingPage({
 
     return (
       <PublicBookingFlow
+        slug={slug}
         displayName={catalog.branding.displayName}
         tagline={catalog.branding.tagline}
         bookingPolicyText={catalog.branding.bookingPolicyText}

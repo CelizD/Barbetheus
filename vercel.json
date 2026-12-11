@@ -27,7 +27,7 @@
   "crons": [
     {
       "path": "/api/v1/cron/dispatch-outbox",
-      "schedule": "*/5 * * * *"
+      "schedule": "0 14 * * *"
     }
   ]
 }

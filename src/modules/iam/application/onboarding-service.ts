@@ -5,12 +5,15 @@ import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
 import { isValidIanaTimeZone } from '@/shared/kernel/time';
 import { ROLE_PERMISSION_TEMPLATES, SYSTEM_ROLES } from '../domain/rbac';
+import { hashStaffPassword } from '../domain/password';
 import { generateOpaqueSessionToken, hashSessionToken } from '../domain/session';
 
 export const onboardingSchema = z.object({
   businessName: z.string().trim().min(2).max(120),
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]{2,48}[a-z0-9]$/),
   ownerName: z.string().trim().min(2).max(120),
+  ownerEmail: z.string().trim().email().max(254).optional(),
+  ownerPassword: z.string().min(6).max(128).optional(),
   branchName: z.string().trim().min(2).max(120),
   branchCode: z.string().regex(/^[a-z0-9][a-z0-9-]{1,31}$/),
   timeZone: z.string().trim().min(2).max(64).default('America/Mexico_City'),
@@ -122,6 +125,20 @@ export async function provisionTenantOnboarding(
        VALUES ($1, $2, $3, $4, $5, $6, 'active')`,
       [branchId, tenantId, input.branchCode, input.branchName, input.timeZone, input.currency],
     );
+
+    if (input.ownerEmail && input.ownerPassword) {
+      await client.query(
+        `INSERT INTO iam.staff_credentials (tenant_id, user_id, branch_id, email, password_hash, role_code, active)
+         VALUES ($1, $2, $3, $4, $5, 'owner', true)`,
+        [
+          tenantId,
+          ownerUserId,
+          branchId,
+          input.ownerEmail.trim().toLowerCase(),
+          hashStaffPassword(input.ownerPassword),
+        ],
+      );
+    }
 
     await client.query(
       `INSERT INTO core.portal_branding (tenant_id, display_name, tagline, accent_hex, booking_policy_text, public_enabled)

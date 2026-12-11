@@ -68,6 +68,7 @@ export default defineConfig({
         'src/app/api/v1/superadmin/**',
         'src/app/api/v1/push/**',
         'src/app/api/v1/barbers/**',
+        'src/app/api/v1/staff/**',
         'src/app/api/v1/bookings/**',
         'src/app/admin/**',
         'src/app/barber/**',

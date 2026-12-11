@@ -47,5 +47,9 @@ describe('UI primitives and HomePage accessibility (UI_UX_DESIGN_SYSTEM.md, NFR-
     ).toBeInTheDocument();
     expect(screen.getByText('Agenda sin dobles reservas')).toBeInTheDocument();
     expect(screen.getByText('Growth')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Super-Admin' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Consola Operativa' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /Iniciar sesión/i }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: /Crear mi barbería/i }).length).toBeGreaterThan(0);
   });
 });

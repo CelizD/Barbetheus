@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { loadActiveSession } from '@/ui/auth/session-store';
 import { Badge } from '@/ui/components/Badge';
 import {
   BrandMark,
@@ -132,6 +133,13 @@ export function BarberStation({ initialLocale = 'es' }: BarberStationProps) {
   const [visits, setVisits] = useState<readonly BarberVisit[]>(INITIAL_VISITS);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    const stored = loadActiveSession();
+    if (stored) {
+      setVisits([]);
+    }
+  }, []);
+
   const isEs = locale === 'es';
   const myVisits = visits.filter((v) => v.barber === activeBarber);
   const nextVisit =
@@ -183,22 +191,6 @@ export function BarberStation({ initialLocale = 'es' }: BarberStationProps) {
             </p>
           </div>
           <p className="bt-sidebar-sub">{isEs ? 'Estación de barbero' : 'Barber station'}</p>
-        </div>
-
-        <div
-          className="bt-role-switch"
-          role="navigation"
-          aria-label={isEs ? 'Cambiar vista por rol' : 'Switch role view'}
-        >
-          <a href="/admin" className="bt-role-pill">
-            {isEs ? 'Dueño' : 'Owner'}
-          </a>
-          <a href="/reception" className="bt-role-pill">
-            {isEs ? 'Recepción' : 'Desk'}
-          </a>
-          <a href="/barber" className="bt-role-pill" aria-current="page">
-            {isEs ? 'Barbero' : 'Barber'}
-          </a>
         </div>
 
         <div className="bt-stack" style={{ padding: '0 6px' }}>

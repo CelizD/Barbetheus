@@ -5,6 +5,8 @@ export interface ActiveStaffSession {
   readonly branchName?: string;
   readonly businessName?: string;
   readonly slug?: string;
+  readonly displayName?: string;
+  readonly roleCode?: 'owner' | 'manager' | 'receptionist' | 'barber';
 }
 
 const SESSION_KEY = 'barbetheus_active_session_v1';
@@ -36,6 +38,8 @@ export function loadActiveSession(): ActiveStaffSession | null {
         ...(parsed.branchName ? { branchName: parsed.branchName } : {}),
         ...(parsed.businessName ? { businessName: parsed.businessName } : {}),
         ...(parsed.slug ? { slug: parsed.slug } : {}),
+        ...(parsed.displayName ? { displayName: parsed.displayName } : {}),
+        ...(parsed.roleCode ? { roleCode: parsed.roleCode } : {}),
       };
     }
     return null;

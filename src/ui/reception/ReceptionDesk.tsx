@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { loadActiveSession } from '@/ui/auth/session-store';
 import { Badge } from '@/ui/components/Badge';
 import { BellIcon, BrandMark, CalendarIcon, CashIcon, UsersIcon } from '@/ui/components/Icons';
 import { formatMinorMoney } from '@/ui/admin/api-client';
@@ -106,6 +107,14 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
   const [selectedTipBps, setSelectedTipBps] = useState<TipPresetBps>(1_500);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  useEffect(() => {
+    const stored = loadActiveSession();
+    if (stored) {
+      setArrivals([]);
+      setWaitlist([]);
+    }
+  }, []);
+
   const isEs = locale === 'es';
   const collectedMinor = arrivals
     .filter((a) => a.status === 'paid')
@@ -153,24 +162,8 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
           <p className="bt-sidebar-sub">{isEs ? 'Mostrador de recepción' : 'Front desk'}</p>
         </div>
 
-        <div
-          className="bt-role-switch"
-          role="navigation"
-          aria-label={isEs ? 'Cambiar vista por rol' : 'Switch role view'}
-        >
-          <a href="/admin" className="bt-role-pill">
-            {isEs ? 'Dueño' : 'Owner'}
-          </a>
-          <a href="/reception" className="bt-role-pill" aria-current="page">
-            {isEs ? 'Recepción' : 'Desk'}
-          </a>
-          <a href="/barber" className="bt-role-pill">
-            {isEs ? 'Barbero' : 'Barber'}
-          </a>
-        </div>
-
-        <div className="bt-card" style={{ padding: '14px', fontSize: '0.84rem' }}>
-          <strong>{isEs ? 'Permisos de recepción' : 'Desk permissions'}</strong>
+        <div className="bt-card" style={{ padding: '14px 0', fontSize: '0.84rem' }}>
+          <strong>{isEs ? 'Rol: Recepcionista' : 'Role: Receptionist'}</strong>
           <p className="bt-panel-subtitle" style={{ margin: '6px 0 0', fontSize: '0.8rem' }}>
             {isEs
               ? 'Check-in, walk-ins, lista de espera y cobro rápido. Sin acceso a comisiones ni finanzas globales.'

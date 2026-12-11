@@ -1,10 +1,52 @@
 import { getAppPostgresPool } from '@/adapters/postgres/client';
+import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { confirmAppointment, confirmAppointmentSchema } from '@/modules/booking';
-import { resolveRequestActor } from '@/modules/iam';
+import { assertAuthorized, resolveRequestActor } from '@/modules/iam';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
 
 export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
+  const { requestId, locale } = extractRequestContext(request);
+  try {
+    const pool = getAppPostgresPool();
+    const actor = await resolveRequestActor(pool, request);
+    assertAuthorized(actor, { action: 'booking.read', tenantId: actor.tenantId });
+
+    const appointments = await withTenantTransaction(
+      pool,
+      { tenantId: actor.tenantId, userId: actor.userId },
+      async (client) => {
+        const res = await client.query<{
+          readonly id: string;
+          readonly start_at: Date | string;
+          readonly end_at: Date | string;
+          readonly customer_name: string;
+          readonly status: string;
+          readonly version: number;
+        }>(
+          `SELECT id, start_at, end_at, customer_name, status, version
+           FROM booking.appointments
+           ORDER BY start_at ASC
+           LIMIT 100`,
+        );
+        return res.rows.map((row) => ({
+          id: row.id,
+          startAt: row.start_at instanceof Date ? row.start_at.toISOString() : String(row.start_at),
+          endAt: row.end_at instanceof Date ? row.end_at.toISOString() : String(row.end_at),
+          customerName: row.customer_name,
+          status: row.status,
+          version: Number(row.version),
+        }));
+      },
+    );
+
+    return jsonSuccess({ appointments }, { requestId });
+  } catch (error) {
+    return jsonError(error, { requestId, locale });
+  }
+}
 
 export async function POST(request: Request) {
   const { requestId, locale } = extractRequestContext(request);

@@ -226,6 +226,11 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
   );
   const totalMinor = subtotalMinor + taxMinor;
 
+  const [activeShopMeta, setActiveShopMeta] = useState<{
+    readonly businessName?: string;
+    readonly slug?: string;
+  }>({});
+
   useEffect(() => {
     const stored = loadActiveSession();
     if (!stored) return;
@@ -234,9 +239,33 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
       bearerToken: stored.bearerToken,
     };
     setLiveSession(creds);
+    setActiveShopMeta({
+      ...(stored.businessName ? { businessName: stored.businessName } : {}),
+      ...(stored.slug ? { slug: stored.slug } : {}),
+    });
     if (stored.branchName) {
       setBranchName(stored.branchName);
     }
+    // Start brand-new real barbershops cleanly at 0 (never leak synthetic demo numbers)
+    setAppointments([]);
+    setCommissions([]);
+    setInventory([]);
+    setCart([]);
+    setReport({
+      currency: 'MXN',
+      timeZone: 'America/Mexico_City',
+      status: 'final',
+      accountingSource: 'PostgreSQL · live',
+      asOfUtc: new Date().toISOString(),
+      grossSalesMinor: 0,
+      refundsMinor: 0,
+      netSalesMinor: 0,
+      commissionMinor: 0,
+      marginMinor: 0,
+      ledgerReconciled: true,
+      occupancyPercent: '0.00%',
+    });
+
     void callBarbetheusApi<{
       readonly appointments?: readonly {
         readonly id: string;
@@ -574,22 +603,6 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
           <p className="bt-sidebar-sub">{locale === 'es' ? 'Panel del dueño' : 'Owner console'}</p>
         </div>
 
-        <div
-          className="bt-role-switch"
-          role="navigation"
-          aria-label={locale === 'es' ? 'Cambiar vista por rol' : 'Switch role view'}
-        >
-          <a href="/admin" className="bt-role-pill" aria-current="page">
-            {locale === 'es' ? 'Dueño' : 'Owner'}
-          </a>
-          <a href="/reception" className="bt-role-pill">
-            {locale === 'es' ? 'Recepción' : 'Desk'}
-          </a>
-          <a href="/barber" className="bt-role-pill">
-            {locale === 'es' ? 'Barbero' : 'Barber'}
-          </a>
-        </div>
-
         <nav aria-label={t.navLabel}>
           <ul className="bt-nav-list">
             {sections.map((sectionId) => {
@@ -759,7 +772,13 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                   <p className="bt-kpi-value">
                     {formatMinorMoney(report.grossSalesMinor, report.currency, locale)}
                   </p>
-                  <span className="bt-kpi-delta">+12% vs. ayer</span>
+                  <span className="bt-kpi-delta">
+                    {liveSession
+                      ? locale === 'es'
+                        ? 'En vivo · hoy'
+                        : 'Live · today'
+                      : '+12% vs. ayer'}
+                  </span>
                 </article>
                 <article className="bt-kpi-card">
                   <div className="bt-kpi-top">
@@ -778,8 +797,16 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                     <span>{locale === 'es' ? 'Ticket promedio' : 'Average ticket'}</span>
                     <PercentIcon width={16} height={16} />
                   </div>
-                  <p className="bt-kpi-value">$385.00</p>
-                  <span className="bt-kpi-delta">MXN</span>
+                  <p className="bt-kpi-value">
+                    {formatMinorMoney(
+                      appointments.length > 0
+                        ? Math.round(report.netSalesMinor / appointments.length)
+                        : 0,
+                      report.currency,
+                      locale,
+                    )}
+                  </p>
+                  <span className="bt-kpi-delta">{report.currency}</span>
                 </article>
               </div>
 
@@ -1285,7 +1312,16 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
             activeSection === 'marketing' ||
             activeSection === 'messaging' ||
             activeSection === 'settings') && (
-            <OwnerModules section={activeSection} locale={locale} branchName={branchName} />
+            <OwnerModules
+              section={activeSection}
+              locale={locale}
+              branchName={branchName}
+              isLive={Boolean(liveSession)}
+              {...(activeShopMeta.businessName
+                ? { businessName: activeShopMeta.businessName }
+                : {})}
+              {...(activeShopMeta.slug ? { shopSlug: activeShopMeta.slug } : {})}
+            />
           )}
         </main>
       </div>

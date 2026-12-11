@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { loadActiveSession } from '@/ui/auth/session-store';
 import { Badge } from '@/ui/components/Badge';
 import { BellIcon, BrandMark, CalendarIcon, CashIcon, UsersIcon } from '@/ui/components/Icons';
 import { formatMinorMoney } from '@/ui/admin/api-client';
@@ -105,6 +106,14 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
   const [walkInService, setWalkInService] = useState<string>(WALKIN_SERVICES[0].name);
   const [selectedTipBps, setSelectedTipBps] = useState<TipPresetBps>(1_500);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    const stored = loadActiveSession();
+    if (stored) {
+      setArrivals([]);
+      setWaitlist([]);
+    }
+  }, []);
 
   const isEs = locale === 'es';
   const collectedMinor = arrivals

@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AdminConsole } from './AdminConsole';
 import { callBarbetheusApi, formatMinorMoney } from './api-client';
+
+afterEach(cleanup);
 
 describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () => {
   it('navigates all 6 operational workspaces in demo mode, performs mutations, and switches locale', async () => {

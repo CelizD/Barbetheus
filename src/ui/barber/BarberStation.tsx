@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { loadActiveSession } from '@/ui/auth/session-store';
 import { Badge } from '@/ui/components/Badge';
 import {
   BrandMark,
@@ -131,6 +132,13 @@ export function BarberStation({ initialLocale = 'es' }: BarberStationProps) {
   const [chairStatus, setChairStatus] = useState<ChairStatus>('available');
   const [visits, setVisits] = useState<readonly BarberVisit[]>(INITIAL_VISITS);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const stored = loadActiveSession();
+    if (stored) {
+      setVisits([]);
+    }
+  }, []);
 
   const isEs = locale === 'es';
   const myVisits = visits.filter((v) => v.barber === activeBarber);

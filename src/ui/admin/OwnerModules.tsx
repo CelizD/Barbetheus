@@ -295,13 +295,23 @@ export interface OwnerModulesProps {
   readonly section: OwnerExtraSectionId;
   readonly locale: 'es' | 'en';
   readonly branchName: string;
+  readonly isLive?: boolean;
+  readonly businessName?: string;
+  readonly shopSlug?: string;
 }
 
-export function OwnerModules({ section, locale, branchName }: OwnerModulesProps) {
+export function OwnerModules({
+  section,
+  locale,
+  branchName,
+  isLive = false,
+  businessName,
+  shopSlug,
+}: OwnerModulesProps) {
   const isEs = locale === 'es';
 
-  // CRM state
-  const [clients, setClients] = useState<readonly ClientRecord[]>(INITIAL_CLIENTS);
+  // CRM state — starts clean (0 clients) for newly onboarded live barbershops
+  const [clients, setClients] = useState<readonly ClientRecord[]>(isLive ? [] : INITIAL_CLIENTS);
   const [clientQuery, setClientQuery] = useState('');
   const [newClientName, setNewClientName] = useState('');
   const [newClientPhone, setNewClientPhone] = useState('');
@@ -309,27 +319,36 @@ export function OwnerModules({ section, locale, branchName }: OwnerModulesProps)
   const [uploadFeedback, setUploadFeedback] = useState<string | null>(null);
 
   // Catalog state
-  const [services, setServices] = useState<readonly CatalogServiceRow[]>(INITIAL_SERVICES);
-  const [staff] = useState<readonly StaffMemberRow[]>(INITIAL_STAFF);
-  const [barberProfiles, setBarberProfiles] =
-    useState<readonly BarberProfile[]>(INITIAL_BARBER_PROFILES);
+  const [services, setServices] = useState<readonly CatalogServiceRow[]>(
+    isLive ? [] : INITIAL_SERVICES,
+  );
+  const [staff] = useState<readonly StaffMemberRow[]>(isLive ? [] : INITIAL_STAFF);
+  const [barberProfiles, setBarberProfiles] = useState<readonly BarberProfile[]>(
+    isLive ? [] : INITIAL_BARBER_PROFILES,
+  );
   const [editBarberId, setEditBarberId] = useState<string>(INITIAL_BARBER_PROFILES[0]?.id ?? '');
   const [editSpec, setEditSpec] = useState('');
   const [newTrait, setNewTrait] = useState('');
   const rankedBarbers = computeBarberRanking(barberProfiles);
 
   // Marketing state
-  const [promos, setPromos] = useState<readonly PromoItem[]>(INITIAL_PROMOS);
-  const [giftCards, setGiftCards] = useState<readonly GiftCardItem[]>(INITIAL_GIFT_CARDS);
-  const [waitlist, setWaitlist] = useState<readonly WaitlistEntry[]>(INITIAL_WAITLIST);
+  const [promos, setPromos] = useState<readonly PromoItem[]>(isLive ? [] : INITIAL_PROMOS);
+  const [giftCards, setGiftCards] = useState<readonly GiftCardItem[]>(
+    isLive ? [] : INITIAL_GIFT_CARDS,
+  );
+  const [waitlist, setWaitlist] = useState<readonly WaitlistEntry[]>(
+    isLive ? [] : INITIAL_WAITLIST,
+  );
   const [gcHolder, setGcHolder] = useState('');
 
   // Messaging state
-  const [rules, setRules] = useState<readonly MessageRule[]>(INITIAL_RULES);
+  const [rules, setRules] = useState<readonly MessageRule[]>(
+    isLive ? INITIAL_RULES.map((r) => ({ ...r, sentToday: 0 })) : INITIAL_RULES,
+  );
 
   // Settings state
-  const [shopName, setShopName] = useState('Barbería Roma Clásica');
-  const [publicSlug, setPublicSlug] = useState('barberia-roma');
+  const [shopName, setShopName] = useState(businessName ?? 'Barbería Roma Clásica');
+  const [publicSlug, setPublicSlug] = useState(shopSlug ?? 'barberia-roma');
   const [cancelWindowHours, setCancelWindowHours] = useState('4');
   const [settingsSaved, setSettingsSaved] = useState(false);
 

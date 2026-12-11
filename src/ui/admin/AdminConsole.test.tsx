@@ -57,7 +57,7 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
     fireEvent.click(screen.getByRole('button', { name: 'Liquidar lote pendiente' }));
     expect(screen.getByRole('status')).toHaveTextContent('BR-046');
 
-    // 4. Inventory receive +5 units clears low-stock alert
+    // 4. Inventory receive +5 units & supplier purchase order (Wave 2)
     fireEvent.click(screen.getByRole('button', { name: 'Inventario' }));
     expect(
       screen.getByRole('heading', { name: 'Inventario y transferencias' }),
@@ -65,10 +65,28 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
     const receiveBtns = screen.getAllByRole('button', { name: 'Recibir +5 uds' });
     fireEvent.click(receiveBtns[0]!);
     expect(screen.getByRole('status')).toHaveTextContent('purchase_in');
+    fireEvent.change(screen.getByLabelText('Proveedor'), {
+      target: { value: 'Proveedor Sur' },
+    });
+    fireEvent.change(screen.getByLabelText('Insumos / productos'), {
+      target: { value: '12x Cera mate' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear orden' }));
+    expect(screen.getByText('Proveedor Sur')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Marcar recibida' })[0]!);
+    expect(screen.getByText('Recibida')).toBeInTheDocument();
 
-    // 5. Reports refresh & CSV export
+    // 5. Reports refresh, CSV export & Operating Expenses P&L (Wave 2)
     fireEvent.click(screen.getByRole('button', { name: 'Reportes' }));
     expect(screen.getByText('Libro conciliado (BR-068)')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Concepto del gasto'), {
+      target: { value: 'Recibo de luz' },
+    });
+    fireEvent.change(screen.getByLabelText('Monto (MXN)'), {
+      target: { value: '450' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar gasto' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Gasto operativo registrado.');
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar KPIs' }));
     fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV seguro (MFA)' }));
     await waitFor(() => {

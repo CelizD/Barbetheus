@@ -117,6 +117,14 @@ describe('BarberStation (/barber)', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Hola, Carlos V.' })).toBeInTheDocument();
     expect(screen.getAllByText('Alejandro Silva').length).toBeGreaterThanOrEqual(1);
 
+    // Time-clock & leave request (Wave 2)
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar salida' }));
+    expect(screen.getByText(/Salida laboral registrada/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar entrada' }));
+    expect(screen.getByText(/Entrada laboral registrada/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Solicitar vacaciones' }));
+    expect(screen.getByRole('button', { name: 'Ausencia solicitada ✓' })).toBeDisabled();
+
     // Mark no-show and toggle locale
     fireEvent.click(screen.getByRole('button', { name: 'No se presentó' }));
     expect(screen.getByText(/Marcado como no se presentó/i)).toBeInTheDocument();

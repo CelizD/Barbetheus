@@ -14,6 +14,7 @@ import {
 } from '@/modules/sales/domain/tips';
 import { redeemVipCredit } from '@/modules/sales/domain/vip-memberships';
 import { parseScannedCode } from '@/modules/booking/domain/qr-scanner';
+import { buildEscPosReceipt } from '@/modules/sales/domain/escpos-receipt';
 
 interface DeskArrival {
   readonly id: string;
@@ -107,6 +108,7 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
   const [walkInService, setWalkInService] = useState<string>(WALKIN_SERVICES[0].name);
   const [selectedTipBps, setSelectedTipBps] = useState<TipPresetBps>(1_500);
   const [scanInput, setScanInput] = useState('');
+  const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
@@ -531,6 +533,33 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
                               {isEs ? 'Cobrar' : 'Charge'}
                             </button>
                           )}
+                          {item.status === 'paid' && (
+                            <button
+                              type="button"
+                              className="bt-btn"
+                              onClick={() => {
+                                const receipt = buildEscPosReceipt({
+                                  shopName: 'BARBETHEUS',
+                                  branchName: isEs ? 'Mostrador' : 'Front desk',
+                                  ticketNumber: item.id.toUpperCase(),
+                                  issuedAtIso: new Date().toISOString(),
+                                  currency: 'MXN',
+                                  items: [
+                                    {
+                                      label: item.serviceName,
+                                      quantity: 1,
+                                      unitPriceMinor: item.priceMinor,
+                                    },
+                                  ],
+                                  tipMinor: item.tipMinor,
+                                  paymentMethod: isEs ? 'tarjeta' : 'card',
+                                });
+                                setReceiptPreview(receipt.textPreview);
+                              }}
+                            >
+                              {isEs ? 'Ticket térmico' : 'Thermal ticket'}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -539,6 +568,24 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
               </table>
             </div>
           </section>
+
+          {receiptPreview && (
+            <section aria-labelledby="receipt-preview-heading" className="bt-card bt-stack">
+              <div className="bt-row" style={{ justifyContent: 'space-between' }}>
+                <h2 id="receipt-preview-heading" style={{ margin: 0, fontSize: '1.05rem' }}>
+                  {isEs
+                    ? 'Vista previa de ticket (ESC/POS 58 mm)'
+                    : 'Ticket preview (ESC/POS 58 mm)'}
+                </h2>
+                <button type="button" className="bt-btn" onClick={() => setReceiptPreview(null)}>
+                  {isEs ? 'Cerrar' : 'Close'}
+                </button>
+              </div>
+              <pre className="bt-code" style={{ margin: 0, whiteSpace: 'pre', overflowX: 'auto' }}>
+                {receiptPreview}
+              </pre>
+            </section>
+          )}
 
           <section aria-labelledby="desk-waitlist-heading" className="bt-card bt-stack">
             <h2 id="desk-waitlist-heading" style={{ margin: 0, fontSize: '1.05rem' }}>

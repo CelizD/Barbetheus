@@ -501,6 +501,103 @@ paths:
       responses:
         '201':
           description: Nueva versión creada sin alterar el histórico
+  /mvp/settings:
+    get:
+      operationId: getMvpSettings
+      summary: Configuración de la ubicación única, horarios y cierres (solo dueño)
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Perfil, horarios, cierres y barberos activos
+        '403':
+          description: Rol no autorizado
+    put:
+      operationId: updateMvpSettings
+      summary: Guardar perfil, reemplazar horarios o gestionar cierre de día local
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  enum: [profile, hours, closure, remove_closure]
+      responses:
+        '200':
+          description: Configuración persistida
+        '400':
+          description: Datos inválidos
+        '403':
+          description: Rol no autorizado
+  /mvp/catalog:
+    get:
+      operationId: getMvpCatalog
+      summary: Listar servicios versionados y asignaciones de barberos
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Catálogo con moneda de la ubicación
+    put:
+      operationId: putMvpService
+      summary: Crear o actualizar servicio y asignaciones mediante identificador estable
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, name, description, category, active, durationMinutes, priceMinor, resourceIds]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                  maxLength: 120
+                description:
+                  type: string
+                  maxLength: 500
+                category:
+                  enum: [haircut, beard, combo, other]
+                active:
+                  type: boolean
+                durationMinutes:
+                  type: integer
+                  minimum: 1
+                  maximum: 480
+                priceMinor:
+                  type: integer
+                  minimum: 0
+                  maximum: 100000000
+                resourceIds:
+                  type: array
+                  uniqueItems: true
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '200':
+          description: Servicio guardado con histórico intacto
+        '403':
+          description: Rol no autorizado
+        '404':
+          description: Barbero no disponible en el negocio
   /availability:
     get:
       operationId: searchAvailability

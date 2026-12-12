@@ -3,7 +3,11 @@ import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/client';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
-import { upsertTenantSubscription } from '@/modules/core';
+import { readMvpSettings, writeMvpSettings, upsertTenantSubscription } from '@/modules/core';
+import { saveMvpService, listMvpCatalog } from '@/modules/catalog';
+import { searchAvailability } from '@/modules/booking';
+import { FixedClock } from '@/shared/kernel/time';
+import { parseBranchId } from '@/shared/kernel/ids';
 import { POST as publicOnboarding } from '@/app/api/v1/onboarding/route';
 import {
   managePlatformTenant,
@@ -54,8 +58,12 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
           'booking.appointment_items',
           'booking.appointments',
           'catalog.barber_profiles',
+          'catalog.resource_skills',
+          'catalog.service_branches',
           'catalog.service_versions',
           'catalog.services',
+          'core.business_hours',
+          'core.closures',
           'core.resources',
           'iam.memberships',
           'iam.role_permissions',
@@ -236,6 +244,30 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
         await pool.query("INSERT INTO booking.appointments(id,tenant_id,branch_id,customer_name,status,start_at,end_at) VALUES($1,$2,$3,$4,'confirmed',now()+interval '1 day',now()+interval '1 day 30 minutes')", [id,a.tenantId,branch.id,member.displayName]);
         await pool.query("INSERT INTO booking.appointment_items(tenant_id,appointment_id,service_id,service_version_id,resource_id,service_name,duration_minutes,price_minor,currency) VALUES($1,$2,$3,$4,$5,'Corte',30,10000,'MXN')", [a.tenantId,id,service,version,resource]);
       }
+      const settingsOwner: VerifiedActorContext = {...manager,permissions:new Set(['branch.manage','catalog.manage','booking.read']),branchId:parseBranchId(branch.id)};
+      const resource = (await pool.query<{resource_id:string}>('SELECT resource_id FROM iam.staff_credentials WHERE user_id=$1',[first.userId])).rows[0]!.resource_id;
+      const hour={dayOfWeek:1,startTime:'09:00',endTime:'17:00'};
+      await writeMvpSettings(pool,settingsOwner,{action:'hours',resourceId:null,hours:[hour]},meta.requestId);
+      await writeMvpSettings(pool,settingsOwner,{action:'hours',resourceId:resource,hours:[{...hour,startTime:'10:00',endTime:'18:00'}]},meta.requestId);
+      await expect(writeMvpSettings(pool,{...settingsOwner,role:'receptionist'},{action:'hours',resourceId:null,hours:[]},meta.requestId)).rejects.toThrow('FORBIDDEN');
+      await expect(writeMvpSettings(pool,{...settingsOwner,tenantId:parseTenantId(b.tenantId),branchId:parseBranchId(bBranch.id)},{action:'hours',resourceId:resource,hours:[hour]},meta.requestId)).rejects.toThrow('NOT_FOUND');
+      const payload={id:service,name:'Corte actualizado',description:'',category:'haircut' as const,active:true,durationMinutes:45,priceMinor:20000,resourceIds:[resource]};
+      await saveMvpService(pool,settingsOwner,payload,meta.requestId);
+      await saveMvpService(pool,settingsOwner,payload,meta.requestId);
+      expect((await pool.query('SELECT id FROM catalog.service_versions WHERE tenant_id=$1 AND service_id=$2',[a.tenantId,service])).rowCount).toBe(2);
+      expect((await pool.query<{price_minor:string}>('SELECT price_minor::text FROM catalog.service_versions WHERE id=$1',[version])).rows[0]?.price_minor).toBe('10000');
+      expect((await listMvpCatalog(pool,settingsOwner)).services).toHaveLength(1);
+      expect((await readMvpSettings(pool,settingsOwner)).hours).toHaveLength(2);
+      const query={branchId:branch.id,serviceId:service,date:'2030-01-07',resourceId:resource,slotIncrementMinutes:15};
+      const clock=new FixedClock('2030-01-06T00:00:00Z');
+      const slots=await searchAvailability(pool,settingsOwner,query,clock);
+      expect(slots[0]?.startAt).toBe('2030-01-07T18:00:00.000Z');
+      expect(slots.at(-1)?.endAt).toBe('2030-01-08T01:00:00.000Z');
+      const closureId=randomUUID();
+      await writeMvpSettings(pool,settingsOwner,{action:'closure',id:closureId,resourceId:null,date:query.date,reason:'Festivo'},meta.requestId);
+      expect(await searchAvailability(pool,settingsOwner,query,clock)).toEqual([]);
+      await writeMvpSettings(pool,settingsOwner,{action:'remove_closure',id:closureId},meta.requestId);
+      expect(await searchAvailability(pool,settingsOwner,query,clock)).not.toHaveLength(0);
       const login = (email: string) => authenticateStaffByEmailPassword(pool, {email,password:newPassword});
       const firstSession = await login(first.email);
       const secondSession = await login(second.email);

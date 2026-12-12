@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { recordAuditEvent } from '@/modules/audit';
 import { assertAuthorized, type VerifiedActorContext } from '@/modules/iam';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { getServerEnv } from '@/shared/config/env';
 import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
@@ -111,6 +112,45 @@ function hashPayload(payload: unknown): string {
   return createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex');
 }
 
+function mvpEnabled() {
+  return resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
+}
+
+/** Verify the authoritative schedule and assigned skills in the same transaction as the booking. */
+async function assertMvpBookable(
+  client: PoolClient, tenantId: string, branchId: string, resourceId: string, serviceId: string,
+  startAt: string, endAt: string, durationMinutes: number,
+) {
+  if (!mvpEnabled()) return;
+  if (Date.parse(endAt) - Date.parse(startAt) !== durationMinutes * 60_000) throw new AppError('SLOT_UNAVAILABLE');
+  const locked = await client.query("SELECT id FROM core.branches WHERE tenant_id=$1 AND id=$2 AND status='active' AND deleted_at IS NULL FOR UPDATE",[tenantId,branchId]);
+  if (locked.rowCount !== 1) throw new AppError('SLOT_UNAVAILABLE');
+  const eligible = await client.query(
+    `SELECT r.id FROM core.resources r JOIN iam.staff_credentials sc ON sc.tenant_id=r.tenant_id AND sc.resource_id=r.id AND sc.branch_id=r.branch_id
+      JOIN catalog.resource_skills sk ON sk.tenant_id=r.tenant_id AND sk.resource_id=r.id AND sk.service_id=$4
+      JOIN catalog.services s ON s.tenant_id=sk.tenant_id AND s.id=sk.service_id
+      JOIN catalog.service_branches sb ON sb.tenant_id=s.tenant_id AND sb.service_id=s.id AND sb.branch_id=r.branch_id
+      WHERE r.tenant_id=$1 AND r.branch_id=$2 AND r.id=$3 AND r.active AND r.deleted_at IS NULL
+        AND sc.active AND sc.role_code='barber' AND s.status='published' AND s.deleted_at IS NULL AND sb.enabled
+      FOR SHARE OF r,sc`,[tenantId,branchId,resourceId,serviceId]);
+  if (eligible.rowCount !== 1) throw new AppError('SLOT_UNAVAILABLE');
+  const fits = await client.query<{allowed:boolean}>(
+    `WITH bounds AS (
+       SELECT b.time_zone, ($4::timestamptz AT TIME ZONE b.time_zone)::date AS local_date FROM core.branches b WHERE b.tenant_id=$1 AND b.id=$2
+     ), range_hours AS (
+       SELECT h.resource_id, ((x.local_date+h.start_time) AT TIME ZONE x.time_zone) AS start_at,
+         ((x.local_date+h.end_time) AT TIME ZONE x.time_zone) AS end_at
+       FROM core.business_hours h CROSS JOIN bounds x
+       WHERE h.tenant_id=$1 AND h.branch_id=$2 AND h.day_of_week=EXTRACT(DOW FROM x.local_date)
+     )
+     SELECT EXISTS(SELECT 1 FROM range_hours WHERE resource_id IS NULL AND start_at <= $4::timestamptz AND end_at >= $5::timestamptz)
+       AND EXISTS(SELECT 1 FROM range_hours WHERE resource_id=$3 AND start_at <= $4::timestamptz AND end_at >= $5::timestamptz)
+       AND NOT EXISTS(SELECT 1 FROM core.closures c WHERE c.tenant_id=$1 AND c.branch_id=$2 AND (c.resource_id IS NULL OR c.resource_id=$3) AND c.start_at < $5::timestamptz AND c.end_at > $4::timestamptz)
+       AND NOT EXISTS(SELECT 1 FROM booking.holds h WHERE h.tenant_id=$1 AND h.branch_id=$2 AND h.resource_id=$3 AND h.status='active' AND h.expires_at>now() AND h.start_at < $5::timestamptz AND h.end_at > $4::timestamptz)
+       AS allowed`,[tenantId,branchId,resourceId,startAt,endAt]);
+  if (!fits.rows[0]?.allowed) throw new AppError('SLOT_UNAVAILABLE');
+}
+
 function buildUtcWindowForDay(dateYmd: string, startTime: string, endTime: string): UtcInterval {
   const startIso = `${dateYmd}T${startTime.length === 5 ? `${startTime}:00` : startTime}Z`;
   const endIso = `${dateYmd}T${endTime.length === 5 ? `${endTime}:00` : endTime}Z`;
@@ -135,13 +175,23 @@ export async function searchAvailability(
   const env = getServerEnv();
   const nowMs = clock.now().getTime();
   const dayOfWeek = new Date(`${query.date}T00:00:00Z`).getUTCDay();
-  const dayStartIso = `${query.date}T00:00:00Z`;
-  const dayEndIso = `${query.date}T23:59:59.999Z`;
+  let dayStartIso = `${query.date}T00:00:00Z`;
+  let dayEndIso = `${query.date}T23:59:59.999Z`;
 
   return withTenantTransaction(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
+      const mvp = mvpEnabled();
+      if (mvp) {
+        const range = await client.query<{start_at:Date;end_at:Date}>(
+          "SELECT ($2::date::timestamp AT TIME ZONE time_zone) AS start_at, (($2::date+1)::timestamp AT TIME ZONE time_zone) AS end_at FROM core.branches WHERE id=$1 AND status='active' AND deleted_at IS NULL",
+          [query.branchId,query.date]);
+        const day=range.rows[0];
+        if (!day) return [];
+        dayStartIso=day.start_at.toISOString();
+        dayEndIso=day.end_at.toISOString();
+      }
       // 1. Validate published service + active version enabled at this branch
       const svcRes = await client.query<{
         service_version_id: string;
@@ -173,8 +223,9 @@ export async function searchAvailability(
            AND r.active = true
            AND r.deleted_at IS NULL
            AND ($3::uuid IS NULL OR r.id = $3::uuid)
+           AND (NOT $4::boolean OR EXISTS (SELECT 1 FROM iam.staff_credentials sc WHERE sc.tenant_id=r.tenant_id AND sc.resource_id=r.id AND sc.branch_id=r.branch_id AND sc.active AND sc.role_code='barber'))
          ORDER BY r.name ASC, r.id ASC`,
-        [query.branchId, query.serviceId, query.resourceId ?? null],
+        [query.branchId, query.serviceId, query.resourceId ?? null, mvp],
       );
       if (resourcesRes.rows.length === 0) {
         return [];
@@ -185,11 +236,15 @@ export async function searchAvailability(
         resource_id: string | null;
         start_time: string;
         end_time: string;
+        local_start: Date;
+        local_end: Date;
       }>(
-        `SELECT resource_id, start_time::text, end_time::text
-         FROM core.business_hours
-         WHERE branch_id = $1 AND day_of_week = $2`,
-        [query.branchId, dayOfWeek],
+        `SELECT h.resource_id, h.start_time::text, h.end_time::text,
+          (($3::date+h.start_time) AT TIME ZONE b.time_zone) AS local_start,
+          (($3::date+h.end_time) AT TIME ZONE b.time_zone) AS local_end
+         FROM core.business_hours h JOIN core.branches b ON b.tenant_id=h.tenant_id AND b.id=h.branch_id
+         WHERE h.branch_id=$1 AND h.day_of_week=$2`,
+        [query.branchId, dayOfWeek, query.date],
       );
 
       const closuresRes = await client.query<{
@@ -238,9 +293,12 @@ export async function searchAvailability(
       for (const resource of resourcesRes.rows) {
         const resourceHours = hoursRes.rows.filter((h) => h.resource_id === resource.id);
         const effectiveHours = resourceHours.length > 0 ? resourceHours : branchHours;
-        const workingWindows = effectiveHours.map((h) =>
-          buildUtcWindowForDay(query.date, h.start_time, h.end_time),
-        );
+        const workingWindows = mvp
+          ? branchHours.flatMap(shop => resourceHours.map(person => ({
+              startMs: Math.max(shop.local_start.getTime(),person.local_start.getTime()),
+              endMs: Math.min(shop.local_end.getTime(),person.local_end.getTime()),
+            })).filter(window => window.endMs > window.startMs))
+          : effectiveHours.map((h) => buildUtcWindowForDay(query.date,h.start_time,h.end_time));
 
         const blockedIntervals: UtcInterval[] = [
           ...closuresRes.rows
@@ -394,6 +452,7 @@ export async function confirmAppointment(
           });
         }
 
+        if (mvpEnabled()) await client.query('SELECT id FROM core.branches WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[actor.tenantId,input.branchId]);
         // 4. Freeze active service version snapshot (BR-005)
         const svcRes = await client.query<{
           service_name: string;
@@ -418,6 +477,7 @@ export async function confirmAppointment(
           throw new AppError('NOT_FOUND');
         }
 
+        await assertMvpBookable(client,actor.tenantId,input.branchId,input.resourceId,input.serviceId,input.startAt,input.endAt,svc.duration_minutes+svc.buffer_before_minutes+svc.buffer_after_minutes);
         // 5. Insert appointment header
         const aptRes = await client.query<{ id: string; version: number }>(
           `INSERT INTO booking.appointments (
@@ -605,6 +665,14 @@ export async function rescheduleAppointment(
 
         const targetResourceId = input.resourceId ?? currentAlloc.resource_id;
 
+        if (mvpEnabled()) {
+          const items=await client.query<{service_id:string;duration_minutes:number;buffer_before_minutes:number;buffer_after_minutes:number}>(
+             'SELECT service_id,duration_minutes,buffer_before_minutes,buffer_after_minutes FROM booking.appointment_items WHERE tenant_id=$1 AND appointment_id=$2',[actor.tenantId,appointmentId]);
+          const item=items.rows[0];
+          if (items.rows.length !== 1 || !item) throw new AppError('CONFLICT');
+          await assertMvpBookable(client,actor.tenantId,apt.branch_id,targetResourceId,item.service_id,input.startAt,input.endAt,item.duration_minutes+item.buffer_before_minutes+item.buffer_after_minutes);
+          if (targetResourceId !== currentAlloc.resource_id) await client.query('UPDATE booking.appointment_items SET resource_id=$3 WHERE tenant_id=$1 AND appointment_id=$2',[actor.tenantId,appointmentId,targetResourceId]);
+        }
         // Release old allocation inside the transaction first (if new insert fails with 23P01, ROLLBACK restores old!)
         await client.query(
           `UPDATE booking.resource_allocations SET status = 'cancelled' WHERE id = $1`,

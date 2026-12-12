@@ -22,6 +22,7 @@ describe('Staff password hashing & role home routing', () => {
     expect(resolveRoleHomePath('manager')).toBe('/admin');
     expect(resolveRoleHomePath('receptionist')).toBe('/reception');
     expect(resolveRoleHomePath('barber')).toBe('/barber');
+    expect(resolveRoleHomePath('volantius_support')).toBe('/superadmin');
   });
 
   it('enforces the new-password policy without locking out legacy logins', () => {

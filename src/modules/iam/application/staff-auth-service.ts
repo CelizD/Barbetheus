@@ -14,6 +14,7 @@ import {
   verifyStaffPassword,
   type StaffPortalRole,
 } from '../domain/password';
+import { isAllowedPlatformUser } from '../domain/platform-operator';
 import { generateOpaqueSessionToken, hashSessionToken } from '../domain/session';
 import {
   LOGIN_EMAIL_POLICY,
@@ -53,8 +54,8 @@ export interface StaffLoginResult {
   readonly slug: string;
   readonly userId: string;
   readonly displayName: string;
-  readonly roleCode: StaffPortalRole;
-  readonly redirectPath: '/admin' | '/reception' | '/barber';
+  readonly roleCode: StaffPortalRole | 'volantius_support';
+  readonly redirectPath: '/admin' | '/reception' | '/barber' | '/superadmin';
   readonly mfaVerified: boolean;
 }
 
@@ -148,7 +149,7 @@ export async function authenticateStaffByEmailPassword(
     readonly user_id: string;
     readonly branch_id: string | null;
     readonly password_hash: string;
-    readonly role_code: StaffPortalRole;
+    readonly role_code: StaffPortalRole | 'volantius_support';
     readonly active: boolean;
     readonly display_name: string;
     readonly business_name: string;
@@ -176,6 +177,27 @@ export async function authenticateStaffByEmailPassword(
       row.role_code === 'manager')
   ) {
     return fail();
+  }
+
+  if (
+    row.role_code === 'volantius_support' &&
+    (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) !== 'mvp' ||
+      !isAllowedPlatformUser(row.user_id, process.env.BARBETHEUS_PLATFORM_ADMIN_USER_IDS))
+  )
+    return fail();
+  if (row.role_code === 'volantius_support') {
+    const membership = await withTenantTransaction(
+      pool,
+      { tenantId: row.tenant_id as TenantId, userId: row.user_id as UserId },
+      (client) =>
+        client.query(
+          `SELECT m.id FROM iam.memberships m JOIN iam.roles r ON r.tenant_id = m.tenant_id AND r.id = m.role_id
+         WHERE m.user_id = $1 AND m.tenant_id = $2 AND m.status = 'active' AND r.code = 'volantius_support'
+         AND r.is_system AND NOT EXISTS (SELECT 1 FROM core.saas_subscriptions s WHERE s.tenant_id = m.tenant_id AND s.manual_valid_until IS NOT NULL)`,
+          [row.user_id, row.tenant_id],
+        ),
+    );
+    if (membership.rowCount !== 1) return fail();
   }
 
   // Second factor: required whenever the user has a verified authenticator.

@@ -41,7 +41,7 @@ const nextConfig: NextConfig = {
       },
       {
         source:
-          '/(admin|barber|reception|clientes|caja|comisiones|reportes|login|recover|security|book)/:path*',
+          '/(admin|superadmin|barber|reception|clientes|caja|comisiones|reportes|login|recover|security|book)/:path*',
         headers: [{ key: 'Cache-Control', value: 'private, no-store' }],
       },
       {

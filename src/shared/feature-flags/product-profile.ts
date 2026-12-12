@@ -29,7 +29,7 @@ const MVP_API_PATHS: readonly RegExp[] = [
   /^\/api\/v1\/commission-(plans|calculations|batches)$/,
   /^\/api\/v1\/public\/[^/]+\/(catalog|availability|appointments)$/,
   /^\/api\/v1\/subscriptions(?:\/check)?$/,
-  /^\/api\/v1\/superadmin\/(tenants|support-grants)$/,
+  /^\/api\/v1\/superadmin\/(tenants|audit)$/,
   /^\/api\/v1\/cron\/dispatch-outbox$/,
 ];
 
@@ -50,7 +50,9 @@ export function isMvpRouteAvailable(pathname: string, method: string): boolean {
       /^\/api\/v1\/(sales|cash-sessions|commission-(plans|calculations|batches))(?:\/|$)/.test(path)
     )
       return false;
-    if (path === '/api/v1/mvp/reports') return method === 'GET';
+    if (path === '/api/v1/mvp/reports' || path === '/api/v1/superadmin/audit')
+      return method === 'GET';
+    if (path === '/api/v1/superadmin/tenants') return method === 'GET' || method === 'POST';
     // A single existing location remains readable. Do not create more locations in MVP.
     if (path === '/api/v1/branches') return method === 'GET' || method === 'HEAD';
     if (

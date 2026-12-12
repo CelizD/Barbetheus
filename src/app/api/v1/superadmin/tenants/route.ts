@@ -55,11 +55,23 @@ export async function GET(request: Request) {
   try {
     const pool = getAppPostgresPool();
     const actor = await resolveRequestActor(pool, request);
-    if (mvpEnabled()) {
-      assertPlatformOperator(actor, process.env.BARBETHEUS_PLATFORM_ADMIN_USER_IDS, false);
+    if (!mvpEnabled()) {
+      return jsonSuccess({ items: await listPlatformTenants(pool, actor) }, { requestId });
     }
-    const tenants = await listPlatformTenants(pool, actor);
-    return jsonSuccess({ items: tenants }, { requestId, status: 200 });
+    const allowedUserIds = process.env.BARBETHEUS_PLATFORM_ADMIN_USER_IDS;
+    assertPlatformOperator(actor, allowedUserIds, false);
+    const raw = new URL(request.url).searchParams.get('offset') ?? '0';
+    if (!/^\d{1,7}$/.test(raw)) throw new AppError('VALIDATION_ERROR');
+    const offset = Number(raw);
+    const tenants = await listPlatformTenants(pool, actor, {
+      manualOnly: true,
+      offset,
+      allowedUserIds,
+    });
+    return jsonSuccess(
+      { items: tenants.slice(0, 50), nextOffset: tenants.length > 50 ? offset + 50 : null },
+      { requestId },
+    );
   } catch (error) {
     return jsonError(error, { requestId, locale });
   }

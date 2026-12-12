@@ -1822,12 +1822,19 @@ paths:
     get:
       operationId: listPlatformTenants
       summary: Listar barberías registradas y salud operativa sin PII (requiere volantius_support + MFA)
+      description: En perfil MVP, solo contratos manuales y operador incluido en la lista de confianza; páginas de 50 registros mediante offset.
       tags:
         - SuperAdmin
       security:
         - BearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantIdHeader'
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 9999999
       responses:
         '200':
           description: Resumen de tenants registrados
@@ -1902,6 +1909,34 @@ paths:
           description: Conflicto de datos o estado
         '503':
           description: Correo no configurado; no se crea barbería
+  /superadmin/audit:
+    get:
+      operationId: listPlatformTenantAudit
+      summary: Historial administrativo de una barbería manual (MVP)
+      description: Solo operador Volantius autorizado con MFA. Últimas 100 operaciones, sin metadatos, tokens ni datos de clientes.
+      tags:
+        - SuperAdmin
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: tenantId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Eventos administrativos del contrato
+        '400':
+          description: Identificador inválido
+        '401':
+          description: Sesión no válida
+        '403':
+          description: Operador no autorizado o MFA requerido
+        '404':
+          description: Contrato manual no encontrado o perfil no habilitado
   /superadmin/support-grants:
     get:
       operationId: listPlatformSupportGrants

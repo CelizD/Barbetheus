@@ -30,6 +30,7 @@ describe('MVP product profile (MVP-01, ADR-0015)', () => {
     '/api/v1/mvp/reports',
     '/api/v1/public/my-barber/catalog',
     '/api/v1/superadmin/tenants',
+    '/api/v1/superadmin/audit',
     '/api/v1/cron/dispatch-outbox',
   ])('keeps core and safety routes available: %s', (path) => {
     expect(isMvpRouteAvailable(path, 'GET')).toBe(true);
@@ -44,6 +45,8 @@ describe('MVP product profile (MVP-01, ADR-0015)', () => {
     '/billing',
     '/book/my-barber/client',
     '/api/v1/onboarding',
+    '/api/v1/superadmin/support-grants',
+    '/api/v1/superadmin/impersonate',
     '/api/v1/inventory',
     '/api/v1/assistant/query',
     '/api/v1/chat/messages',
@@ -74,5 +77,6 @@ describe('MVP product profile (MVP-01, ADR-0015)', () => {
     expect(isMvpRouteAvailable('/api/v1/branches', 'HEAD')).toBe(true);
     expect(isMvpRouteAvailable('/api/v1/branches', 'POST')).toBe(false);
     expect(isMvpRouteAvailable('/api/v1/mvp/reports', 'POST')).toBe(false);
+    expect(isMvpRouteAvailable('/api/v1/superadmin/audit', 'POST')).toBe(false);
   });
 });

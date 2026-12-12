@@ -7,7 +7,7 @@ export interface ActiveStaffSession {
   readonly businessName?: string;
   readonly slug?: string;
   readonly displayName?: string;
-  readonly roleCode?: 'owner' | 'manager' | 'receptionist' | 'barber';
+  readonly roleCode?: 'owner' | 'manager' | 'receptionist' | 'barber' | 'volantius_support';
 }
 
 const SESSION_KEY = 'barbetheus_active_session_v1';

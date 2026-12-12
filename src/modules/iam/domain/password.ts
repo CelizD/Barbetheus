@@ -80,7 +80,10 @@ export function verifyStaffPassword(plainPassword: string, storedHash: string): 
 
 export type StaffPortalRole = 'owner' | 'manager' | 'receptionist' | 'barber';
 
-export function resolveRoleHomePath(roleCode: string): '/admin' | '/reception' | '/barber' {
+export function resolveRoleHomePath(
+  roleCode: string,
+): '/admin' | '/reception' | '/barber' | '/superadmin' {
+  if (roleCode === 'volantius_support') return '/superadmin';
   if (roleCode === 'barber') return '/barber';
   if (roleCode === 'receptionist') return '/reception';
   return '/admin';

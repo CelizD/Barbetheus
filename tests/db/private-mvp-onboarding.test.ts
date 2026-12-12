@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -29,7 +30,10 @@ import { parseBranchId } from '@/shared/kernel/ids';
 import { POST as publicOnboarding } from '@/app/api/v1/onboarding/route';
 import {
   managePlatformTenant,
+  listPlatformTenants,
+  listPlatformTenantAudit,
   provisionPrivateTenant,
+  resolveRequestActor,
   type VerifiedActorContext,
 } from '@/modules/iam';
 import {
@@ -41,6 +45,13 @@ import {
   createBranchStaffAccount,
   setStaffActive,
 } from '@/modules/iam/application/staff-auth-service';
+import {
+  beginTotpEnrollment,
+  confirmTotpEnrollment,
+} from '@/modules/iam/application/auth-security-service';
+import { generateTotpCode } from '@/modules/iam/domain/totp';
+import { GET as platformAudit } from '@/app/api/v1/superadmin/audit/route';
+import { GET as platformTenants } from '@/app/api/v1/superadmin/tenants/route';
 import { processRecoveryAction } from '@/modules/iam/application/wave4-security-service';
 import { hashSecretToken } from '@/modules/iam/domain/security-tokens';
 import { createRequestId, parseTenantId, parseUserId } from '@/shared/kernel/ids';
@@ -130,6 +141,7 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
           await client.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [t.tenantId]);
         }
         await client.query('DELETE FROM iam.tenants WHERE id = $1', [t.tenantId]);
+        await client.query('DELETE FROM iam.user_mfa_factors WHERE user_id = $1', [t.ownerUserId]);
         await client.query('DELETE FROM iam.users_profile WHERE id = $1', [t.ownerUserId]);
       }
       for (const id of staffIds)
@@ -164,6 +176,114 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
         new Request('http://localhost/api/v1/onboarding', { method: 'POST', body: '{}' }),
       );
       expect(response.status).toBe(404);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('provisions a branchless operator out of band and verifies real login, allowlist and audit isolation', async () => {
+    const email = 'platform-' + suffix + '@example.test';
+    const password = 'Synthetic-platform-password-2026!';
+    const operator = JSON.parse(
+      execFileSync(process.execPath, ['scripts/bootstrap-platform-operator.mjs', email], {
+        input: password,
+        encoding: 'utf8',
+        env: { ...process.env, DIRECT_DATABASE_URL: DATABASE_URL! },
+      }),
+    ) as { userId: string; tenantId: string };
+    created.push({ tenantId: operator.tenantId, ownerUserId: operator.userId });
+    vi.stubEnv('BARBETHEUS_PRODUCT_PROFILE', 'mvp');
+    vi.stubEnv('BARBETHEUS_PLATFORM_ADMIN_USER_IDS', '');
+    try {
+      await expect(authenticateStaffByEmailPassword(pool, { email, password })).rejects.toThrow(
+        'UNAUTHORIZED',
+      );
+      vi.stubEnv('BARBETHEUS_PLATFORM_ADMIN_USER_IDS', operator.userId);
+      const login = await authenticateStaffByEmailPassword(pool, { email, password });
+      expect(login).toMatchObject({
+        roleCode: 'volantius_support',
+        redirectPath: '/superadmin',
+        branchId: null,
+        mfaVerified: false,
+      });
+      const request = new Request('http://localhost/api/v1/superadmin/tenants', {
+        headers: {
+          Authorization: 'Bearer ' + login.sessionToken,
+          'X-Tenant-Id': operator.tenantId,
+        },
+      });
+      const verified = await resolveRequestActor(pool, request);
+      const opts = { manualOnly: true, offset: 0, allowedUserIds: operator.userId };
+      await expect(listPlatformTenants(pool, verified, opts)).rejects.toThrow('MFA_REQUIRED');
+      expect((await platformTenants(request)).status).toBe(403);
+      const enrollment = await beginTotpEnrollment(pool, verified);
+      await expect(
+        confirmTotpEnrollment(pool, verified, generateTotpCode(enrollment.secret, Date.now())),
+      ).resolves.toEqual({ verified: true });
+      const allowed = await resolveRequestActor(pool, request);
+      const shop = await provisionPrivateTenant(
+        pool,
+        allowed,
+        {
+          businessName: 'Operator test shop',
+          slug: 'platform-shop-' + suffix,
+          ownerName: 'Synthetic Owner',
+          ownerEmail: 'platform-owner-' + suffix + '@example.test',
+          branchName: 'Principal',
+          branchCode: 'principal',
+          timeZone: 'America/Tijuana',
+          currency: 'MXN',
+          validUntil: new Date(Date.now() + 86400000).toISOString(),
+          maxStaff: 5,
+        },
+        { requestId: createRequestId(), allowedUserIds: operator.userId },
+      );
+      created.push(shop);
+      const rows = await listPlatformTenants(pool, allowed, opts);
+      expect(rows.some((row) => row.tenantId === shop.tenantId)).toBe(true);
+      expect(rows.some((row) => row.tenantId === operator.tenantId)).toBe(false);
+      const audit = await listPlatformTenantAudit(pool, allowed, shop.tenantId, operator.userId);
+      expect(audit).toEqual([
+        expect.objectContaining({
+          actorUserId: operator.userId,
+          action: 'iam.tenant.private_created',
+        }),
+      ]);
+      expect(JSON.stringify(audit)).not.toContain(shop.invitation.token);
+      const auditRequest = new Request(
+        'http://localhost/api/v1/superadmin/audit?tenantId=' + shop.tenantId,
+        { headers: request.headers },
+      );
+      expect((await platformAudit(auditRequest)).status).toBe(200);
+      expect((await platformTenants(request)).status).toBe(200);
+      vi.stubEnv('BARBETHEUS_PLATFORM_ADMIN_USER_IDS', '');
+      expect((await platformAudit(auditRequest)).status).toBe(403);
+      vi.stubEnv('BARBETHEUS_PLATFORM_ADMIN_USER_IDS', operator.userId);
+      await expect(
+        listPlatformTenantAudit(
+          pool,
+          { ...allowed, role: 'owner' },
+          shop.tenantId,
+          operator.userId,
+        ),
+      ).rejects.toThrow('FORBIDDEN');
+      await expect(
+        listPlatformTenantAudit(pool, allowed, shop.tenantId, undefined),
+      ).rejects.toThrow('FORBIDDEN');
+      await expect(
+        listPlatformTenantAudit(pool, allowed, operator.tenantId, operator.userId),
+      ).rejects.toThrow('FORBIDDEN');
+      await expect(
+        listPlatformTenantAudit(pool, allowed, randomUUID(), operator.userId),
+      ).rejects.toThrow('NOT_FOUND');
+      await expect(
+        managePlatformTenant(
+          pool,
+          allowed,
+          { action: 'set_access', status: 'suspended', tenantId: operator.tenantId },
+          { requestId: createRequestId(), allowedUserIds: operator.userId },
+        ),
+      ).rejects.toThrow('FORBIDDEN');
     } finally {
       vi.unstubAllEnvs();
     }

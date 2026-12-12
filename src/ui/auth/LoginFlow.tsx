@@ -10,7 +10,7 @@ interface VerifiedActorSummary {
   readonly userId: string;
   readonly roleCode: string;
   readonly displayName?: string;
-  readonly redirectPath: '/admin' | '/reception' | '/barber';
+  readonly redirectPath: '/admin' | '/reception' | '/barber' | '/superadmin';
   /** Reported by the SERVER: true only when a second factor was actually proven. */
   readonly mfaVerified: boolean;
 }
@@ -140,8 +140,8 @@ export function LoginFlow({
           readonly slug: string;
           readonly userId: string;
           readonly displayName: string;
-          readonly roleCode: 'owner' | 'manager' | 'receptionist' | 'barber';
-          readonly redirectPath: '/admin' | '/reception' | '/barber';
+          readonly roleCode: 'owner' | 'manager' | 'receptionist' | 'barber' | 'volantius_support';
+          readonly redirectPath: '/admin' | '/reception' | '/barber' | '/superadmin';
           readonly mfaVerified?: boolean;
         };
       };
@@ -170,7 +170,8 @@ export function LoginFlow({
       setPassword('');
       setTotpCode('');
       // Accounts still without a second factor are sent to enroll before anything sensitive.
-      const needsEnrollment = !mfaVerified && payload.data.roleCode === 'owner';
+      const needsEnrollment =
+        !mfaVerified && ['owner', 'volantius_support'].includes(payload.data.roleCode);
       if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'test' && !needsEnrollment) {
         window.location.assign(payload.data.redirectPath);
       }

@@ -58,6 +58,7 @@ export {
 export {
   listPlatformSupportGrants,
   listPlatformTenants,
+  listPlatformTenantAudit,
   type PlatformSupportGrantSummary,
   type PlatformTenantSummary,
 } from './application/superadmin-service';

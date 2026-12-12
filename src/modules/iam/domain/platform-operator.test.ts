@@ -30,14 +30,18 @@ describe('MVP-02 platform operator boundary', () => {
   });
 
   it('requires MFA and recent password proof for writes', () => {
-    expect(() =>
-      assertPlatformOperator({ ...actor, mfaVerifiedAt: null }, userId, true),
-    ).toThrow('MFA_REQUIRED');
+    expect(() => assertPlatformOperator({ ...actor, mfaVerifiedAt: null }, userId, true)).toThrow(
+      'MFA_REQUIRED',
+    );
     expect(() =>
       assertPlatformOperator({ ...actor, reauthenticatedAt: new Date(0) }, userId, true),
     ).toThrow('REAUTH_REQUIRED');
     expect(() =>
-      assertPlatformOperator({ ...actor, reauthenticatedAt: new Date(Date.now() + 60_000) }, userId, true),
+      assertPlatformOperator(
+        { ...actor, reauthenticatedAt: new Date(Date.now() + 60_000) },
+        userId,
+        true,
+      ),
     ).toThrow('REAUTH_REQUIRED');
     expect(() =>
       assertPlatformOperator({ ...actor, reauthenticatedAt: null }, userId, false),

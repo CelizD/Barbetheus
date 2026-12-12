@@ -70,5 +70,8 @@ export {
 export { getMfaEncryptionKey as getSecretsEncryptionKey } from './application/auth-security-service';
 
 export { assertPlatformOperator } from './domain/platform-operator';
-export { managePlatformTenant, platformTenantActionSchema } from './application/platform-tenant-service';
+export {
+  managePlatformTenant,
+  platformTenantActionSchema,
+} from './application/platform-tenant-service';
 export type { OwnerInvitation } from './application/private-invitation';

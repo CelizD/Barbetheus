@@ -1447,7 +1447,7 @@ paths:
     post:
       operationId: manageManualMvpTenant
       summary: Crear, invitar, suspender o renovar barbería MVP por operador Volantius autorizado
-      description: "Solo perfil MVP. Identidad explícitamente autorizada por servidor, rol volantius_support, MFA y reautenticación reciente. Nunca devuelve contraseñas ni tokens de invitación."
+      description: 'Solo perfil MVP. Identidad explícitamente autorizada por servidor, rol volantius_support, MFA y reautenticación reciente. Nunca devuelve contraseñas ni tokens de invitación.'
       tags:
         - SuperAdmin
       security:

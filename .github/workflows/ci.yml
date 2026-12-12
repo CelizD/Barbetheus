@@ -41,12 +41,6 @@ jobs:
       - name: Check formatting
         run: pnpm format:check
 
-      - name: Formatting diagnostic (only if format check failed)
-        if: failure()
-        run: |
-          pnpm exec prettier --write .
-          git diff -- . ':!.github/workflows/ci.yml'
-
       - name: Run linter & module boundary checks
         run: pnpm lint
 

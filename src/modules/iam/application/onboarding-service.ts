@@ -249,7 +249,7 @@ async function provisionTenant(
       await client.query(
         `INSERT INTO audit.events (
            tenant_id, actor_user_id, action, target_type, target_id, outcome, request_id, metadata
-         ) VALUES ($1, $2, 'iam.tenant.private_created', 'tenant', $1, 'success', $3, $4::jsonb)`,
+         ) VALUES ($1, $2, 'iam.tenant.private_created', 'tenant', $1::uuid::text, 'success', $3, $4::jsonb)`,
         [tenantId, request.actor.userId, meta.requestId, JSON.stringify({ slug: input.slug })],
       );
       await client.query('COMMIT');

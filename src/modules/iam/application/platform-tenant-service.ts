@@ -109,7 +109,7 @@ export async function managePlatformTenant(
     await client.query(
       `INSERT INTO audit.events (tenant_id, actor_user_id, action, target_type, target_id,
          outcome, request_id, metadata)
-       VALUES ($1, $2, $3, 'tenant', $1, 'success', $4, $5::jsonb)`,
+       VALUES ($1, $2, $3, 'tenant', $1::uuid::text, 'success', $4, $5::jsonb)`,
       [
         input.tenantId,
         actor.userId,

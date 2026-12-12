@@ -149,7 +149,10 @@ export function SuperAdminConsole({
         body: JSON.stringify(body),
         cache: 'no-store',
       });
-      const payload = (await res.json()) as { data?: { delivery?: string }; error?: { code?: string } };
+      const payload = (await res.json()) as {
+        data?: { delivery?: string };
+        error?: { code?: string };
+      };
       if (!res.ok) {
         setErrorMessage(
           locale === 'es'
@@ -207,7 +210,9 @@ export function SuperAdminConsole({
             {mode === 'live'
               ? t.liveBadge
               : mvpMode
-                ? locale === 'es' ? 'Sin conexión' : 'Not connected'
+                ? locale === 'es'
+                  ? 'Sin conexión'
+                  : 'Not connected'
                 : t.demoBadge}
           </Badge>
           <button
@@ -273,7 +278,9 @@ export function SuperAdminConsole({
         {mvpMode && mode === 'live' && (
           <form className="bt-card bt-stack" onSubmit={createShop}>
             <h2 className="bt-section-title">
-              {locale === 'es' ? 'Crear barbería e invitar al dueño' : 'Create shop and invite owner'}
+              {locale === 'es'
+                ? 'Crear barbería e invitar al dueño'
+                : 'Create shop and invite owner'}
             </h2>
             <div className="bt-grid">
               {[
@@ -281,9 +288,17 @@ export function SuperAdminConsole({
                 ['slug', 'Slug', 'text'],
                 ['ownerName', locale === 'es' ? 'Nombre del dueño' : 'Owner name', 'text'],
                 ['ownerEmail', locale === 'es' ? 'Correo del dueño' : 'Owner email', 'email'],
-                ['branchName', locale === 'es' ? 'Nombre de la ubicación' : 'Location name', 'text'],
+                [
+                  'branchName',
+                  locale === 'es' ? 'Nombre de la ubicación' : 'Location name',
+                  'text',
+                ],
                 ['timeZone', locale === 'es' ? 'Zona horaria IANA' : 'IANA time zone', 'text'],
-                ['validUntil', locale === 'es' ? 'Vigencia (hora local)' : 'Expiry (local time)', 'datetime-local'],
+                [
+                  'validUntil',
+                  locale === 'es' ? 'Vigencia (hora local)' : 'Expiry (local time)',
+                  'datetime-local',
+                ],
               ].map(([name, label, type]) => (
                 <label className="bt-field" key={name}>
                   <span className="bt-label">{label}</span>
@@ -304,8 +319,20 @@ export function SuperAdminConsole({
                 </select>
               </label>
               <label className="bt-field">
-                <span className="bt-label">{locale === 'es' ? 'Límite de equipo (incluye dueño)' : 'Staff limit (includes owner)'}</span>
-                <input name="maxStaff" type="number" min={1} max={1000} defaultValue={5} className="bt-input" required />
+                <span className="bt-label">
+                  {locale === 'es'
+                    ? 'Límite de equipo (incluye dueño)'
+                    : 'Staff limit (includes owner)'}
+                </span>
+                <input
+                  name="maxStaff"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  defaultValue={5}
+                  className="bt-input"
+                  required
+                />
               </label>
             </div>
             <button type="submit" className="bt-btn bt-btn-primary" disabled={mutating}>
@@ -314,7 +341,11 @@ export function SuperAdminConsole({
           </form>
         )}
 
-        {notice && <div role="status" className="bt-status-box">{notice}</div>}
+        {notice && (
+          <div role="status" className="bt-status-box">
+            {notice}
+          </div>
+        )}
 
         {errorMessage ? (
           <div role="alert" className="bt-alert" style={{ marginTop: '1rem' }}>

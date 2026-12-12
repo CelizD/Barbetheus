@@ -5,7 +5,11 @@ import { createPostgresPool } from '@/adapters/postgres/client';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { upsertTenantSubscription } from '@/modules/core';
 import { POST as publicOnboarding } from '@/app/api/v1/onboarding/route';
-import { managePlatformTenant, provisionPrivateTenant, type VerifiedActorContext } from '@/modules/iam';
+import {
+  managePlatformTenant,
+  provisionPrivateTenant,
+  type VerifiedActorContext,
+} from '@/modules/iam';
 import { authenticateStaffByEmailPassword } from '@/modules/iam/application/staff-auth-service';
 import { processRecoveryAction } from '@/modules/iam/application/wave4-security-service';
 import { hashSecretToken } from '@/modules/iam/domain/security-tokens';
@@ -113,7 +117,12 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
       permissions: new Set(['tenant.manage']),
     };
     await expect(
-      upsertTenantSubscription(pool, ownerActor, { planCode: 'starter', status: 'canceled', retentionDays: 90 }, { requestId: meta.requestId }),
+      upsertTenantSubscription(
+        pool,
+        ownerActor,
+        { planCode: 'starter', status: 'canceled', retentionDays: 90 },
+        { requestId: meta.requestId },
+      ),
     ).rejects.toThrow('FORBIDDEN');
     const res = await pool.query<{
       sessions: string;
@@ -136,7 +145,12 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
       public_enabled: false,
       token_hash: hashSecretToken(a.invitation.token),
     });
-    const replacement = await managePlatformTenant(pool, actor, { action: 'invite', tenantId: a.tenantId }, meta);
+    const replacement = await managePlatformTenant(
+      pool,
+      actor,
+      { action: 'invite', tenantId: a.tenantId },
+      meta,
+    );
     expect(replacement.invitation?.token).not.toBe(a.invitation.token);
     const newPassword = 'Secure-test-password-2026!';
     await expect(
@@ -178,21 +192,39 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
     });
     expect(session.tenantId).toBe(a.tenantId);
     expect(session.mfaVerified).toBe(false);
-    await managePlatformTenant(pool, actor, { action: 'set_access', status: 'suspended', tenantId: a.tenantId }, meta);
+    await managePlatformTenant(
+      pool,
+      actor,
+      { action: 'set_access', status: 'suspended', tenantId: a.tenantId },
+      meta,
+    );
     const revoked = await pool.query<{ revoked: boolean }>(
       'SELECT (revoked_at IS NOT NULL) AS revoked FROM iam.auth_sessions WHERE tenant_id=$1',
       [a.tenantId],
     );
     expect(revoked.rows[0]?.revoked).toBe(true);
-    const distinct = await pool.query<{ status: string }>('SELECT status FROM iam.tenants WHERE id=$1', [b.tenantId]);
+    const distinct = await pool.query<{ status: string }>(
+      'SELECT status FROM iam.tenants WHERE id=$1',
+      [b.tenantId],
+    );
     expect(distinct.rows[0]?.status).toBe('active');
-    await managePlatformTenant(pool, actor, { action: 'activate', tenantId: a.tenantId, validUntil: input('Alpha').validUntil }, meta);
+    await managePlatformTenant(
+      pool,
+      actor,
+      { action: 'activate', tenantId: a.tenantId, validUntil: input('Alpha').validUntil },
+      meta,
+    );
     await pool.query(
       "UPDATE core.saas_subscriptions SET manual_valid_until=now()-interval '1 minute' WHERE tenant_id=$1",
       [a.tenantId],
     );
-    const expiry = await pool.query<{ status: string }>('SELECT core.tenant_effective_subscription_status($1) AS status', [a.tenantId]);
+    const expiry = await pool.query<{ status: string }>(
+      'SELECT core.tenant_effective_subscription_status($1) AS status',
+      [a.tenantId],
+    );
     expect(expiry.rows[0]?.status).toBe('suspended');
-    await expect(pool.query("SELECT core.assert_plan_allows($1, 'staff.create')", [a.tenantId])).rejects.toMatchObject({ code: 'P0402' });
+    await expect(
+      pool.query("SELECT core.assert_plan_allows($1, 'staff.create')", [a.tenantId]),
+    ).rejects.toMatchObject({ code: 'P0402' });
   });
 });

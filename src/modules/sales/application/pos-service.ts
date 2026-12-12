@@ -1117,7 +1117,7 @@ interface RefundResponseBody {
  *
  * Rules: idempotent replay; sale must be `paid`/`partially_refunded`; refunds per payment are capped
  * at the payment amount (tips are not refundable here); cash refunds need an open same-branch
- * session; gift-card and credit payments cannot be refunded yet (RULE_VIOLATION, see ADR 0004).
+ * session; gift-card and credit payments cannot be refunded yet (RULE_VIOLATION, see ADR-011).
  */
 export async function refundSale(
   pool: Pool,

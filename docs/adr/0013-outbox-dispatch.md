@@ -1,7 +1,6 @@
-# ADR (0006): Despacho real del outbox transaccional
+# ADR-013: Despacho real del outbox transaccional
 
 - **Estado:** Aceptado · **Fecha:** 2026-12-12 · **Ref.:** BR-060..BR-063, SEC-008, `OFFLINE/MESSAGING` specs
-- Nota de numeración: este archivo sigue la secuencia de `docs/adr/`; no sustituye al "ADR-006" de webhooks citado en comentarios y especificaciones.
 
 ## Contexto
 

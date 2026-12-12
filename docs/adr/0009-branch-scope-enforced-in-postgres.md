@@ -1,4 +1,4 @@
-# ADR-002: Alcance por sucursal derivado en servidor y aplicado con RLS RESTRICTIVE
+# ADR-009: Alcance por sucursal derivado en servidor y aplicado con RLS RESTRICTIVE
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-12

@@ -1,8 +1,8 @@
-# ADR-010: Restablecimiento de contraseña y códigos de recuperación MFA
+# ADR-017: Restablecimiento de contraseña y códigos de recuperación MFA
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-12
-- **Referencia:** SEC-004, SEC-005, SEC-010, ADR-005, ADR-009
+- **Referencia:** SEC-004, SEC-005, SEC-010, ADR-012, ADR-016
 
 ## Contexto
 
@@ -12,7 +12,7 @@ Una contraseña olvidada dejaba la cuenta inaccesible (sin autoservicio), y perd
 
 **Restablecimiento de contraseña**
 
-- `POST /iam/password-reset/request` responde siempre 202 con el mismo cuerpo (anti-enumeración). Límites: 10/h por IP y 3/h por correo (límite compartido de ADR-005). Exige `Origin` del mismo origen.
+- `POST /iam/password-reset/request` responde siempre 202 con el mismo cuerpo (anti-enumeración). Límites: 10/h por IP y 3/h por correo (límite compartido de ADR-012). Exige `Origin` del mismo origen.
 - Token opaco de 256 bits; en la base solo su SHA-256 (`iam.password_reset_tokens`, sin acceso directo para `barbetheus_app`: únicamente las funciones SECURITY DEFINER `iam.create_password_reset` / `iam.redeem_password_reset`). Vigencia 30 min, un solo uso; una nueva solicitud invalida las anteriores.
 - El enlace del correo lleva el token en el **fragmento** (`/reset-password#token=…`): no viaja en la línea de petición, logs ni `Referer`, y la página lo borra de la barra de direcciones al leerlo.
 - `POST /iam/password-reset/confirm` fija la contraseña (≥ 10 caracteres), reinicia el bloqueo de la cuenta y **revoca todas las sesiones** del usuario. **No omite el MFA**: el siguiente login sigue pidiendo TOTP o código de recuperación.

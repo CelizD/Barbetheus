@@ -1,4 +1,4 @@
-# ADR-008: Integridad de reprogramación, recordatorios y webhook ligado al tenant
+# ADR-015: Integridad de reprogramación, recordatorios y webhook ligado al tenant
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-12

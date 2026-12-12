@@ -3,7 +3,7 @@ import { AppError } from '@/shared/http/errors';
 
 /**
  * Fixed-window rate limiting backed by PostgreSQL (`iam.rate_limit_hit`), so limits hold across
- * serverless instances without adding Redis (AGENTS.md §5, ADR-005). Keys are hashed in the DB.
+ * serverless instances without adding Redis (AGENTS.md §5, ADR-012). Keys are hashed in the DB.
  */
 export interface RateLimitRule {
   readonly scope: string;

@@ -1,4 +1,4 @@
-# ADR-009: Sesión en cookie HttpOnly, cierre de sesión y CSP estricta con nonce
+# ADR-016: Sesión en cookie HttpOnly, cierre de sesión y CSP estricta con nonce
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-12

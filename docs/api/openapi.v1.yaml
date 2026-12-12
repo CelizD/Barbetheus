@@ -886,6 +886,38 @@ paths:
         '200':
           description: Lista determinista de slots sin promesa de disponibilidad
   /appointments:
+    get:
+      operationId: listAppointments
+      summary: Listar las próximas 100 citas del tenant (orden por inicio; filtrado por RLS y alcance de sucursal)
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Citas con id, inicio/fin UTC, nombre del cliente, estado y versión (úsala como `If-Match`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [appointments]
+                    properties:
+                      appointments:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/AppointmentSummary'
+        '403':
+          description: Falta el permiso `booking.read`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
     post:
       operationId: confirmAppointment
       summary: Confirmar cita transaccionalmente con Idempotency-Key y exclusión GiST (BR-014)
@@ -896,6 +928,12 @@ paths:
       parameters:
         - $ref: '#/components/parameters/TenantIdHeader'
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmAppointmentRequest'
       responses:
         '201':
           description: Cita confirmada y eventos de outbox/auditoría persistidos
@@ -922,6 +960,12 @@ paths:
             format: uuid
         - $ref: '#/components/parameters/TenantIdHeader'
         - $ref: '#/components/parameters/IfMatchHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RescheduleAppointmentRequest'
       responses:
         '200':
           description: Cita reprogramada atómicamente; ETag con la nueva versión; invalida recordatorios en cola (BR-061)
@@ -947,11 +991,280 @@ paths:
             type: string
             format: uuid
         - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelAppointmentRequest'
       responses:
         '200':
           description: Cita cancelada
         '409':
           description: INVALID_STATE_TRANSITION
+  /staff:
+    get:
+      operationId: listStaffAccounts
+      summary: Listar cuentas de personal del tenant con rol, sucursal y estado (requiere `iam.manage`)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Cuentas de personal; nunca incluye hashes de contraseña
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [staff]
+                    properties:
+                      staff:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/StaffAccount'
+        '403':
+          description: FORBIDDEN, MFA_REQUIRED o REAUTH_REQUIRED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    post:
+      operationId: createStaffAccount
+      summary: Crear cuenta de recepción, barbero o gerente fijada a una sucursal (requiere `iam.manage`)
+      description: >
+        La contraseña inicial debe tener al menos 10 caracteres. Los roles de sucursal quedan
+        anclados a `branchId` (SEC-002). El correo es único globalmente (sin distinguir mayúsculas).
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStaffAccountRequest'
+      responses:
+        '201':
+          description: Cuenta creada con membresía activa, credencial y (para barberos) perfil
+        '400':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: FORBIDDEN, MFA_REQUIRED, REAUTH_REQUIRED o sucursal fuera de alcance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: El correo ya está registrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /barbers/profiles:
+    get:
+      operationId: listBarberProfiles
+      summary: Listar perfiles de barbero con calificación agregada (opcional `branchId`)
+      tags:
+        - Barbers
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: branchId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Perfiles ordenados por ranking; filtrados por alcance de sucursal
+    post:
+      operationId: upsertBarberProfile
+      summary: Crear (201) o actualizar (200, con `id`) un perfil de barbero (requiere `catalog.manage`)
+      tags:
+        - Barbers
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertBarberProfileRequest'
+      responses:
+        '201':
+          description: Perfil creado
+        '200':
+          description: Perfil actualizado
+        '400':
+          description: VALIDATION_ERROR (por ejemplo, URL de imagen no https ni relativa)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Falta `catalog.manage` o sucursal fuera de alcance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /barbers/ranking:
+    get:
+      operationId: getBarberRanking
+      summary: Ranking de barberos por calificación y reseñas (opcional `branchId`)
+      tags:
+        - Barbers
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: branchId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Lista `ranking` ordenada de mayor a menor calificación
+  /barbers/{profileId}/reviews:
+    post:
+      operationId: createBarberReview
+      summary: Registrar una reseña verificada de un barbero y devolver el ranking recalculado
+      tags:
+        - Barbers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: profileId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBarberReviewRequest'
+      responses:
+        '201':
+          description: Reseña creada y ranking actualizado
+        '400':
+          description: VALIDATION_ERROR (calificación 1-5, comentario 4-600 caracteres)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Perfil inexistente en el tenant
+  /bookings/deposit-policy:
+    get:
+      operationId: getDepositPolicy
+      summary: Consultar la política de depósito de una sucursal
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Política vigente o valores por defecto (depósito desactivado)
+        '400':
+          description: branchId ausente o inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    put:
+      operationId: upsertDepositPolicy
+      summary: Crear o reemplazar la política de depósito de una sucursal (requiere `booking.write`)
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DepositPolicy'
+      responses:
+        '200':
+          description: Política guardada
+        '400':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Falta `booking.write` o sucursal fuera de alcance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /bookings/deposits/calculate:
+    post:
+      operationId: calculateDepositQuote
+      summary: Calcular el depósito y el saldo en sucursal en unidades menores enteras (depósito + saldo = total)
+      description: >
+        Función pura sin efectos: no persiste nada ni cobra. Los porcentajes van en puntos base
+        (10 000 = 100 %).
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [serviceTotalMinor, policy]
+              properties:
+                serviceTotalMinor: { type: integer, minimum: 0, maximum: 100000000 }
+                policy:
+                  $ref: '#/components/schemas/DepositPolicyTerms'
+      responses:
+        '200':
+          description: Cotización con `depositMinor` y `balanceAtShopMinor`
+        '400':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /customers:
     get:
       operationId: searchCustomers
@@ -1466,7 +1779,7 @@ paths:
   /webhooks/provider:
     post:
       operationId: ingestSignedWebhook
-      summary: Recibir webhook firmado con HMAC-SHA256 sobre `<timestamp>.<tenantId>.<cuerpo>` (prefijo v2=), ventana anti-replay y reconciliación idempotente (ADR-006, ADR-008, SEC-008)
+      summary: Recibir webhook firmado con HMAC-SHA256 sobre `<timestamp>.<tenantId>.<cuerpo>` (prefijo v2=), ventana anti-replay y reconciliación idempotente (ADR-006, ADR-015, SEC-008)
       tags:
         - Webhooks
       parameters:
@@ -1997,6 +2310,150 @@ components:
       required: [code]
       properties:
         code: { type: string, pattern: '^[0-9]{6}$' }
+    AppointmentSummary:
+      type: object
+      required: [id, startAt, endAt, customerName, status, version]
+      properties:
+        id: { type: string, format: uuid }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        customerName: { type: string }
+        status:
+          type: string
+          enum:
+            [
+              hold,
+              pending,
+              confirmed,
+              checked_in,
+              in_service,
+              completed,
+              cancelled,
+              no_show,
+              expired,
+            ]
+        version: { type: integer, minimum: 1 }
+    ConfirmAppointmentRequest:
+      type: object
+      required: [branchId, resourceId, serviceId, customerName, startAt, endAt]
+      properties:
+        branchId: { type: string, format: uuid }
+        resourceId: { type: string, format: uuid }
+        serviceId: { type: string, format: uuid }
+        customerName: { type: string, minLength: 1, maxLength: 120 }
+        source:
+          type: string
+          enum: [staff, public, walk_in, waitlist]
+          default: staff
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time, description: Debe ser posterior a startAt. }
+        holdId: { type: string, format: uuid }
+        customerId: { type: string, format: uuid, description: Cliente activo del tenant. }
+    RescheduleAppointmentRequest:
+      type: object
+      required: [startAt, endAt]
+      properties:
+        startAt: { type: string, format: date-time, description: Debe ser futuro. }
+        endAt:
+          { type: string, format: date-time, description: Misma duración que la cita original. }
+        resourceId: { type: string, format: uuid }
+    CancelAppointmentRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 2, maxLength: 240 }
+    StaffAccount:
+      type: object
+      required: [userId, displayName, email, roleCode, active]
+      properties:
+        userId: { type: string, format: uuid }
+        displayName: { type: string }
+        email: { type: string, format: email }
+        roleCode:
+          type: string
+          enum: [owner, manager, receptionist, barber]
+        branchId: { type: [string, 'null'], format: uuid }
+        branchName: { type: [string, 'null'] }
+        active: { type: boolean }
+    CreateStaffAccountRequest:
+      type: object
+      required: [branchId, displayName, email, password, roleCode]
+      properties:
+        branchId: { type: string, format: uuid }
+        displayName: { type: string, minLength: 2, maxLength: 120 }
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 10, maxLength: 128 }
+        roleCode:
+          type: string
+          enum: [barber, receptionist, manager]
+        chairLabel: { type: string, minLength: 1, maxLength: 40, default: Silla 1 }
+        specialization:
+          { type: string, minLength: 2, maxLength: 160, default: Corte clásico & barba }
+    PortfolioPhoto:
+      type: object
+      required: [id, title, styleTag]
+      properties:
+        id: { type: string, minLength: 2, maxLength: 64 }
+        title: { type: string, minLength: 2, maxLength: 80 }
+        styleTag: { type: string, minLength: 2, maxLength: 40 }
+        imageUrl:
+          type: string
+          description: Solo `https://` o ruta relativa que empiece con `/`.
+    UpsertBarberProfileRequest:
+      type: object
+      required: [branchId, displayName, specialization]
+      properties:
+        id: { type: string, format: uuid, description: Si se envía, actualiza ese perfil. }
+        branchId: { type: string, format: uuid }
+        resourceId: { type: string, format: uuid }
+        displayName: { type: string, minLength: 2, maxLength: 120 }
+        chairLabel: { type: string, minLength: 1, maxLength: 40, default: Silla 1 }
+        photoUrl:
+          type: [string, 'null']
+          description: Solo `https://` o ruta relativa que empiece con `/`.
+        specialization: { type: string, minLength: 2, maxLength: 160 }
+        experienceYears: { type: integer, minimum: 0, maximum: 60, default: 1 }
+        bio: { type: string, maxLength: 500, default: '' }
+        characteristics:
+          type: array
+          maxItems: 12
+          items: { type: string, minLength: 2, maxLength: 60 }
+        portfolioPhotos:
+          type: array
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/PortfolioPhoto'
+    CreateBarberReviewRequest:
+      type: object
+      required: [authorName, rating, comment]
+      properties:
+        authorName: { type: string, minLength: 2, maxLength: 120 }
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: string, minLength: 4, maxLength: 600 }
+        serviceName: { type: string, minLength: 2, maxLength: 120, default: Servicio verificado }
+    DepositPolicyTerms:
+      type: object
+      required:
+        [enabled, mode, percentBps, fixedAmountMinor, currency, freeCancelHours, noShowForfeit]
+      properties:
+        enabled: { type: boolean }
+        mode:
+          type: string
+          enum: [percent, fixed]
+        percentBps: { type: integer, minimum: 0, maximum: 10000, description: Puntos base. }
+        fixedAmountMinor: { type: integer, minimum: 0, maximum: 100000000 }
+        currency:
+          type: string
+          enum: [MXN, USD]
+        freeCancelHours: { type: integer, minimum: 0, maximum: 168 }
+        noShowForfeit: { type: boolean }
+    DepositPolicy:
+      allOf:
+        - type: object
+          required: [branchId]
+          properties:
+            branchId: { type: string, format: uuid }
+        - $ref: '#/components/schemas/DepositPolicyTerms'
     MfaStatus:
       type: object
       required: [state, enrolled, pendingEnrollment, sessionMfaVerified, roleRequiresMfa]

@@ -92,7 +92,7 @@ async function finish(
 type Tally = { -readonly [K in keyof OutboxDispatchSummary]: number };
 
 /**
- * Dispatches due outbox events (ADR-006). Only `messaging.dispatch_requested` has a real consumer
+ * Dispatches due outbox events (ADR-013). Only `messaging.dispatch_requested` has a real consumer
  * (email via Resend, WhatsApp via Meta Cloud API); other domain events have no subscriber yet and
  * are acknowledged. Delivery attempts are recorded immutably with BR-062 backoff. Contact data is
  * read from the customer at send time, never stored in the outbox (privacy).

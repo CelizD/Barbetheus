@@ -2,7 +2,7 @@
  * Strict Content-Security-Policy with a per-request nonce (SECURITY_SPECIFICATION.md §3, SEC-007).
  * Scripts need the nonce ('strict-dynamic' lets trusted scripts load their chunks); no 'unsafe-inline'
  * for scripts. Styles keep 'unsafe-inline' only because React renders inline style attributes;
- * style injection cannot execute code, and the exception is documented in ADR-009.
+ * style injection cannot execute code, and the exception is documented in ADR-016.
  */
 export function buildContentSecurityPolicy(
   nonce: string,

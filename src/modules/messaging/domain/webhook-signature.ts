@@ -12,7 +12,7 @@ export function hashWebhookPayload(rawBody: string): string {
 
 /**
  * Signs a webhook payload using HMAC-SHA256 over `<timestampSeconds>.<tenantId>.<rawBody>`
- * (ADR-006, ADR-008, SEC-008). The tenant is part of the signed content so a captured request
+ * (ADR-006, ADR-015, SEC-008). The tenant is part of the signed content so a captured request
  * cannot be replayed against another tenant and an unsigned `X-Tenant-Id` is never trusted.
  */
 export function signWebhookPayload(

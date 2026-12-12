@@ -1,4 +1,4 @@
-# ADR-005: Protección contra abuso (rate limit en PostgreSQL, bloqueo de login, onboarding público)
+# ADR-012: Protección contra abuso (rate limit en PostgreSQL, bloqueo de login, onboarding público)
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-12

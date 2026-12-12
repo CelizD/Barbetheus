@@ -1,4 +1,4 @@
-# ADR-003: MFA TOTP real y reautenticación por contraseña
+# ADR-010: MFA TOTP real y reautenticación por contraseña
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-12

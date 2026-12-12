@@ -1,4 +1,4 @@
-# ADR-004: Reglas de integridad del POS (precio de catálogo, descuentos, prepago, reembolsos)
+# ADR-011: Reglas de integridad del POS (precio de catálogo, descuentos, prepago, reembolsos)
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-12

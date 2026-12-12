@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 
@@ -94,6 +94,59 @@ for (const requiredSchema of [
   if (!doc.components?.schemas?.[requiredSchema]) {
     errors.push(`Missing canonical component schema: ${requiredSchema}.`);
   }
+}
+
+// --- Contract drift guard (AGENTS.md §9): every implemented route is documented and vice versa ---
+const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'];
+const routesRoot = path.resolve(process.cwd(), 'src/app/api/v1');
+
+function collectRoutes(dir, prefix = '') {
+  const found = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      const segment = entry.name.replace(/^\[(\w+)\]$/, '{$1}');
+      found.push(...collectRoutes(path.join(dir, entry.name), `${prefix}/${segment}`));
+    } else if (entry.name === 'route.ts') {
+      const source = readFileSync(path.join(dir, entry.name), 'utf8');
+      for (const m of source.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\b/g)) {
+        found.push(`${m[1].toLowerCase()} ${prefix || '/'}`);
+      }
+    }
+  }
+  return found;
+}
+
+const implemented = new Set(collectRoutes(routesRoot));
+const documented = new Set();
+for (const [route, item] of Object.entries(doc.paths ?? {})) {
+  for (const method of HTTP_METHODS) {
+    if (item?.[method]) documented.add(`${method} ${route}`);
+  }
+}
+for (const op of implemented) {
+  if (!documented.has(op)) errors.push(`Route implemented but undocumented in OpenAPI: ${op}.`);
+}
+for (const op of documented) {
+  if (!implemented.has(op)) errors.push(`Operation documented but no route implements it: ${op}.`);
+}
+
+const seenOperationIds = new Set();
+for (const [route, item] of Object.entries(doc.paths ?? {})) {
+  for (const method of HTTP_METHODS) {
+    const id = item?.[method]?.operationId;
+    if (!id) {
+      if (item?.[method]) errors.push(`Missing operationId for ${method} ${route}.`);
+      continue;
+    }
+    if (seenOperationIds.has(id)) errors.push(`Duplicate operationId: ${id}.`);
+    seenOperationIds.add(id);
+  }
+}
+
+for (const m of raw.matchAll(/\$ref:\s*'#\/([^']+)'/g)) {
+  let node = doc;
+  for (const part of m[1].split('/')) node = node?.[part];
+  if (node === undefined) errors.push(`Unresolvable $ref: #/${m[1]}.`);
 }
 
 if (errors.length > 0) {

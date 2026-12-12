@@ -35,6 +35,7 @@ export {
   inboundWebhookPayloadSchema,
   ingestSignedWebhook,
   invalidateAppointmentReminders,
+  invalidateQueuedAppointmentMessages,
   recordDeliveryAttempt,
   type CreateTemplateInput,
   type DispatchAttemptInput,

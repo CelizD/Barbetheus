@@ -11,16 +11,19 @@ export function hashWebhookPayload(rawBody: string): string {
 }
 
 /**
- * Signs a webhook payload using HMAC-SHA256 over `<timestampSeconds>.<rawBody>` (ADR-006, SEC-008).
+ * Signs a webhook payload using HMAC-SHA256 over `<timestampSeconds>.<tenantId>.<rawBody>`
+ * (ADR-006, ADR-008, SEC-008). The tenant is part of the signed content so a captured request
+ * cannot be replayed against another tenant and an unsigned `X-Tenant-Id` is never trusted.
  */
 export function signWebhookPayload(
   rawBody: string,
   timestampSeconds: number,
   secret: string,
+  tenantId: string,
 ): string {
-  const signedContent = `${timestampSeconds}.${rawBody}`;
+  const signedContent = `${timestampSeconds}.${tenantId}.${rawBody}`;
   const digest = createHmac('sha256', secret).update(signedContent, 'utf8').digest('hex');
-  return `v1=${digest}`;
+  return `v2=${digest}`;
 }
 
 /**
@@ -32,6 +35,7 @@ export function verifyWebhookSignature(params: {
   readonly signatureHeader: string | null;
   readonly timestampHeader: string | null;
   readonly secret: string;
+  readonly tenantId: string;
   readonly toleranceSeconds?: number;
   readonly now?: Date;
 }): { readonly timestampSeconds: number; readonly payloadHash: string } {
@@ -59,7 +63,7 @@ export function verifyWebhookSignature(params: {
     });
   }
 
-  const expected = signWebhookPayload(rawBody, timestampSeconds, secret);
+  const expected = signWebhookPayload(rawBody, timestampSeconds, secret, params.tenantId);
   const expectedBuf = Buffer.from(expected, 'utf8');
   const providedBuf = Buffer.from(signatureHeader.trim(), 'utf8');
 

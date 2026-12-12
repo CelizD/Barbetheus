@@ -70,13 +70,15 @@ describe('Phase 11 Messaging & Webhook Domain (BR-060..BR-062, SEC-008)', () => 
     const body = JSON.stringify({ eventId: 'evt_1', type: 'message.delivered' });
     const now = new Date('2026-06-01T12:00:00.000Z');
     const ts = Math.floor(now.getTime() / 1000);
-    const sig = signWebhookPayload(body, ts, secret);
+    const tenantId = '11111111-1111-4111-8111-111111111111';
+    const sig = signWebhookPayload(body, ts, secret, tenantId);
 
     const verified = verifyWebhookSignature({
       rawBody: body,
       signatureHeader: sig,
       timestampHeader: String(ts),
       secret,
+      tenantId,
       now,
     });
     expect(verified.timestampSeconds).toBe(ts);
@@ -89,6 +91,7 @@ describe('Phase 11 Messaging & Webhook Domain (BR-060..BR-062, SEC-008)', () => 
         signatureHeader: sig,
         timestampHeader: String(ts),
         secret,
+        tenantId,
         now,
       }),
     ).toThrow(AppError);
@@ -97,9 +100,22 @@ describe('Phase 11 Messaging & Webhook Domain (BR-060..BR-062, SEC-008)', () => 
     expect(() =>
       verifyWebhookSignature({
         rawBody: body,
-        signatureHeader: signWebhookPayload(body, ts - 600, secret),
+        signatureHeader: signWebhookPayload(body, ts - 600, secret, tenantId),
         timestampHeader: String(ts - 600),
         secret,
+        tenantId,
+        now,
+      }),
+    ).toThrow(AppError);
+
+    // Same valid signature presented for a different tenant (unsigned X-Tenant-Id swap)
+    expect(() =>
+      verifyWebhookSignature({
+        rawBody: body,
+        signatureHeader: sig,
+        timestampHeader: String(ts),
+        secret,
+        tenantId: '22222222-2222-4222-8222-222222222222',
         now,
       }),
     ).toThrow(AppError);
@@ -111,6 +127,7 @@ describe('Phase 11 Messaging & Webhook Domain (BR-060..BR-062, SEC-008)', () => 
         signatureHeader: null,
         timestampHeader: String(ts),
         secret,
+        tenantId,
         now,
       }),
     ).toThrow(AppError);

@@ -793,11 +793,16 @@ paths:
             type: string
             format: uuid
         - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IfMatchHeader'
       responses:
         '200':
-          description: Cita reprogramada atómicamente
+          description: Cita reprogramada atómicamente; ETag con la nueva versión; invalida recordatorios en cola (BR-061)
+        '400':
+          description: If-Match ausente o inválido (obligatorio)
         '409':
-          description: SLOT_UNAVAILABLE o INVALID_STATE_TRANSITION
+          description: CONFLICT (versión desactualizada), SLOT_UNAVAILABLE (ocupado o cierre) o INVALID_STATE_TRANSITION (solo citas confirmadas)
+        '422':
+          description: RULE_VIOLATION (pasado, duración distinta, fuera de horario, recurso inactivo o sin habilidad)
   /appointments/{appointmentId}/cancel:
     post:
       operationId: cancelAppointment
@@ -1333,7 +1338,7 @@ paths:
   /webhooks/provider:
     post:
       operationId: ingestSignedWebhook
-      summary: Recibir webhook firmado con HMAC-SHA256, ventana anti-replay y reconciliación idempotente (ADR-006, SEC-008)
+      summary: Recibir webhook firmado con HMAC-SHA256 sobre `<timestamp>.<tenantId>.<cuerpo>` (prefijo v2=), ventana anti-replay y reconciliación idempotente (ADR-006, ADR-008, SEC-008)
       tags:
         - Webhooks
       parameters:
@@ -1344,7 +1349,9 @@ paths:
         '200':
           description: Webhook duplicado ignorado sin doble efecto
         '401':
-          description: Firma HMAC inválida o timestamp fuera de ventana
+          description: Firma HMAC inválida (incluye X-Tenant-Id distinto del firmado) o timestamp fuera de ventana
+        '404':
+          description: Tenant firmado inexistente
   /reports:
     get:
       operationId: getReport

@@ -407,7 +407,21 @@ describe('Phase 11 T-DB / T-RLS / T-API / T-SEC: Notifications, Outbox, Backoff 
       deliveryStatus: 'delivered',
     });
     const ts = Math.floor(Date.now() / 1000);
-    const validSig = signWebhookPayload(webhookBody, ts, webhookSecret);
+    const validSig = signWebhookPayload(webhookBody, ts, webhookSecret, tenantA);
+
+    // A valid signature for tenant A replayed under tenant B's header MUST return 401 (no cross-tenant write)
+    const crossTenantRes = await postWebhook(
+      new Request('http://localhost/api/v1/webhooks/provider', {
+        method: 'POST',
+        headers: {
+          'x-tenant-id': tenantB,
+          'x-webhook-timestamp': String(ts),
+          'x-webhook-signature': validSig,
+        },
+        body: webhookBody,
+      }),
+    );
+    expect(crossTenantRes.status).toBe(401);
 
     // Tampered signature MUST return 401
     const badSigRes = await postWebhook(
@@ -417,7 +431,7 @@ describe('Phase 11 T-DB / T-RLS / T-API / T-SEC: Notifications, Outbox, Backoff 
           'x-tenant-id': tenantA,
           'x-webhook-timestamp': String(ts),
           'x-webhook-signature':
-            'v1=0000000000000000000000000000000000000000000000000000000000000000',
+            'v2=0000000000000000000000000000000000000000000000000000000000000000',
         },
         body: webhookBody,
       }),

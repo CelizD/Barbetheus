@@ -113,6 +113,9 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
     await pool.query('ALTER TABLE audit.events DISABLE TRIGGER trg_audit_events_immutable');
     await pool.query('DELETE FROM audit.events WHERE tenant_id = $1', [tenantId]);
     await pool.query('ALTER TABLE audit.events ENABLE TRIGGER trg_audit_events_immutable');
+    await pool.query('DELETE FROM messaging.messages WHERE tenant_id = $1', [tenantId]);
+    await pool.query('DELETE FROM messaging.templates WHERE tenant_id = $1', [tenantId]);
+    await pool.query('DELETE FROM core.closures WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM booking.holds WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM booking.resource_allocations WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM booking.appointment_items WHERE tenant_id = $1', [tenantId]);
@@ -289,6 +292,7 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
         headers: {
           authorization: `Bearer ${token}`,
           'x-tenant-id': tenantId,
+          'if-match': '"1"',
           'content-type': 'application/json',
         },
         body: JSON.stringify({ startAt: '2026-12-15T09:00:00Z', endAt: '2026-12-15T09:30:00Z' }),
@@ -298,13 +302,14 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
     expect(badReschedule.status).toBe(409);
     expect((await badReschedule.json()).error.code).toBe('SLOT_UNAVAILABLE');
 
-    // 6. Atomic reschedule into free 10:30-11:00 succeeds (version increments to 2)
+    // 6. Atomic reschedule into free 10:30-11:00 succeeds (version increments to 2, new ETag)
     const goodReschedule = await rescheduleRoute(
       new Request(`http://localhost:3000/api/v1/appointments/${appointmentId}/reschedule`, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${token}`,
           'x-tenant-id': tenantId,
+          'if-match': '"1"',
           'content-type': 'application/json',
         },
         body: JSON.stringify({ startAt: '2026-12-15T10:30:00Z', endAt: '2026-12-15T11:00:00Z' }),
@@ -312,6 +317,7 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
       { params: Promise.resolve({ appointmentId }) },
     );
     expect(goodReschedule.status).toBe(200);
+    expect(goodReschedule.headers.get('ETag')).toBe('"2"');
     expect((await goodReschedule.json()).data.version).toBe(2);
 
     // 7. Cancel appointment -> releases slot & marks terminal; second cancel fails with 409 INVALID_STATE_TRANSITION
@@ -344,5 +350,161 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
     );
     expect(secondCancel.status).toBe(409);
     expect((await secondCancel.json()).error.code).toBe('INVALID_STATE_TRANSITION');
+  });
+
+  it('hardens reschedule (If-Match, state, hours, closures, skills, duration, past) and voids queued reminders on reschedule and cancel (BR-015, BR-061)', async () => {
+    const headers = (extra: Record<string, string> = {}) => ({
+      authorization: `Bearer ${token}`,
+      'x-tenant-id': tenantId,
+      'content-type': 'application/json',
+      ...extra,
+    });
+    const book = async (startAt: string, endAt: string) => {
+      const res = await confirmRoute(
+        new Request('http://localhost:3000/api/v1/appointments', {
+          method: 'POST',
+          headers: headers({ 'idempotency-key': `idem-int-${randomUUID().slice(0, 12)}` }),
+          body: JSON.stringify({
+            branchId,
+            resourceId,
+            serviceId,
+            customerName: 'Cliente Integridad',
+            source: 'staff',
+            startAt,
+            endAt,
+          }),
+        }),
+      );
+      expect(res.status).toBe(201);
+      return (await res.json()).data.id as string;
+    };
+    const reschedule = (id: string, body: object, ifMatch?: string) =>
+      rescheduleRoute(
+        new Request(`http://localhost:3000/api/v1/appointments/${id}/reschedule`, {
+          method: 'POST',
+          headers: headers(ifMatch ? { 'if-match': ifMatch } : {}),
+          body: JSON.stringify(body),
+        }),
+        { params: Promise.resolve({ appointmentId: id }) },
+      );
+
+    const templateId = randomUUID();
+    await pool.query(
+      `INSERT INTO messaging.templates (id, tenant_id, code, channel, purpose, locale, version_number, body_template)
+       VALUES ($1, $2, 'reminder_24h', 'email', 'transactional', 'es', 1, 'Recordatorio')`,
+      [templateId, tenantId],
+    );
+    const queueReminder = async (apptId: string, key: string) => {
+      await pool.query(
+        `INSERT INTO messaging.messages (tenant_id, template_id, appointment_id, channel, purpose, dedup_key, recipient_masked, rendered_body)
+         VALUES ($1, $2, $3, 'email', 'transactional', $4, 'cl***@x.com', 'Recordatorio')`,
+        [tenantId, templateId, apptId, key],
+      );
+    };
+    const messageStatuses = async (apptId: string) =>
+      (
+        await pool.query<{ status: string }>(
+          'SELECT status FROM messaging.messages WHERE appointment_id = $1',
+          [apptId],
+        )
+      ).rows.map((r) => r.status);
+
+    const apptId = await book('2026-12-15T11:00:00Z', '2026-12-15T11:30:00Z');
+    await queueReminder(apptId, `appt:${apptId}:reminder_24h:a`);
+    const slot = { startAt: '2026-12-15T11:30:00Z', endAt: '2026-12-15T12:00:00Z' };
+
+    // Missing / stale If-Match
+    expect((await reschedule(apptId, slot)).status).toBe(400);
+    const stale = await reschedule(apptId, slot, '"7"');
+    expect(stale.status).toBe(409);
+    expect((await stale.json()).error.code).toBe('CONFLICT');
+
+    // Past, wrong duration, outside hours, unknown/foreign resource
+    expect(
+      (
+        await reschedule(
+          apptId,
+          { startAt: '2020-12-15T10:00:00Z', endAt: '2020-12-15T10:30:00Z' },
+          '"1"',
+        )
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await reschedule(
+          apptId,
+          { startAt: '2026-12-15T11:30:00Z', endAt: '2026-12-15T12:00:01Z' },
+          '"1"',
+        )
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await reschedule(
+          apptId,
+          { startAt: '2026-12-15T13:00:00Z', endAt: '2026-12-15T13:30:00Z' },
+          '"1"',
+        )
+      ).status,
+    ).toBe(422);
+    expect((await reschedule(apptId, { ...slot, resourceId: randomUUID() }, '"1"')).status).toBe(
+      422,
+    );
+
+    // Closure blocks the target interval
+    await pool.query(
+      `INSERT INTO core.closures (tenant_id, branch_id, start_at, end_at, reason)
+       VALUES ($1, $2, '2026-12-15T11:30:00Z', '2026-12-15T12:00:00Z', 'Mantenimiento')`,
+      [tenantId, branchId],
+    );
+    const closed = await reschedule(apptId, slot, '"1"');
+    expect(closed.status).toBe(409);
+    expect((await closed.json()).error.code).toBe('SLOT_UNAVAILABLE');
+    await pool.query('DELETE FROM core.closures WHERE tenant_id = $1', [tenantId]);
+
+    // Nothing above changed the appointment or its reminders
+    expect(await messageStatuses(apptId)).toEqual(['queued']);
+
+    // Valid move to 09:30 works, bumps version and voids the queued reminder
+    const ok = await reschedule(
+      apptId,
+      { startAt: '2026-12-15T11:30:00Z', endAt: '2026-12-15T12:00:00Z' },
+      '"1"',
+    );
+    expect(ok.status).toBe(200);
+    expect(await messageStatuses(apptId)).toEqual(['invalidated']);
+
+    // Replaying with the old version is now rejected (lost-update protection)
+    expect(
+      (
+        await reschedule(
+          apptId,
+          { startAt: '2026-12-15T09:00:00Z', endAt: '2026-12-15T09:30:00Z' },
+          '"1"',
+        )
+      ).status,
+    ).toBe(409);
+
+    // Cancel voids pending reminders too
+    await queueReminder(apptId, `appt:${apptId}:reminder_2h:b`);
+    const cancel = await cancelRoute(
+      new Request(`http://localhost:3000/api/v1/appointments/${apptId}/cancel`, {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({ reason: 'Cliente cancela' }),
+      }),
+      { params: Promise.resolve({ appointmentId: apptId }) },
+    );
+    expect(cancel.status).toBe(200);
+    expect((await messageStatuses(apptId)).every((st) => st === 'invalidated')).toBe(true);
+
+    // Terminal appointments cannot be rescheduled
+    const terminal = await reschedule(
+      apptId,
+      { startAt: '2026-12-15T09:00:00Z', endAt: '2026-12-15T09:30:00Z' },
+      '"3"',
+    );
+    expect(terminal.status).toBe(409);
+    expect((await terminal.json()).error.code).toBe('INVALID_STATE_TRANSITION');
   });
 });

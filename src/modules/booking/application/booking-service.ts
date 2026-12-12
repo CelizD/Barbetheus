@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { recordAuditEvent } from '@/modules/audit';
+import { invalidateQueuedAppointmentMessages } from '@/modules/messaging';
 import { assertAuthorized, assertBranchAccess, type VerifiedActorContext } from '@/modules/iam';
 import { getServerEnv } from '@/shared/config/env';
 import { AppError } from '@/shared/http/errors';
@@ -10,11 +11,7 @@ import type { RequestId } from '@/shared/kernel/ids';
 import type { CurrencyCode } from '@/shared/kernel/money';
 import { SystemClock, type Clock } from '@/shared/kernel/time';
 import { computeAvailableSlots, signSlotToken, type UtcInterval } from '../domain/availability';
-import {
-  assertAppointmentTransition,
-  isTerminalAppointmentStatus,
-  type AppointmentStatus,
-} from '../domain/state-machine';
+import { assertAppointmentTransition, type AppointmentStatus } from '../domain/state-machine';
 
 export const availabilityQuerySchema = z.object({
   branchId: z.string().uuid(),
@@ -46,6 +43,8 @@ export const rescheduleAppointmentSchema = z
     startAt: z.string().datetime({ offset: true }),
     endAt: z.string().datetime({ offset: true }),
     resourceId: z.string().uuid().optional(),
+    /** Optimistic concurrency token (ETag / If-Match). Required by the HTTP route. */
+    expectedVersion: z.number().int().min(1).optional(),
   })
   .refine((d) => new Date(d.endAt).getTime() > new Date(d.startAt).getTime(), {
     message: 'endAt must be strictly greater than startAt (DB-003).',
@@ -560,6 +559,7 @@ export async function rescheduleAppointment(
   appointmentId: string,
   input: RescheduleAppointmentInput,
   meta: BookingCommandMeta,
+  clock: Clock = new SystemClock(),
 ): Promise<{
   readonly id: string;
   readonly startAt: string;
@@ -578,8 +578,10 @@ export async function rescheduleAppointment(
           branch_id: string;
           status: AppointmentStatus;
           version: number;
+          start_at: Date;
+          end_at: Date;
         }>(
-          `SELECT id, branch_id, status, version
+          `SELECT id, branch_id, status, version, start_at, end_at
            FROM booking.appointments
            WHERE id = $1
            FOR UPDATE`,
@@ -590,8 +592,28 @@ export async function rescheduleAppointment(
         if (!apt) {
           throw new AppError('NOT_FOUND');
         }
-        if (isTerminalAppointmentStatus(apt.status)) {
+        assertBranchAccess(actor, apt.branch_id);
+        if (input.expectedVersion !== undefined && apt.version !== input.expectedVersion) {
+          throw new AppError('CONFLICT', {
+            details: [{ field: 'If-Match', issue: 'Appointment version mismatch.' }],
+          });
+        }
+        // Only a confirmed appointment can move; checked-in/in-service ones are already underway.
+        if (apt.status !== 'confirmed') {
           throw new AppError('INVALID_STATE_TRANSITION');
+        }
+
+        const newStartMs = new Date(input.startAt).getTime();
+        const newEndMs = new Date(input.endAt).getTime();
+        if (newStartMs <= clock.now().getTime()) {
+          throw new AppError('RULE_VIOLATION', {
+            details: [{ field: 'startAt', issue: 'Cannot reschedule into the past.' }],
+          });
+        }
+        if (newEndMs - newStartMs !== apt.end_at.getTime() - apt.start_at.getTime()) {
+          throw new AppError('RULE_VIOLATION', {
+            details: [{ field: 'endAt', issue: 'Duration must match the booked service.' }],
+          });
         }
 
         const allocRes = await client.query<{
@@ -611,6 +633,63 @@ export async function rescheduleAppointment(
         }
 
         const targetResourceId = input.resourceId ?? currentAlloc.resource_id;
+
+        // Target resource must be active, in this branch and skilled for every booked service (BR-006, BR-010).
+        const skillRes = await client.query<{ ok: boolean }>(
+          `SELECT (r.active
+                   AND NOT EXISTS (
+                     SELECT 1 FROM booking.appointment_items ai
+                     WHERE ai.appointment_id = $3
+                       AND NOT EXISTS (
+                         SELECT 1 FROM catalog.resource_skills rs
+                         WHERE rs.tenant_id = r.tenant_id AND rs.resource_id = r.id
+                           AND rs.service_id = ai.service_id))) AS ok
+           FROM core.resources r
+           WHERE r.id = $1 AND r.branch_id = $2 AND r.deleted_at IS NULL`,
+          [targetResourceId, apt.branch_id, appointmentId],
+        );
+        if (!skillRes.rows[0]?.ok) {
+          throw new AppError('RULE_VIOLATION', {
+            details: [
+              { field: 'resourceId', issue: 'Resource cannot perform this service (BR-006).' },
+            ],
+          });
+        }
+
+        // Working hours and closures apply exactly as in availability search (BR-010, BR-011).
+        const dateYmd = new Date(newStartMs).toISOString().slice(0, 10);
+        const hoursRes = await client.query<{
+          resource_id: string | null;
+          start_time: string;
+          end_time: string;
+        }>(
+          `SELECT resource_id, start_time::text, end_time::text
+           FROM core.business_hours
+           WHERE branch_id = $1 AND day_of_week = $2`,
+          [apt.branch_id, new Date(`${dateYmd}T00:00:00Z`).getUTCDay()],
+        );
+        const ownHours = hoursRes.rows.filter((h) => h.resource_id === targetResourceId);
+        const effectiveHours =
+          ownHours.length > 0 ? ownHours : hoursRes.rows.filter((h) => h.resource_id === null);
+        const insideHours = effectiveHours.some((h) => {
+          const w = buildUtcWindowForDay(dateYmd, h.start_time, h.end_time);
+          return newStartMs >= w.startMs && newEndMs <= w.endMs;
+        });
+        if (!insideHours) {
+          throw new AppError('RULE_VIOLATION', {
+            details: [{ field: 'startAt', issue: 'Outside working hours (BR-010).' }],
+          });
+        }
+        const closureRes = await client.query(
+          `SELECT 1 FROM core.closures
+           WHERE branch_id = $1 AND (resource_id IS NULL OR resource_id = $2)
+             AND start_at < $4::timestamptz AND end_at > $3::timestamptz
+           LIMIT 1`,
+          [apt.branch_id, targetResourceId, input.startAt, input.endAt],
+        );
+        if ((closureRes.rowCount ?? 0) > 0) {
+          throw new AppError('SLOT_UNAVAILABLE');
+        }
 
         // Release old allocation inside the transaction first (if new insert fails with 23P01, ROLLBACK restores old!)
         await client.query(
@@ -645,6 +724,13 @@ export async function rescheduleAppointment(
 
         const nextVersion = updatedRes.rows[0]?.version ?? apt.version + 1;
 
+        // Reminders for the old time must never fire (BR-061).
+        const invalidatedReminders = await invalidateQueuedAppointmentMessages(
+          client,
+          actor.tenantId,
+          appointmentId,
+        );
+
         await client.query(
           `INSERT INTO audit.outbox_events (tenant_id, event_type, payload, request_id)
            VALUES ($1, 'appointment.rescheduled', $2::jsonb, $3)`,
@@ -664,7 +750,12 @@ export async function rescheduleAppointment(
           outcome: 'success',
           requestId: meta.requestId,
           clientIp: meta.clientIp ?? null,
-          metadata: { startAt: input.startAt, endAt: input.endAt, resourceId: targetResourceId },
+          metadata: {
+            startAt: input.startAt,
+            endAt: input.endAt,
+            resourceId: targetResourceId,
+            invalidatedReminders,
+          },
         });
 
         return {
@@ -699,14 +790,18 @@ export async function transitionAppointmentStatus(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
-      const aptRes = await client.query<{ status: AppointmentStatus; version: number }>(
-        `SELECT status, version FROM booking.appointments WHERE id = $1 FOR UPDATE`,
-        [appointmentId],
-      );
+      const aptRes = await client.query<{
+        status: AppointmentStatus;
+        version: number;
+        branch_id: string;
+      }>(`SELECT status, version, branch_id FROM booking.appointments WHERE id = $1 FOR UPDATE`, [
+        appointmentId,
+      ]);
       const apt = aptRes.rows[0];
       if (!apt) {
         throw new AppError('NOT_FOUND');
       }
+      assertBranchAccess(actor, apt.branch_id);
 
       assertAppointmentTransition(apt.status, targetStatus);
 
@@ -726,6 +821,13 @@ export async function transitionAppointmentStatus(
          WHERE appointment_id = $2 AND status NOT IN ('cancelled', 'expired')`,
         [targetStatus, appointmentId],
       );
+
+      // Pending reminders are void once the appointment is cancelled/expired/no-show (BR-061).
+      const invalidatedReminders = ['cancelled', 'expired', 'no_show', 'completed'].includes(
+        targetStatus,
+      )
+        ? await invalidateQueuedAppointmentMessages(client, actor.tenantId, appointmentId)
+        : 0;
 
       await client.query(
         `INSERT INTO audit.outbox_events (tenant_id, event_type, payload, request_id)
@@ -747,7 +849,10 @@ export async function transitionAppointmentStatus(
         outcome: 'success',
         requestId: meta.requestId,
         clientIp: meta.clientIp ?? null,
-        metadata: meta.reason ? { reason: meta.reason } : {},
+        metadata: {
+          ...(meta.reason ? { reason: meta.reason } : {}),
+          invalidatedReminders,
+        },
       });
 
       return {

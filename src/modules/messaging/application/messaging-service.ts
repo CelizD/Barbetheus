@@ -302,6 +302,24 @@ export async function enqueueMessage(
 }
 
 /**
+ * Invalidates queued reminders inside the caller's tenant transaction (BR-061).
+ * Used by booking so reschedule/cancel and invalidation commit atomically. Caller authorizes.
+ */
+export async function invalidateQueuedAppointmentMessages(
+  client: PoolClient,
+  tenantId: string,
+  appointmentId: string,
+): Promise<number> {
+  const res = await client.query(
+    `UPDATE messaging.messages
+     SET status = 'invalidated'
+     WHERE tenant_id = $1 AND appointment_id = $2 AND status = 'queued'`,
+    [tenantId, appointmentId],
+  );
+  return res.rowCount ?? 0;
+}
+
+/**
  * Invalidates pending/queued reminders for a rescheduled/canceled appointment (BR-061).
  */
 export async function invalidateAppointmentReminders(
@@ -534,6 +552,7 @@ export async function ingestSignedWebhook(
     signatureHeader: params.signatureHeader,
     timestampHeader: params.timestampHeader,
     secret: params.webhookSecret,
+    tenantId: params.tenantId,
     ...(params.now ? { now: params.now } : {}),
   });
 
@@ -557,6 +576,23 @@ export async function ingestSignedWebhook(
   }
   const payload = parsed.data;
 
+  try {
+    return await ingestVerifiedWebhook(pool, params, payload, payloadHash);
+  } catch (error) {
+    // A correctly signed event for a tenant that does not exist is a sender misconfiguration.
+    if ((error as { code?: string }).code === '23503') {
+      throw new AppError('NOT_FOUND');
+    }
+    throw error;
+  }
+}
+
+async function ingestVerifiedWebhook(
+  pool: Pool,
+  params: { readonly tenantId: TenantId; readonly requestId: RequestId },
+  payload: z.infer<typeof inboundWebhookPayloadSchema>,
+  payloadHash: string,
+): Promise<{ readonly eventId: string; readonly duplicate: boolean; readonly status: string }> {
   return withTenantTransaction(
     pool,
     { tenantId: params.tenantId, userId: SYSTEM_WEBHOOK_USER_ID },

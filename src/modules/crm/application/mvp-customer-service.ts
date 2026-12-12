@@ -60,7 +60,7 @@ export async function listMvpPreferredBarbers(pool: Pool, actor: Actor) {
   return withTenantTransaction(pool, scope(actor), async client => (await client.query<{ id: string; name: string }>(
     `SELECT r.id,r.name FROM core.resources r JOIN iam.staff_credentials sc
      ON sc.tenant_id=r.tenant_id AND sc.resource_id=r.id AND sc.branch_id=r.branch_id
-     WHERE r.tenant_id=$1 AND r.status='active' AND r.deleted_at IS NULL
+     WHERE r.tenant_id=$1 AND r.active AND r.deleted_at IS NULL
        AND sc.active AND sc.role_code='barber' ORDER BY r.name,r.id`, [actor.tenantId])).rows);
 }
 
@@ -98,7 +98,7 @@ async function validateContact(client: PoolClient, actor: Actor, contact: Contac
   if (contact.preferredResourceId && contact.preferredResourceId!==existing?.preferredResourceId) {
     const preferred=await client.query(`SELECT r.id FROM core.resources r JOIN iam.staff_credentials sc
       ON sc.tenant_id=r.tenant_id AND sc.resource_id=r.id AND sc.branch_id=r.branch_id
-      WHERE r.tenant_id=$1 AND r.id=$2 AND r.status='active' AND r.deleted_at IS NULL AND sc.active AND sc.role_code='barber'`,
+      WHERE r.tenant_id=$1 AND r.id=$2 AND r.active AND r.deleted_at IS NULL AND sc.active AND sc.role_code='barber'`,
       [actor.tenantId,contact.preferredResourceId]);
     if (!preferred.rowCount) throw new AppError('NOT_FOUND');
   }

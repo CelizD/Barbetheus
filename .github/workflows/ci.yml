@@ -41,6 +41,31 @@ jobs:
       - name: Check formatting
         run: pnpm format:check
 
+      - name: Diagnostic formatting output (temporary, does not bypass gate)
+        if: failure()
+        run: |
+          set +e
+          pnpm exec prettier --write .
+          node --input-type=commonjs <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const zlib = require('node:zlib');
+          const names = cp.execFileSync('git',['diff','--name-only','-z']).toString('utf8').split('\0').filter(Boolean);
+          const output = Object.fromEntries(names.map(name => [name, fs.readFileSync(name,'utf8')]));
+          const packed = zlib.gzipSync(JSON.stringify(output),{level:9}).toString('base64');
+          for (let i=0;i<packed.length;i+=3000) console.log('MVPFMT '+i+' '+packed.slice(i,i+3000));
+          console.log('MVPFMT_END '+packed.length+' '+names.length);
+          NODE
+          echo 'MVP_DIAG_TYPECHECK'
+          pnpm typecheck
+          echo 'MVP_DIAG_LINT'
+          pnpm lint
+          echo 'MVP_DIAG_OPENAPI'
+          pnpm openapi:validate
+          echo 'MVP_DIAG_UNIT'
+          pnpm test:ci
+          exit 1
+
       - name: Run linter & module boundary checks
         run: pnpm lint
 

@@ -54,7 +54,7 @@ export async function setMvpCommissionRate(pool:Pool,actor:Actor,input:z.infer<t
     const prior=(await client.query<{payload_hash:string;response_body:{version:number;rateBps:number}}>('SELECT payload_hash,response_body FROM audit.idempotency_keys WHERE tenant_id=$1 AND actor_user_id=$2 AND endpoint=$3 AND idempotency_key=$4',[actor.tenantId,actor.userId,endpoint,meta.idempotencyKey])).rows[0];
     if(prior){if(prior.payload_hash!==payloadHash)throw new AppError('IDEMPOTENCY_MISMATCH');return prior.response_body;}
     const barber=await client.query(`SELECT sc.resource_id FROM iam.staff_credentials sc JOIN core.resources r ON r.tenant_id=sc.tenant_id AND r.id=sc.resource_id
-      WHERE sc.tenant_id=$1 AND sc.branch_id=$2 AND sc.resource_id=$3 AND sc.role_code='barber' AND sc.active AND r.status='active' AND r.deleted_at IS NULL`,[actor.tenantId,b.id,input.resourceId]);
+      WHERE sc.tenant_id=$1 AND sc.branch_id=$2 AND sc.resource_id=$3 AND sc.role_code='barber' AND sc.active AND r.active AND r.deleted_at IS NULL`,[actor.tenantId,b.id,input.resourceId]);
     if(!barber.rowCount)throw new AppError('NOT_FOUND');
     let p=(await client.query<{id:string}>("SELECT id FROM commission.plans WHERE tenant_id=$1 AND code=$2 AND scope_type='resource' AND resource_id=$3 AND status='active' FOR UPDATE",[actor.tenantId,'mvp-'+input.resourceId,input.resourceId])).rows[0];
     if(!p){
@@ -93,7 +93,7 @@ export async function readMvpCommissions(pool:Pool,actor:Actor,month:string|unde
       FROM iam.staff_credentials sc JOIN core.resources r ON r.tenant_id=sc.tenant_id AND r.id=sc.resource_id
       LEFT JOIN LATERAL (SELECT pv.rate_bps,pv.currency,pv.version_number FROM commission.plans p JOIN commission.plan_versions pv ON pv.tenant_id=p.tenant_id AND pv.plan_id=p.id
         WHERE p.tenant_id=r.tenant_id AND p.code='mvp-'||r.id::text AND p.resource_id=r.id AND p.status='active' AND pv.status='published' ORDER BY pv.version_number DESC LIMIT 1) v ON true
-      WHERE sc.tenant_id=$1 AND sc.branch_id=$2 AND sc.role_code='barber' AND sc.active AND r.status='active' AND r.deleted_at IS NULL ORDER BY r.name`,[actor.tenantId,b.id])).rows;
+      WHERE sc.tenant_id=$1 AND sc.branch_id=$2 AND sc.role_code='barber' AND sc.active AND r.active AND r.deleted_at IS NULL ORDER BY r.name`,[actor.tenantId,b.id])).rows;
     return {month:period,timeZone:b.time_zone,currency:b.currency,role:actor.role,totals:totals.rows,rates};
   });
 }

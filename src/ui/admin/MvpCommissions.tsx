@@ -97,7 +97,7 @@ export function MvpCommissions() {
   }
   const format = (value: string, currency: CurrencyCode) => formatMinorExact(value, currency);
   return (
-    <main className="bt-shell bt-stack">
+    <main id="main-content" className="bt-shell bt-stack bt-mvp">
       <h1>{data?.role === 'barber' ? 'Mis comisiones' : 'Comisiones por barbero'}</h1>
       <Link href={data?.role === 'barber' ? '/barber' : '/admin'}>Volver a agenda</Link>
       <p>

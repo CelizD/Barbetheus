@@ -105,7 +105,7 @@ export function MvpReports() {
   }, [period, date, refresh]);
 
   return (
-    <main className="bt-shell bt-stack">
+    <main id="main-content" className="bt-shell bt-stack bt-mvp">
       <h1>Reportes de la barbería</h1>
       <Link href="/admin">Volver a agenda</Link>
       <p>

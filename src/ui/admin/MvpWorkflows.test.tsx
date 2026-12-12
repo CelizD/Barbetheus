@@ -817,3 +817,30 @@ describe('MVP-08 reporting screen', () => {
     expect(screen.queryByText('No hay cobros MVP registrados.')).toBeNull();
   });
 });
+
+describe('MVP role-specific mobile navigation', () => {
+  it.each([
+    ['owner', ['Agenda', 'Clientes', 'Caja', 'Comisiones', 'Reportes', 'Equipo', 'Configuración']],
+    ['receptionist', ['Agenda', 'Clientes', 'Caja']],
+    ['barber', ['Mi agenda', 'Mis comisiones']],
+  ] as const)('shows only the effective %s workspace links', async (role, labels) => {
+    api.mockResolvedValue({
+      role,
+      branchId: 'branch',
+      date,
+      timeZone,
+      appointments: [],
+      services: [],
+    });
+    render(<MvpAgenda expectedRole={role} />);
+    const nav = await screen.findByRole('navigation', { name: 'Estación de trabajo' });
+    expect(Array.from(nav.querySelectorAll('a')).map((link) => link.textContent)).toEqual(labels);
+    expect(screen.getByRole('button', { name: 'Cerrar sesión' })).toBeTruthy();
+    api.mockRejectedValueOnce(new Error('offline'));
+    click('Cerrar sesión');
+    await screen.findByText(
+      'No se pudo finalizar la sesión. Verifica la conexión e inténtalo de nuevo.',
+    );
+    expect(api).toHaveBeenCalledWith('iam/logout', { method: 'POST' });
+  });
+});

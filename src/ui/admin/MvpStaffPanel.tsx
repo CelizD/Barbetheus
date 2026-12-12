@@ -47,7 +47,7 @@ export function MvpStaffPanel() {
   }
 
   return (
-    <main className="bt-shell">
+    <main id="main-content" className="bt-mvp bt-shell">
       <h1>Equipo de trabajo</h1>
       <p>
         Gestiona barberos y recepción de {location?.name ?? 'tu barbería'}. Las operaciones

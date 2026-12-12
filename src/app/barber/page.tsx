@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { MvpAgenda } from '@/ui/admin/MvpAgenda';
 import type { Metadata } from 'next';
@@ -13,13 +12,6 @@ export const dynamic = 'force-dynamic';
 
 export default function BarberPage() {
   if (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp')
-    return (
-      <>
-        <nav aria-label="Barbero">
-          <Link href="/comisiones">Mis comisiones</Link>
-        </nav>
-        <MvpAgenda expectedRole="barber" />
-      </>
-    );
+    return <MvpAgenda expectedRole="barber" />;
   return <BarberStation initialLocale="es" />;
 }

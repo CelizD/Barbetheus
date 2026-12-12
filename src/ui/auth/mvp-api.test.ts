@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mvpApi } from './mvp-api';
-import { clearActiveSession, saveActiveSession } from './session-store';
+import { clearActiveSession, loadActiveSession, saveActiveSession } from './session-store';
 
 beforeEach(() => clearActiveSession());
 afterEach(() => {
@@ -33,6 +33,28 @@ describe('MVP authenticated HTTP transport', () => {
     expect(options.headers.get('Idempotency-Key')).toBe('test-key');
     expect(options.headers.get('Content-Type')).toBe('application/json');
     expect(options.cache).toBe('no-store');
+  });
+  it('clears expired sessions and emits an invalidation event, but preserves forbidden sessions', async () => {
+    saveActiveSession({ tenantId: 'tenant-a' });
+    const listener = vi.fn();
+    window.addEventListener('barbetheus:session-expired', listener);
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response('{}', { status: 403 }))
+        .mockResolvedValueOnce(new Response('{}', { status: 401 })),
+    );
+    try {
+      await expect(mvpApi('mvp/agenda')).rejects.toThrow();
+      expect(loadActiveSession()?.tenantId).toBe('tenant-a');
+      expect(listener).not.toHaveBeenCalled();
+      await expect(mvpApi('mvp/agenda')).rejects.toThrow();
+      expect(loadActiveSession()).toBeNull();
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('barbetheus:session-expired', listener);
+    }
   });
   it('supports cookie sessions and localized and malformed errors', async () => {
     saveActiveSession({ tenantId: 'tenant-a' });

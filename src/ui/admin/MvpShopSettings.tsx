@@ -133,7 +133,7 @@ export function MvpShopSettings() {
     }
   }
   return (
-    <main className="bt-shell bt-stack">
+    <main id="main-content" className="bt-shell bt-stack bt-mvp">
       <h1>Configuración de la barbería</h1>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}

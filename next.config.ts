@@ -36,6 +36,15 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: '/sw.js',
+        headers: [{ key: 'Cache-Control', value: 'no-store' }],
+      },
+      {
+        source:
+          '/(admin|barber|reception|clientes|caja|comisiones|reportes|login|recover|security|book)/:path*',
+        headers: [{ key: 'Cache-Control', value: 'private, no-store' }],
+      },
+      {
         source: '/(.*)',
         headers: securityHeaders,
       },

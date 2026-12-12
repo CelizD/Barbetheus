@@ -1,14 +1,19 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { getMessages } from '@/shared/i18n/messages';
 import { PwaRegistrar } from '@/ui/pwa/PwaRegistrar';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import './globals.css';
 
 export const metadata: Metadata = {
   title: 'BARBETHEUS — Barber Management System',
   description: 'Plataforma SaaS modular para gestión integral de barberías.',
   manifest: '/manifest.webmanifest',
+  icons: { icon: '/icons/icon-192.png', apple: '/icons/apple-touch-icon.png' },
+  appleWebApp: { capable: true, title: 'BARBETHEUS', statusBarStyle: 'default' },
 };
+
+export const viewport: Viewport = { themeColor: '#7D6234' };
 
 export default function RootLayout({ children }: { readonly children: ReactNode }) {
   const t = getMessages('es');
@@ -28,7 +33,9 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
         <a href="#main-content" className="bt-skip-link">
           {t.app.skipToContent}
         </a>
-        <PwaRegistrar />
+        <PwaRegistrar
+          mvp={resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp'}
+        />
         {children}
       </body>
     </html>

@@ -181,17 +181,17 @@ export function MvpCash({ initialAppointmentId }: { initialAppointmentId: string
   const active = data?.active;
   const canCharge = Boolean(
     data &&
-    active &&
-    active.status === 'open' &&
-    active.businessDate === data.businessDate &&
-    active.currency === data.currency,
+      active &&
+      active.status === 'open' &&
+      active.businessDate === data.businessDate &&
+      active.currency === data.currency,
   );
   const format = (value: string | number, currency: CurrencyCode = data?.currency ?? 'MXN') =>
     formatMinorExact(value, currency);
   const estimated = data?.expectedOpenCashMinor ?? null;
   const tipMinor = parseMinorDecimal(tip);
   return (
-    <main className="bt-shell bt-stack">
+    <main id="main-content" className="bt-shell bt-stack bt-mvp">
       <h1>Caja y cobros</h1>
       <Link href={data?.role === 'receptionist' ? '/reception' : '/admin'}>Volver a agenda</Link>
       <p>Registra pagos ya recibidos. No procesa dinero ni captura números de tarjeta.</p>

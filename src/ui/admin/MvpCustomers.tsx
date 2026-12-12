@@ -190,7 +190,7 @@ export function MvpCustomers() {
     }).format(new Date(value));
 
   return (
-    <main className="mx-auto max-w-6xl p-4 space-y-6">
+    <main id="main-content" className="bt-mvp mx-auto max-w-6xl p-4 space-y-6">
       <header>
         <h1 className="text-2xl font-semibold">Clientes</h1>
         <p>Fichas, preferencias e historial de citas de tu barbería.</p>

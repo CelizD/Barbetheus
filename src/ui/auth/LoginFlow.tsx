@@ -74,7 +74,13 @@ const COPY = {
   },
 } as const;
 
-export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: 'es' | 'en' }) {
+export function LoginFlow({
+  initialLocale = 'es',
+  mvp = false,
+}: {
+  readonly initialLocale?: 'es' | 'en';
+  readonly mvp?: boolean;
+}) {
   const [locale, setLocale] = useState<'es' | 'en'>(initialLocale);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -178,7 +184,7 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
   const targetWorkspace = actor?.redirectPath ?? '/admin';
 
   return (
-    <div className="bt-shell">
+    <div className={mvp ? 'bt-shell bt-mvp' : 'bt-shell'}>
       <header className="bt-header">
         <div>
           <h1 className="bt-brand">{t.title}</h1>
@@ -192,9 +198,11 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
           >
             {t.langToggle}
           </button>
-          <Link href="/onboarding" className="bt-btn bt-btn-ghost">
-            {t.openOnboarding}
-          </Link>
+          {!mvp && (
+            <Link href="/onboarding" className="bt-btn bt-btn-ghost">
+              {t.openOnboarding}
+            </Link>
+          )}
         </div>
       </header>
 
@@ -298,12 +306,14 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
           </div>
         )}
 
-        <p className="bt-tagline" style={{ textAlign: 'center', marginTop: '1.25rem' }}>
-          {t.newShopPrompt}{' '}
-          <Link href="/onboarding" className="bt-link">
-            {t.openOnboarding}
-          </Link>
-        </p>
+        {!mvp && (
+          <p className="bt-tagline" style={{ textAlign: 'center', marginTop: '1.25rem' }}>
+            {t.newShopPrompt}{' '}
+            <Link href="/onboarding" className="bt-link">
+              {t.openOnboarding}
+            </Link>
+          </p>
+        )}
       </main>
     </div>
   );

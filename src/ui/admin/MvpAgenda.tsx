@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { mvpApi } from '@/ui/auth/mvp-api';
+import { MvpRoleNav } from '@/ui/pwa/MvpRoleNav';
 type Appointment = {
   id: string;
   customerName: string;
@@ -211,7 +212,14 @@ export function MvpAgenda({ expectedRole }: { expectedRole: 'owner' | 'reception
     await mutate('appointments', payload, key.current.id);
   }
   return (
-    <main className="bt-shell bt-stack">
+    <main id="main-content" className="bt-shell bt-stack bt-mvp">
+      {agenda ? (
+        <MvpRoleNav role={expectedRole} />
+      ) : (
+        <Link href="/login" prefetch={false}>
+          Iniciar sesión
+        </Link>
+      )}
       <h1>{expectedRole === 'barber' ? 'Mi agenda' : 'Agenda de la barbería'}</h1>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}

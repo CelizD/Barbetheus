@@ -1,4 +1,4 @@
-import { loadActiveSession } from './session-store';
+import { clearActiveSession, loadActiveSession } from './session-store';
 
 export async function mvpApi<T>(path: string, init?: RequestInit): Promise<T> {
   const session = loadActiveSession();
@@ -9,6 +9,10 @@ export async function mvpApi<T>(path: string, init?: RequestInit): Promise<T> {
   if (init?.body) headers.set('Content-Type', 'application/json');
   const response = await fetch(`/api/v1/${path}`, { ...init, headers, cache: 'no-store' });
   if (!response.ok) {
+    if (response.status === 401) {
+      clearActiveSession();
+      window.dispatchEvent(new Event('barbetheus:session-expired'));
+    }
     const body = await response.json().catch(() => null);
     throw new Error(body?.error?.message ?? `Operación no disponible (${response.status}).`);
   }

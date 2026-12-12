@@ -110,7 +110,7 @@ export function MvpPublicBooking({
   const barbers = [...new Map(slots.map((s) => [s.resourceId, s.resourceName])).entries()];
   if (result)
     return (
-      <main className="bt-shell bt-stack">
+      <main id="main-content" className="bt-shell bt-stack bt-mvp">
         <h1>¡Cita confirmada!</h1>
         <p>
           {name} · {format(result.startAt)}
@@ -123,7 +123,7 @@ export function MvpPublicBooking({
       </main>
     );
   return (
-    <main className="bt-shell bt-stack">
+    <main id="main-content" className="bt-shell bt-stack bt-mvp">
       <h1>Reserva en {name}</h1>
       <p>Sin crear cuenta. Horario de {timeZone}.</p>
       {error && <p role="alert">{error}</p>}

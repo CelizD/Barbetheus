@@ -24,7 +24,7 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
 
     const swRes = await request.get('/sw.js');
     expect(swRes.status()).toBe(200);
-    expect(await swRes.text()).toContain('barbetheus-shell-v1');
+    expect(await swRes.text()).toContain('barbetheus-pwa-static-v2');
 
     const healthRes = await request.get('/api/v1/health');
     expect(healthRes.status()).toBe(200);

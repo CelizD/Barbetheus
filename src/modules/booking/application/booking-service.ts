@@ -97,6 +97,16 @@ function getPgErrorCode(error: unknown): string | undefined {
     : undefined;
 }
 
+/**
+ * Racing inserts into the allocation exclusion constraint end either as `23P01` (exclusion
+ * violation) or, when two racers wait on each other's tentative tuples, as `40P01` (deadlock
+ * victim). Both mean "the slot was taken by a concurrent request" and the transaction already
+ * rolled back, so both are the same 409 SLOT_UNAVAILABLE, never a 500.
+ */
+function isSlotRaceError(code: string | undefined): boolean {
+  return code === '23P01' || code === '40P01';
+}
+
 function hashPayload(payload: unknown): string {
   return createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex');
 }
@@ -526,7 +536,7 @@ export async function confirmAppointment(
       },
     );
   } catch (error) {
-    if (getPgErrorCode(error) === '23P01') {
+    if (isSlotRaceError(getPgErrorCode(error))) {
       throw new AppError('SLOT_UNAVAILABLE');
     }
     throw error;
@@ -659,7 +669,7 @@ export async function rescheduleAppointment(
       },
     );
   } catch (error) {
-    if (getPgErrorCode(error) === '23P01') {
+    if (isSlotRaceError(getPgErrorCode(error))) {
       throw new AppError('SLOT_UNAVAILABLE');
     }
     throw error;

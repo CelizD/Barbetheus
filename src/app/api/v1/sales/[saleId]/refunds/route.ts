@@ -44,7 +44,11 @@ export async function POST(
       clientIp: request.headers.get('x-forwarded-for'),
     });
 
-    return jsonSuccess(result, { requestId, status: 201 });
+    return jsonSuccess(result, {
+      requestId,
+      status: result.replayed ? 200 : 201,
+      headers: result.replayed ? { 'X-Idempotent-Replayed': 'true' } : {},
+    });
   } catch (error) {
     return jsonError(error, { requestId, locale });
   }

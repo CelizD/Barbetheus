@@ -96,6 +96,26 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
   it('connects a live in-memory API session and handles live success and error responses across workspaces', async () => {
     const mockFetch = vi.fn<typeof fetch>().mockImplementation(async (input) => {
       const url = String(input);
+      if (url.endsWith('/services')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                name: 'Corte Live',
+                activeVersion: { id: 'ver-live-1', price: { amount: 35_000, currency: 'MXN' } },
+                enabledBranchIds: ['22222222-2222-4222-8222-222222222222'],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/sales')) {
+        return new Response(JSON.stringify({ data: { id: 'sale-live-1', totalMinor: 35_000 } }), {
+          status: 201,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
       if (url.includes('/reports')) {
         return new Response(
           JSON.stringify({
@@ -170,12 +190,30 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
     fireEvent.click(screen.getAllByRole('button', { name: 'Registrar llegada' })[0]!);
     await waitFor(() => expect(mockFetch).toHaveBeenCalled());
     fireEvent.click(screen.getAllByRole('button', { name: 'Cancelar' })[1]!);
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(mockFetch.mock.calls.some(([u]) => String(u).endsWith('/cancel'))).toBe(true),
+    );
 
     // Live POS capture
     fireEvent.click(screen.getByRole('button', { name: 'POS y caja' }));
+    // The demo ticket line is dropped on connect; only real catalog services can be charged live
+    fireEvent.click(await screen.findByRole('button', { name: /Corte Live/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Capturar pago idempotente' }));
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(3));
+    await waitFor(() => {
+      const paymentCall = mockFetch.mock.calls.find(([u]) =>
+        String(u).endsWith('/sales/sale-live-1/payments'),
+      );
+      expect(paymentCall).toBeDefined();
+    });
+    const saleCall = mockFetch.mock.calls.find(([u]) => String(u).endsWith('/sales'));
+    const saleBody = JSON.parse(String(saleCall?.[1]?.body)) as {
+      lines: Record<string, unknown>[];
+    };
+    expect(saleBody.lines[0]).toMatchObject({
+      itemType: 'service',
+      serviceVersionId: 'ver-live-1',
+    });
+    expect(saleBody.lines[0]).not.toHaveProperty('unitPriceMinor');
 
     // Live reports refresh + MFA error on export
     fireEvent.click(screen.getByRole('button', { name: 'Reportes' }));

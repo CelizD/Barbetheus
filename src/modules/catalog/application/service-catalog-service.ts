@@ -66,7 +66,11 @@ export async function listServices(
   pool: Pool,
   actor: VerifiedActorContext,
 ): Promise<readonly ServiceView[]> {
-  assertAuthorized(actor, { action: 'catalog.manage', tenantId: actor.tenantId });
+  // Read-only: catalog managers, and POS operators who must price service lines (BR-030).
+  assertAuthorized(actor, {
+    action: actor.permissions.has('catalog.manage') ? 'catalog.manage' : 'sales.write',
+    tenantId: actor.tenantId,
+  });
 
   return withTenantTransaction(
     pool,

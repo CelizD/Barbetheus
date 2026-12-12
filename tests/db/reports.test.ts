@@ -14,6 +14,7 @@ import {
   type VerifiedActorContext,
 } from '@/modules/iam';
 import { captureSalePayment, createSale } from '@/modules/sales';
+import { deleteCatalogForTenant, insertCatalogService } from './support/catalog';
 import { resetEnvCacheForTesting } from '@/shared/config/env';
 import { createRequestId, parseBranchId, parseTenantId, parseUserId } from '@/shared/kernel/ids';
 
@@ -148,6 +149,7 @@ describe('Phase 12 T-DB / T-RLS / T-API / T-SEC: Ledger-Reconciled Reports & MFA
       await pool.query('DELETE FROM sales.sales WHERE tenant_id = ANY($1::uuid[])', [
         [tenantA, tenantB],
       ]);
+      await deleteCatalogForTenant(pool, tenantA);
       await pool.query('DELETE FROM core.branches WHERE tenant_id = ANY($1::uuid[])', [
         [tenantA, tenantB],
       ]);
@@ -206,6 +208,12 @@ describe('Phase 12 T-DB / T-RLS / T-API / T-SEC: Ledger-Reconciled Reports & MFA
     const branchId = parseBranchId(branch.id);
 
     // Create and pay a POS sale of 50,000 minor units (500.00 MXN, 0% tax for clean test)
+    const serviceVersionId = await insertCatalogService(pool, {
+      tenantId: tenantA,
+      branchId,
+      name: 'Corte Ejecutivo',
+      priceMinor: 50_000,
+    });
     const sale = await createSale(
       pool,
       actorA,
@@ -216,16 +224,15 @@ describe('Phase 12 T-DB / T-RLS / T-API / T-SEC: Ledger-Reconciled Reports & MFA
         lines: [
           {
             itemType: 'service',
-            description: 'Corte Ejecutivo',
+            serviceVersionId,
             quantity: 1,
-            unitPriceMinor: 50_000,
             lineDiscountMinor: 0,
             taxRateBps: 0,
             taxMode: 'exclusive',
           },
         ],
       },
-      { requestId: createRequestId() },
+      { requestId: createRequestId(), idempotencyKey: `rep-sale-${randomUUID().slice(0, 8)}` },
     );
 
     await captureSalePayment(

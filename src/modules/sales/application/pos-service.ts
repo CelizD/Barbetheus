@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { recordAuditEvent } from '@/modules/audit';
@@ -7,7 +7,9 @@ import { assertAuthorized, assertBranchAccess, type VerifiedActorContext } from 
 import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
 import { SUPPORTED_CURRENCIES, type CurrencyCode } from '@/shared/kernel/money';
-import { calculateSaleTotals } from '../domain/calculator';
+import { calculateSaleTotals, type SaleLineCalculationInput } from '../domain/calculator';
+import { assertGiftCardRedeemable } from '../domain/commercial';
+import { exceedsFreeDiscountLimit } from '../domain/pos-rules';
 
 export const openCashSessionSchema = z.object({
   branchId: z.string().uuid(),
@@ -29,31 +31,100 @@ export const createSaleSchema = z.object({
   cashSessionId: z.string().uuid().optional(),
   currency: z.enum(SUPPORTED_CURRENCIES).default('MXN'),
   orderDiscountMinor: z.number().int().min(0).default(0),
+  /** Mandatory whenever any manual discount is applied (BR-032). */
+  discountReason: z.string().trim().min(2).max(240).optional(),
   lines: z
     .array(
-      z.object({
-        itemType: z.enum(['service', 'product']),
-        serviceVersionId: z.string().uuid().optional(),
-        providerResourceId: z.string().uuid().optional(),
-        description: z.string().trim().min(1).max(200),
-        quantity: z.number().int().positive(),
-        unitPriceMinor: z.number().int().min(0),
-        lineDiscountMinor: z.number().int().min(0).default(0),
-        taxRateBps: z.number().int().min(0).max(10_000).default(0),
-        taxMode: z.enum(['exclusive', 'inclusive']).default('exclusive'),
-      }),
+      z
+        .object({
+          itemType: z.enum(['service', 'product']),
+          /** Required for services: the server loads the catalog price (BR-030). */
+          serviceVersionId: z.string().uuid().optional(),
+          providerResourceId: z.string().uuid().optional(),
+          /** Services use the catalog name; required for products. */
+          description: z.string().trim().min(1).max(200).optional(),
+          quantity: z.number().int().positive(),
+          /** Ignored for services (catalog price wins); required for products. */
+          unitPriceMinor: z.number().int().min(0).optional(),
+          lineDiscountMinor: z.number().int().min(0).default(0),
+          taxRateBps: z.number().int().min(0).max(10_000).default(0),
+          taxMode: z.enum(['exclusive', 'inclusive']).default('exclusive'),
+        })
+        .superRefine((line, ctx) => {
+          if (line.itemType === 'service' && !line.serviceVersionId) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['serviceVersionId'],
+              message: 'serviceVersionId is required for service lines.',
+            });
+          }
+          if (line.itemType === 'product') {
+            if (line.unitPriceMinor === undefined) {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['unitPriceMinor'],
+                message: 'unitPriceMinor is required for product lines.',
+              });
+            }
+            if (!line.description) {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['description'],
+                message: 'description is required for product lines.',
+              });
+            }
+          }
+        }),
     )
     .min(1),
 });
 
-export const capturePaymentSchema = z.object({
-  method: z.enum(['cash', 'card_tokenized', 'transfer', 'gift_card', 'credit']),
-  amountMinor: z.number().int().positive(),
-  tipMinor: z.number().int().min(0).default(0),
-  currency: z.enum(SUPPORTED_CURRENCIES),
-  cashSessionId: z.string().uuid().optional(),
-  providerRef: z.string().trim().max(120).optional(),
-});
+export const capturePaymentSchema = z
+  .object({
+    method: z.enum(['cash', 'card_tokenized', 'transfer', 'gift_card', 'credit']),
+    amountMinor: z.number().int().positive(),
+    tipMinor: z.number().int().min(0).default(0),
+    currency: z.enum(SUPPORTED_CURRENCIES),
+    cashSessionId: z.string().uuid().optional(),
+    providerRef: z.string().trim().max(120).optional(),
+    /** Required for `gift_card` payments (BR-056). */
+    giftCardId: z.string().uuid().optional(),
+    /** Required for `credit` payments (BR-058). */
+    membershipId: z.string().uuid().optional(),
+  })
+  .superRefine((p, ctx) => {
+    if (p.method === 'gift_card' && !p.giftCardId) {
+      ctx.addIssue({ code: 'custom', path: ['giftCardId'], message: 'giftCardId is required.' });
+    }
+    if (p.method !== 'gift_card' && p.giftCardId) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['giftCardId'],
+        message: 'Only for gift_card payments.',
+      });
+    }
+    if (p.method === 'credit' && !p.membershipId) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['membershipId'],
+        message: 'membershipId is required.',
+      });
+    }
+    if (p.method !== 'credit' && p.membershipId) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['membershipId'],
+        message: 'Only for credit payments.',
+      });
+    }
+    if ((p.method === 'gift_card' || p.method === 'credit') && p.tipMinor > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['tipMinor'],
+        message: 'Tips cannot be paid with gift cards or membership credits.',
+      });
+    }
+  });
 
 export const refundSaleSchema = z.object({
   paymentId: z.string().uuid(),
@@ -82,6 +153,120 @@ function getPgErrorCode(error: unknown): string | undefined {
 
 function hashPayload(payload: unknown): string {
   return createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex');
+}
+
+const IDEMPOTENCY_TTL_MS = 24 * 3_600_000;
+
+function requireIdempotencyKey(meta: PosCommandMeta): string {
+  const key = meta.idempotencyKey;
+  if (!key || key.length < 8 || key.length > 128) {
+    throw new AppError('VALIDATION_ERROR', {
+      details: [
+        { field: 'Idempotency-Key', issue: 'Header Idempotency-Key (8-128 chars) is required.' },
+      ],
+    });
+  }
+  return key;
+}
+
+/**
+ * Derives a tenant-unique, actor-scoped storage key so two actors reusing the same client key
+ * never collide on per-tenant unique indexes (DB-001). 64 hex chars, within the 8-128 CHECK.
+ */
+function scopedStorageKey(actorUserId: string, endpoint: string, key: string): string {
+  return createHash('sha256')
+    .update(`${actorUserId}\u0000${endpoint}\u0000${key}`, 'utf8')
+    .digest('hex');
+}
+
+/**
+ * Serializes concurrent requests with the same idempotency key (transaction-scoped advisory lock)
+ * and returns the stored response when the request is a replay (SEC-006).
+ */
+async function replayOrLock<T>(
+  client: PoolClient,
+  actor: VerifiedActorContext,
+  endpoint: string,
+  key: string,
+  payloadHash: string,
+): Promise<T | undefined> {
+  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+    `${actor.tenantId}:${actor.userId}:${endpoint}:${key}`,
+  ]);
+  const res = await client.query<{ payload_hash: string; response_body: T }>(
+    `SELECT payload_hash, response_body
+     FROM audit.idempotency_keys
+     WHERE tenant_id = $1 AND actor_user_id = $2 AND endpoint = $3 AND idempotency_key = $4`,
+    [actor.tenantId, actor.userId, endpoint, key],
+  );
+  const prior = res.rows[0];
+  if (!prior) return undefined;
+  if (prior.payload_hash !== payloadHash) {
+    throw new AppError('IDEMPOTENCY_MISMATCH');
+  }
+  return prior.response_body;
+}
+
+async function storeResponse(
+  client: PoolClient,
+  actor: VerifiedActorContext,
+  endpoint: string,
+  key: string,
+  payloadHash: string,
+  status: number,
+  body: unknown,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO audit.idempotency_keys (
+       tenant_id, actor_user_id, endpoint, idempotency_key,
+       payload_hash, response_status, response_body, expires_at
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::timestamptz)`,
+    [
+      actor.tenantId,
+      actor.userId,
+      endpoint,
+      key,
+      payloadHash,
+      status,
+      JSON.stringify(body),
+      new Date(Date.now() + IDEMPOTENCY_TTL_MS).toISOString(),
+    ],
+  );
+}
+
+/**
+ * Locks an OPEN cash session that belongs to the given branch and currency (BR-038).
+ * FOR SHARE blocks a concurrent close until this transaction ends.
+ */
+async function assertUsableCashSession(
+  client: PoolClient,
+  cashSessionId: string,
+  branchId: string,
+  currency: CurrencyCode,
+): Promise<void> {
+  const res = await client.query<{ status: string; branch_id: string; currency: string }>(
+    `SELECT status, branch_id, currency FROM sales.cash_sessions WHERE id = $1 FOR SHARE`,
+    [cashSessionId],
+  );
+  const session = res.rows[0];
+  if (!session) {
+    throw new AppError('NOT_FOUND', { details: [{ field: 'cashSessionId', issue: 'Unknown.' }] });
+  }
+  if (
+    session.status !== 'open' ||
+    session.branch_id !== branchId ||
+    session.currency !== currency
+  ) {
+    throw new AppError('RULE_VIOLATION', {
+      details: [
+        {
+          field: 'cashSessionId',
+          issue: 'Cash session must be open and match the sale branch and currency (BR-038).',
+        },
+      ],
+    });
+  }
 }
 
 /**
@@ -287,15 +472,7 @@ export async function closeCashSession(
   );
 }
 
-/**
- * Creates a POS sale with frozen line snapshots and exact integer totals (FR-008, BR-030..BR-034, FIN-001).
- */
-export async function createSale(
-  pool: Pool,
-  actor: VerifiedActorContext,
-  input: CreateSaleInput,
-  meta: PosCommandMeta,
-): Promise<{
+export interface CreateSaleResult {
   readonly id: string;
   readonly status: 'open';
   readonly currency: CurrencyCode;
@@ -304,26 +481,178 @@ export async function createSale(
   readonly taxMinor: number;
   readonly totalMinor: number;
   readonly paidMinor: number;
-}> {
+}
+
+/**
+ * Creates a POS sale with frozen line snapshots and exact integer totals (FR-008, BR-030..BR-034, FIN-001).
+ *
+ * Integrity rules enforced here (never trusted from the client):
+ * - Idempotency-Key required; replays return the original sale (SEC-006).
+ * - Service lines take name, price and currency from the active catalog version (BR-030).
+ * - Manual discounts need a reason; above 20 % of gross they also need `sales.discount` (BR-032).
+ * - A referenced cash session must be open and match branch and currency (BR-038).
+ */
+export async function createSale(
+  pool: Pool,
+  actor: VerifiedActorContext,
+  input: CreateSaleInput,
+  meta: PosCommandMeta,
+): Promise<CreateSaleResult & { readonly replayed: boolean }> {
   assertAuthorized(actor, { action: 'sales.write', tenantId: actor.tenantId });
   assertBranchAccess(actor, input.branchId);
+  const idempotencyKey = requireIdempotencyKey(meta);
+  const endpoint = 'POST /api/v1/sales';
+  const payloadHash = hashPayload(input);
 
-  const calculated = calculateSaleTotals({
-    currency: input.currency,
-    orderDiscountMinor: input.orderDiscountMinor,
-    lines: input.lines,
-  });
+  const requestedDiscountMinor =
+    input.orderDiscountMinor + input.lines.reduce((sum, l) => sum + l.lineDiscountMinor, 0);
+  if (requestedDiscountMinor > 0 && !input.discountReason) {
+    throw new AppError('VALIDATION_ERROR', {
+      details: [
+        { field: 'discountReason', issue: 'A reason is required for manual discounts (BR-032).' },
+      ],
+    });
+  }
 
   return withTenantTransaction(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
+      const prior = await replayOrLock<CreateSaleResult>(
+        client,
+        actor,
+        endpoint,
+        idempotencyKey,
+        payloadHash,
+      );
+      if (prior) return { ...prior, replayed: true };
+
+      if (input.cashSessionId) {
+        await assertUsableCashSession(client, input.cashSessionId, input.branchId, input.currency);
+      }
+
+      // Resolve catalog prices server-side (BR-030): client prices for services are ignored.
+      const versionIds = [
+        ...new Set(
+          input.lines.flatMap((l) =>
+            l.itemType === 'service' && l.serviceVersionId ? [l.serviceVersionId] : [],
+          ),
+        ),
+      ];
+      const catalog = new Map<
+        string,
+        { name: string; priceMinor: number; currency: string; serviceId: string }
+      >();
+      if (versionIds.length > 0) {
+        const catRes = await client.query<{
+          id: string;
+          service_id: string;
+          name: string;
+          price_minor: string;
+          currency: string;
+          branch_enabled: boolean | null;
+        }>(
+          `SELECT sv.id, sv.service_id, s.name, sv.price_minor::text, sv.currency,
+                  (SELECT sb.enabled FROM catalog.service_branches sb
+                    WHERE sb.tenant_id = sv.tenant_id AND sb.service_id = sv.service_id
+                      AND sb.branch_id = $2) AS branch_enabled
+           FROM catalog.service_versions sv
+           JOIN catalog.services s ON s.tenant_id = sv.tenant_id AND s.id = sv.service_id
+           WHERE sv.id = ANY($1::uuid[])
+             AND sv.valid_to IS NULL
+             AND s.status = 'published'
+             AND s.deleted_at IS NULL`,
+          [versionIds, input.branchId],
+        );
+        for (const row of catRes.rows) {
+          if (row.branch_enabled === false) continue; // explicitly disabled for this branch
+          catalog.set(row.id, {
+            name: row.name,
+            priceMinor: Number(row.price_minor),
+            currency: row.currency.trim(),
+            serviceId: row.service_id,
+          });
+        }
+      }
+
+      const calcLines: SaleLineCalculationInput[] = input.lines.map((line, index) => {
+        if (line.itemType === 'service') {
+          const entry = line.serviceVersionId ? catalog.get(line.serviceVersionId) : undefined;
+          if (!entry) {
+            throw new AppError('RULE_VIOLATION', {
+              details: [
+                {
+                  field: `lines.${index}.serviceVersionId`,
+                  issue:
+                    'Service version is not the active published version enabled for this branch (BR-030).',
+                },
+              ],
+            });
+          }
+          if (entry.currency !== input.currency) {
+            throw new AppError('RULE_VIOLATION', {
+              details: [
+                {
+                  field: `lines.${index}.serviceVersionId`,
+                  issue: 'Catalog price currency differs from the sale currency (DB-004).',
+                },
+              ],
+            });
+          }
+          return {
+            itemType: 'service',
+            serviceVersionId: line.serviceVersionId,
+            providerResourceId: line.providerResourceId,
+            description: entry.name,
+            quantity: line.quantity,
+            unitPriceMinor: entry.priceMinor,
+            lineDiscountMinor: line.lineDiscountMinor,
+            taxRateBps: line.taxRateBps,
+            taxMode: line.taxMode,
+          };
+        }
+        return {
+          itemType: 'product',
+          providerResourceId: line.providerResourceId,
+          description: line.description ?? '',
+          quantity: line.quantity,
+          unitPriceMinor: line.unitPriceMinor ?? 0,
+          lineDiscountMinor: line.lineDiscountMinor,
+          taxRateBps: line.taxRateBps,
+          taxMode: line.taxMode,
+        };
+      });
+
+      let calculated: ReturnType<typeof calculateSaleTotals>;
+      try {
+        calculated = calculateSaleTotals({
+          currency: input.currency,
+          orderDiscountMinor: input.orderDiscountMinor,
+          lines: calcLines,
+        });
+      } catch (error) {
+        if (error instanceof RangeError) {
+          throw new AppError('VALIDATION_ERROR', { details: [{ issue: error.message }] });
+        }
+        throw error;
+      }
+
+      const grossMinor = calculated.lines.reduce((sum, l) => sum + l.grossMinor, 0);
+      const discountNeedsPermission = exceedsFreeDiscountLimit(
+        calculated.discountMinor,
+        grossMinor,
+      );
+      if (discountNeedsPermission) {
+        assertAuthorized(actor, { action: 'sales.discount', tenantId: actor.tenantId });
+      }
+
       const saleRes = await client.query<{ id: string }>(
         `INSERT INTO sales.sales (
            tenant_id, branch_id, customer_id, appointment_id, cash_session_id,
-           status, currency, subtotal_minor, discount_minor, tax_minor, total_minor, created_by_user_id
+           status, currency, subtotal_minor, discount_minor, tax_minor, total_minor,
+           manual_discount_reason, created_by_user_id
          )
-         VALUES ($1, $2, $3, $4, $5, 'open', $6, $7, $8, $9, $10, $11)
+         VALUES ($1, $2, $3, $4, $5, 'open', $6, $7, $8, $9, $10, $11, $12)
          RETURNING id`,
         [
           actor.tenantId,
@@ -336,6 +665,7 @@ export async function createSale(
           calculated.discountMinor,
           calculated.taxMinor,
           calculated.totalMinor,
+          calculated.discountMinor > 0 ? (input.discountReason ?? null) : null,
           actor.userId,
         ],
       );
@@ -383,12 +713,18 @@ export async function createSale(
         outcome: 'success',
         requestId: meta.requestId,
         clientIp: meta.clientIp ?? null,
-        metadata: { totalMinor: calculated.totalMinor, currency: calculated.currency },
+        metadata: {
+          totalMinor: calculated.totalMinor,
+          currency: calculated.currency,
+          discountMinor: calculated.discountMinor,
+          discountNeededPermission: discountNeedsPermission,
+          ...(calculated.discountMinor > 0 ? { discountReason: input.discountReason } : {}),
+        },
       });
 
-      return {
+      const result: CreateSaleResult = {
         id: saleId,
-        status: 'open' as const,
+        status: 'open',
         currency: calculated.currency,
         subtotalMinor: calculated.subtotalMinor,
         discountMinor: calculated.discountMinor,
@@ -396,12 +732,24 @@ export async function createSale(
         totalMinor: calculated.totalMinor,
         paidMinor: 0,
       };
+      await storeResponse(client, actor, endpoint, idempotencyKey, payloadHash, 201, result);
+      return { ...result, replayed: false };
     },
   );
 }
 
+interface CaptureResponseBody {
+  readonly paymentId: string;
+  readonly saleStatus: string;
+  readonly paidMinor: number;
+  readonly tipMinor: number;
+  readonly remainingMinor: number;
+}
+
 /**
  * Idempotent payment capture transitioning sale to `paid` when balance is covered (BR-035, SEC-006).
+ * Prepaid methods really consume their instrument: gift cards are debited (BR-056) and membership
+ * credits are consumed (BR-058) in the same transaction as the payment.
  */
 export async function captureSalePayment(
   pool: Pool,
@@ -409,66 +757,40 @@ export async function captureSalePayment(
   saleId: string,
   input: CapturePaymentInput,
   meta: PosCommandMeta,
-): Promise<{
-  readonly paymentId: string;
-  readonly saleStatus: string;
-  readonly paidMinor: number;
-  readonly tipMinor: number;
-  readonly remainingMinor: number;
-  readonly replayed: boolean;
-}> {
+): Promise<CaptureResponseBody & { readonly replayed: boolean }> {
   assertAuthorized(actor, { action: 'sales.write', tenantId: actor.tenantId });
-
-  if (!meta.idempotencyKey || meta.idempotencyKey.length < 8) {
-    throw new AppError('VALIDATION_ERROR', {
-      details: [
-        { field: 'Idempotency-Key', issue: 'Header Idempotency-Key (8-128 chars) is required.' },
-      ],
-    });
-  }
-
+  const idempotencyKey = requireIdempotencyKey(meta);
   const endpoint = `POST /api/v1/sales/${saleId}/payments`;
   const payloadHash = hashPayload(input);
-  const expiresAtIso = new Date(Date.now() + 24 * 3_600_000).toISOString();
 
   return withTenantTransaction(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
-      // 1. Idempotency check
-      const priorRes = await client.query<{
-        payload_hash: string;
-        response_body: {
-          paymentId: string;
-          saleStatus: string;
-          paidMinor: number;
-          tipMinor: number;
-          remainingMinor: number;
-        };
-      }>(
-        `SELECT payload_hash, response_body
-         FROM audit.idempotency_keys
-         WHERE actor_user_id = $1 AND endpoint = $2 AND idempotency_key = $3`,
-        [actor.userId, endpoint, meta.idempotencyKey],
+      // 1. Serialize same-key requests, then replay if already processed
+      const prior = await replayOrLock<CaptureResponseBody>(
+        client,
+        actor,
+        endpoint,
+        idempotencyKey,
+        payloadHash,
       );
-      const prior = priorRes.rows[0];
-      if (prior) {
-        if (prior.payload_hash !== payloadHash) {
-          throw new AppError('IDEMPOTENCY_MISMATCH');
-        }
-        return { ...prior.response_body, replayed: true };
-      }
+      if (prior) return { ...prior, replayed: true };
 
       // 2. Lock sale row FOR UPDATE
       const saleRes = await client.query<{
         status: string;
+        branch_id: string;
+        customer_id: string | null;
+        appointment_id: string | null;
         currency: CurrencyCode;
         total_minor: string;
         paid_minor: string;
         tip_minor: string;
         cash_session_id: string | null;
       }>(
-        `SELECT status, currency, total_minor::text, paid_minor::text, tip_minor::text, cash_session_id
+        `SELECT status, branch_id, customer_id, appointment_id, currency, total_minor::text,
+                paid_minor::text, tip_minor::text, cash_session_id
          FROM sales.sales
          WHERE id = $1
          FOR UPDATE`,
@@ -478,6 +800,7 @@ export async function captureSalePayment(
       if (!sale) {
         throw new AppError('NOT_FOUND');
       }
+      assertBranchAccess(actor, sale.branch_id);
       if (sale.status !== 'open' && sale.status !== 'draft') {
         throw new AppError('CONFLICT', {
           details: [
@@ -507,14 +830,145 @@ export async function captureSalePayment(
         });
       }
 
+      // 3. Cash handling: cash requires an open session of this branch and currency (BR-038)
       const effectiveCashSessionId = input.cashSessionId ?? sale.cash_session_id;
+      if (input.method === 'cash' && !effectiveCashSessionId) {
+        throw new AppError('RULE_VIOLATION', {
+          details: [
+            {
+              field: 'cashSessionId',
+              issue: 'Cash payments require an open cash session (BR-038).',
+            },
+          ],
+        });
+      }
+      if (effectiveCashSessionId) {
+        await assertUsableCashSession(
+          client,
+          effectiveCashSessionId,
+          sale.branch_id,
+          sale.currency,
+        );
+      }
+
+      // 4. Prepaid instruments: lock and validate before inserting the payment
+      let giftCard: { balance: number } | undefined;
+      let membership: { remaining: number } | undefined;
+      if (input.method === 'gift_card' && input.giftCardId) {
+        const gcRes = await client.query<{
+          balance_minor: string;
+          currency: string;
+          status: 'active' | 'redeemed' | 'expired' | 'void';
+          expires_at: Date | null;
+        }>(
+          `SELECT balance_minor::text, currency, status, expires_at
+           FROM sales.gift_cards WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+          [actor.tenantId, input.giftCardId],
+        );
+        const gc = gcRes.rows[0];
+        if (!gc)
+          throw new AppError('NOT_FOUND', {
+            details: [{ field: 'giftCardId', issue: 'Unknown.' }],
+          });
+        if (gc.currency.trim() !== sale.currency) {
+          throw new AppError('RULE_VIOLATION', {
+            details: [
+              { field: 'giftCardId', issue: 'Gift card currency differs from the sale (DB-004).' },
+            ],
+          });
+        }
+        assertGiftCardRedeemable({
+          status: gc.status,
+          balanceMinor: Number(gc.balance_minor),
+          requestedMinor: input.amountMinor,
+          expiresAt: gc.expires_at,
+        });
+        giftCard = { balance: Number(gc.balance_minor) };
+      }
+      if (input.method === 'credit' && input.membershipId) {
+        const mRes = await client.query<{
+          customer_id: string;
+          status: string;
+          remaining_credits: number;
+          currency: string;
+          valid_from: Date;
+          valid_to: Date | null;
+        }>(
+          `SELECT customer_id, status, remaining_credits, currency, valid_from, valid_to
+           FROM crm.client_memberships WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+          [actor.tenantId, input.membershipId],
+        );
+        const m = mRes.rows[0];
+        if (!m)
+          throw new AppError('NOT_FOUND', {
+            details: [{ field: 'membershipId', issue: 'Unknown.' }],
+          });
+        const nowMs = Date.now();
+        const usable =
+          m.status === 'active' &&
+          m.remaining_credits >= 1 &&
+          m.valid_from.getTime() <= nowMs &&
+          (m.valid_to === null || m.valid_to.getTime() > nowMs);
+        if (!usable) {
+          throw new AppError('RULE_VIOLATION', {
+            details: [
+              {
+                field: 'membershipId',
+                issue: 'Membership inactive, expired or without credits (BR-058).',
+              },
+            ],
+          });
+        }
+        if (!sale.customer_id || sale.customer_id !== m.customer_id) {
+          throw new AppError('RULE_VIOLATION', {
+            details: [
+              {
+                field: 'membershipId',
+                issue: 'Membership must belong to the sale customer (BR-058).',
+              },
+            ],
+          });
+        }
+        if (m.currency.trim() !== sale.currency) {
+          throw new AppError('RULE_VIOLATION', {
+            details: [
+              {
+                field: 'membershipId',
+                issue: 'Membership currency differs from the sale (DB-004).',
+              },
+            ],
+          });
+        }
+        // Credits only cover service lines: cumulative credit payments <= service lines total.
+        const capRes = await client.query<{ service_total: string; credit_paid: string }>(
+          `SELECT
+             COALESCE((SELECT SUM(line_total_minor) FROM sales.sale_lines
+                        WHERE sale_id = $1 AND item_type = 'service'), 0)::text AS service_total,
+             COALESCE((SELECT SUM(amount_minor) FROM sales.payments
+                        WHERE sale_id = $1 AND method = 'credit' AND status = 'captured'), 0)::text AS credit_paid`,
+          [saleId],
+        );
+        const cap = capRes.rows[0];
+        if (!cap || Number(cap.credit_paid) + input.amountMinor > Number(cap.service_total)) {
+          throw new AppError('RULE_VIOLATION', {
+            details: [
+              {
+                field: 'amountMinor',
+                issue: 'Membership credits only cover service lines (BR-058).',
+              },
+            ],
+          });
+        }
+        membership = { remaining: m.remaining_credits };
+      }
 
       const payRes = await client.query<{ id: string }>(
         `INSERT INTO sales.payments (
            tenant_id, sale_id, cash_session_id, method, amount_minor, tip_minor,
-           currency, status, provider_ref, idempotency_key, created_by_user_id
+           currency, status, provider_ref, idempotency_key, created_by_user_id,
+           gift_card_id, client_membership_id
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'captured', $8, $9, $10)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'captured', $8, $9, $10, $11, $12)
          RETURNING id`,
         [
           actor.tenantId,
@@ -525,8 +979,10 @@ export async function captureSalePayment(
           input.tipMinor,
           input.currency,
           input.providerRef ?? null,
-          meta.idempotencyKey,
+          scopedStorageKey(actor.userId, endpoint, idempotencyKey),
           actor.userId,
+          input.giftCardId ?? null,
+          input.membershipId ?? null,
         ],
       );
       const paymentId = payRes.rows[0]?.id;
@@ -534,7 +990,44 @@ export async function captureSalePayment(
         throw new AppError('INTERNAL_ERROR');
       }
 
-      // Record cash drawer inflow when paid in cash into an open cash session
+      if (giftCard && input.giftCardId) {
+        const nextBalance = giftCard.balance - input.amountMinor;
+        await client.query(
+          `UPDATE sales.gift_cards
+           SET balance_minor = $3::bigint,
+               status = CASE WHEN $3::bigint = 0 THEN 'redeemed' ELSE status END
+           WHERE tenant_id = $1 AND id = $2`,
+          [actor.tenantId, input.giftCardId, nextBalance],
+        );
+        await client.query(
+          `INSERT INTO sales.gift_card_transactions (
+             tenant_id, gift_card_id, tx_type, amount_minor, currency, idempotency_key, reference_sale_id
+           )
+           VALUES ($1, $2, 'redeem', $3, $4, $5, $6)`,
+          [
+            actor.tenantId,
+            input.giftCardId,
+            input.amountMinor,
+            input.currency,
+            `redeem-${paymentId}`,
+            saleId,
+          ],
+        );
+      }
+
+      if (membership && input.membershipId) {
+        await client.query(
+          `UPDATE crm.client_memberships SET remaining_credits = $3 WHERE tenant_id = $1 AND id = $2`,
+          [actor.tenantId, input.membershipId, membership.remaining - 1],
+        );
+        await client.query(
+          `INSERT INTO crm.client_membership_usages (tenant_id, membership_id, appointment_id, credits_used)
+           VALUES ($1, $2, $3, 1)`,
+          [actor.tenantId, input.membershipId, sale.appointment_id],
+        );
+      }
+
+      // Record cash drawer inflow when paid in cash into the validated open session
       if (input.method === 'cash' && effectiveCashSessionId) {
         await client.query(
           `INSERT INTO sales.cash_movements (
@@ -548,7 +1041,7 @@ export async function captureSalePayment(
             input.amountMinor + input.tipMinor,
             input.currency,
             paymentId,
-            `cash-in-${meta.idempotencyKey}`,
+            `cash-in-${paymentId}`,
             actor.userId,
           ],
         );
@@ -595,41 +1088,36 @@ export async function captureSalePayment(
           method: input.method,
           amountMinor: input.amountMinor,
           tipMinor: input.tipMinor,
+          ...(input.giftCardId ? { giftCardId: input.giftCardId } : {}),
+          ...(input.membershipId ? { membershipId: input.membershipId } : {}),
         },
       });
 
-      const responseBody = {
+      const responseBody: CaptureResponseBody = {
         paymentId,
         saleStatus: nextStatus,
         paidMinor: nextPaid,
         tipMinor: nextTip,
         remainingMinor: totalMinor - nextPaid,
       };
-
-      await client.query(
-        `INSERT INTO audit.idempotency_keys (
-           tenant_id, actor_user_id, endpoint, idempotency_key,
-           payload_hash, response_status, response_body, expires_at
-         )
-         VALUES ($1, $2, $3, $4, $5, 201, $6::jsonb, $7::timestamptz)`,
-        [
-          actor.tenantId,
-          actor.userId,
-          endpoint,
-          meta.idempotencyKey,
-          payloadHash,
-          JSON.stringify(responseBody),
-          expiresAtIso,
-        ],
-      );
-
+      await storeResponse(client, actor, endpoint, idempotencyKey, payloadHash, 201, responseBody);
       return { ...responseBody, replayed: false };
     },
   );
 }
 
+interface RefundResponseBody {
+  readonly refundId: string;
+  readonly saleStatus: 'partially_refunded' | 'refunded';
+  readonly refundedMinor: number;
+}
+
 /**
  * Issues a compensating refund without editing the original payment (BR-036, BR-037, SEC-005 MFA required).
+ *
+ * Rules: idempotent replay; sale must be `paid`/`partially_refunded`; refunds per payment are capped
+ * at the payment amount (tips are not refundable here); cash refunds need an open same-branch
+ * session; gift-card and credit payments cannot be refunded yet (RULE_VIOLATION, see ADR 0004).
  */
 export async function refundSale(
   pool: Pool,
@@ -637,33 +1125,34 @@ export async function refundSale(
   saleId: string,
   input: RefundSaleInput,
   meta: PosCommandMeta,
-): Promise<{
-  readonly refundId: string;
-  readonly saleStatus: 'partially_refunded' | 'refunded';
-  readonly refundedMinor: number;
-}> {
+): Promise<RefundResponseBody & { readonly replayed: boolean }> {
   // SEC-005 & SEC-011: sales.refund is a high-impact action requiring MFA
   assertAuthorized(actor, { action: 'sales.refund', tenantId: actor.tenantId });
-
-  if (!meta.idempotencyKey || meta.idempotencyKey.length < 8) {
-    throw new AppError('VALIDATION_ERROR', {
-      details: [
-        { field: 'Idempotency-Key', issue: 'Header Idempotency-Key (8-128 chars) is required.' },
-      ],
-    });
-  }
+  const idempotencyKey = requireIdempotencyKey(meta);
+  const endpoint = `POST /api/v1/sales/${saleId}/refunds`;
+  const payloadHash = hashPayload(input);
 
   return withTenantTransaction(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
+      const prior = await replayOrLock<RefundResponseBody>(
+        client,
+        actor,
+        endpoint,
+        idempotencyKey,
+        payloadHash,
+      );
+      if (prior) return { ...prior, replayed: true };
+
       const saleRes = await client.query<{
         status: string;
+        branch_id: string;
         currency: CurrencyCode;
         paid_minor: string;
         refunded_minor: string;
       }>(
-        `SELECT status, currency, paid_minor::text, refunded_minor::text
+        `SELECT status, branch_id, currency, paid_minor::text, refunded_minor::text
          FROM sales.sales
          WHERE id = $1
          FOR UPDATE`,
@@ -672,6 +1161,12 @@ export async function refundSale(
       const sale = saleRes.rows[0];
       if (!sale) {
         throw new AppError('NOT_FOUND');
+      }
+      assertBranchAccess(actor, sale.branch_id);
+      if (sale.status !== 'paid' && sale.status !== 'partially_refunded') {
+        throw new AppError('CONFLICT', {
+          details: [{ field: 'status', issue: 'Only paid sales can be refunded (BR-036).' }],
+        });
       }
 
       const paidMinor = Number(sale.paid_minor);
@@ -684,16 +1179,74 @@ export async function refundSale(
         });
       }
 
-      const payRes = await client.query<{ method: string; cash_session_id: string | null }>(
-        `SELECT method, cash_session_id FROM sales.payments WHERE id = $1 AND sale_id = $2`,
+      const payRes = await client.query<{
+        method: string;
+        cash_session_id: string | null;
+        amount_minor: string;
+        status: string;
+      }>(
+        `SELECT method, cash_session_id, amount_minor::text, status
+         FROM sales.payments WHERE id = $1 AND sale_id = $2 FOR UPDATE`,
         [input.paymentId, saleId],
       );
       const payment = payRes.rows[0];
       if (!payment) {
         throw new AppError('NOT_FOUND');
       }
+      if (payment.status !== 'captured') {
+        throw new AppError('CONFLICT', {
+          details: [{ field: 'paymentId', issue: 'Only captured payments can be refunded.' }],
+        });
+      }
+      if (payment.method === 'gift_card' || payment.method === 'credit') {
+        throw new AppError('RULE_VIOLATION', {
+          details: [
+            {
+              field: 'paymentId',
+              issue: 'Refunds of gift card or membership credit payments are not supported yet.',
+            },
+          ],
+        });
+      }
+
+      const prevRes = await client.query<{ total: string }>(
+        `SELECT COALESCE(SUM(amount_minor), 0)::text AS total FROM sales.refunds WHERE payment_id = $1`,
+        [input.paymentId],
+      );
+      if (
+        Number(prevRes.rows[0]?.total ?? '0') + input.amountMinor >
+        Number(payment.amount_minor)
+      ) {
+        throw new AppError('RULE_VIOLATION', {
+          details: [
+            {
+              field: 'amountMinor',
+              issue: 'Refund exceeds the amount of the original payment (BR-036).',
+            },
+          ],
+        });
+      }
 
       const effectiveCashSessionId = input.cashSessionId ?? payment.cash_session_id;
+      if (payment.method === 'cash') {
+        if (!effectiveCashSessionId) {
+          throw new AppError('RULE_VIOLATION', {
+            details: [
+              {
+                field: 'cashSessionId',
+                issue: 'Cash refunds require an open cash session (BR-038).',
+              },
+            ],
+          });
+        }
+        await assertUsableCashSession(
+          client,
+          effectiveCashSessionId,
+          sale.branch_id,
+          sale.currency,
+        );
+      }
+
       const refundRes = await client.query<{ id: string }>(
         `INSERT INTO sales.refunds (
            tenant_id, sale_id, payment_id, cash_session_id, amount_minor,
@@ -709,7 +1262,7 @@ export async function refundSale(
           input.amountMinor,
           sale.currency,
           input.reason,
-          meta.idempotencyKey,
+          scopedStorageKey(actor.userId, endpoint, idempotencyKey),
           actor.userId,
         ],
       );
@@ -732,7 +1285,7 @@ export async function refundSale(
             sale.currency,
             input.reason,
             refundId,
-            `cash-out-${meta.idempotencyKey}`,
+            `cash-out-${refundId}`,
             actor.userId,
           ],
         );
@@ -770,11 +1323,13 @@ export async function refundSale(
         metadata: { refundId, amountMinor: input.amountMinor, reason: input.reason },
       });
 
-      return {
+      const body: RefundResponseBody = {
         refundId,
         saleStatus: nextStatus,
         refundedMinor: nextRefunded,
       };
+      await storeResponse(client, actor, endpoint, idempotencyKey, payloadHash, 201, body);
+      return { ...body, replayed: false };
     },
   );
 }

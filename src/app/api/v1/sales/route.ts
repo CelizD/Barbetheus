@@ -26,11 +26,17 @@ export async function POST(request: Request) {
       });
     }
 
+    const idempotencyKey = request.headers.get('idempotency-key') ?? undefined;
     const created = await createSale(pool, actor, parsed.data, {
       requestId,
+      ...(idempotencyKey ? { idempotencyKey } : {}),
       clientIp: request.headers.get('x-forwarded-for'),
     });
-    return jsonSuccess(created, { requestId, status: 201 });
+    return jsonSuccess(created, {
+      requestId,
+      status: created.replayed ? 200 : 201,
+      headers: created.replayed ? { 'X-Idempotent-Replayed': 'true' } : {},
+    });
   } catch (error) {
     return jsonError(error, { requestId, locale });
   }

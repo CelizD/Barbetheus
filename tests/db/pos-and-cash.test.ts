@@ -15,6 +15,7 @@ import {
 } from '@/modules/iam';
 import { resetEnvCacheForTesting } from '@/shared/config/env';
 import { parseBranchId, parseTenantId, parseUserId } from '@/shared/kernel/ids';
+import { deleteCatalogForTenant, insertCatalogService } from './support/catalog';
 import { insertStaffCredential } from './support/staff-credential';
 
 const TEST_DB_URL =
@@ -136,6 +137,7 @@ describe('Phase 07 T-MONEY / T-CONC / T-DB / T-RLS / T-API: POS Sales, Payments,
     await pool.query('DELETE FROM sales.cash_sessions WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM iam.auth_sessions WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM iam.staff_credentials WHERE tenant_id = $1', [tenantId]);
+    await deleteCatalogForTenant(pool, tenantId);
     await pool.query('DELETE FROM core.branches WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM iam.memberships WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM iam.role_permissions WHERE tenant_id = $1', [tenantId]);
@@ -213,12 +215,19 @@ describe('Phase 07 T-MONEY / T-CONC / T-DB / T-RLS / T-API: POS Sales, Payments,
     expect(openDup.status).toBe(409);
 
     // 2. Create POS sale: 200.00 MXN + 16% exclusive IVA = 232.00 MXN (23200 minor)
+    const serviceVersionId = await insertCatalogService(pool, {
+      tenantId,
+      branchId,
+      name: 'Corte + Barba',
+      priceMinor: 20000,
+    });
     const saleRes = await createSaleRoute(
       new Request('http://localhost:3000/api/v1/sales', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${recepToken}`,
           'x-tenant-id': tenantId,
+          'idempotency-key': `sale-${randomUUID()}`,
           'content-type': 'application/json',
         },
         body: JSON.stringify({
@@ -228,9 +237,8 @@ describe('Phase 07 T-MONEY / T-CONC / T-DB / T-RLS / T-API: POS Sales, Payments,
           lines: [
             {
               itemType: 'service',
-              description: 'Corte + Barba',
+              serviceVersionId,
               quantity: 1,
-              unitPriceMinor: 20000,
               taxRateBps: 1600,
               taxMode: 'exclusive',
             },

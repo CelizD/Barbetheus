@@ -681,6 +681,7 @@ paths:
     get:
       operationId: listServices
       summary: Listar catálogo de servicios con versión vigente (FR-003)
+      description: Requiere `catalog.manage` o `sales.write` (el POS necesita las versiones para cobrar).
       tags:
         - Catalog
       security:
@@ -961,15 +962,35 @@ paths:
     post:
       operationId: createSale
       summary: Crear venta POS con líneas congeladas e invariante FIN-001 (FR-008)
+      description: >
+        Idempotente (cabecera obligatoria). Los precios de servicios se toman del catálogo activo
+        en el servidor (BR-030): `unitPriceMinor` y `description` se ignoran en líneas de servicio.
+        Todo descuento manual exige `discountReason`; por encima del 20 % del bruto exige el permiso
+        `sales.discount` (BR-032). `cashSessionId` debe estar abierta, ser de la misma sucursal y moneda.
       tags:
         - Sales
       security:
         - BearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSaleRequest'
       responses:
+        '200':
+          description: Repetición idempotente; devuelve la venta original (`X-Idempotent-Replayed`)
         '201':
           description: Venta creada
+        '403':
+          description: Descuento mayor al 20 % sin permiso `sales.discount`
+        '409':
+          description: IDEMPOTENCY_MISMATCH (misma clave con otro cuerpo)
+        '422':
+          description: Versión de servicio inactiva/no habilitada, moneda distinta o caja no utilizable
   /sales/{saleId}/payments:
     post:
       operationId: captureSalePayment
@@ -987,7 +1008,20 @@ paths:
             format: uuid
         - $ref: '#/components/parameters/TenantIdHeader'
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      description: >
+        Serializa solicitudes con la misma clave (sin doble cobro). `cash` exige caja abierta de la
+        sucursal. `gift_card` exige `giftCardId` y descuenta el saldo (BR-056); `credit` exige
+        `membershipId`, la membresía del cliente de la venta, y consume 1 crédito solo contra líneas
+        de servicio (BR-058). Propina no permitida con métodos prepago.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CapturePaymentRequest'
       responses:
+        '200':
+          description: Repetición idempotente (`X-Idempotent-Replayed`)
         '201':
           description: Pago capturado
         '409':
@@ -1009,7 +1043,13 @@ paths:
             format: uuid
         - $ref: '#/components/parameters/TenantIdHeader'
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      description: >
+        Idempotente. Solo ventas `paid`/`partially_refunded`; el acumulado por pago no puede superar el
+        monto del pago (la propina no es reembolsable aquí). Reembolsos en efectivo requieren caja abierta
+        de la sucursal. Pagos con tarjeta de regalo o crédito de membresía no son reembolsables todavía.
       responses:
+        '200':
+          description: Repetición idempotente (`X-Idempotent-Replayed`)
         '201':
           description: Reembolso inmutable registrado
         '422':
@@ -1646,6 +1686,57 @@ components:
       schema:
         type: string
   schemas:
+    CreateSaleRequest:
+      type: object
+      required: [branchId, lines]
+      properties:
+        branchId: { type: string, format: uuid }
+        customerId: { type: string, format: uuid }
+        appointmentId: { type: string, format: uuid }
+        cashSessionId: { type: string, format: uuid }
+        currency: { type: string, enum: [MXN, USD], default: MXN }
+        orderDiscountMinor: { type: integer, minimum: 0, default: 0 }
+        discountReason:
+          type: string
+          minLength: 2
+          maxLength: 240
+          description: Obligatorio si hay cualquier descuento manual (BR-032)
+        lines:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [itemType, quantity]
+            properties:
+              itemType: { type: string, enum: [service, product] }
+              serviceVersionId:
+                type: string
+                format: uuid
+                description: Obligatorio para servicios; el precio y nombre salen del catálogo
+              providerResourceId: { type: string, format: uuid }
+              description: { type: string, maxLength: 200, description: Obligatorio para productos }
+              quantity: { type: integer, minimum: 1 }
+              unitPriceMinor:
+                type: integer
+                minimum: 0
+                description: Obligatorio para productos; ignorado en servicios
+              lineDiscountMinor: { type: integer, minimum: 0, default: 0 }
+              taxRateBps: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+              taxMode: { type: string, enum: [exclusive, inclusive], default: exclusive }
+    CapturePaymentRequest:
+      type: object
+      required: [method, amountMinor, currency]
+      properties:
+        method: { type: string, enum: [cash, card_tokenized, transfer, gift_card, credit] }
+        amountMinor: { type: integer, minimum: 1 }
+        tipMinor: { type: integer, minimum: 0, default: 0 }
+        currency: { type: string, enum: [MXN, USD] }
+        cashSessionId: { type: string, format: uuid }
+        providerRef: { type: string, maxLength: 120 }
+        giftCardId:
+          { type: string, format: uuid, description: Solo y obligatorio con method=gift_card }
+        membershipId:
+          { type: string, format: uuid, description: Solo y obligatorio con method=credit }
     TotpCode:
       type: object
       required: [code]

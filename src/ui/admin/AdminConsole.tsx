@@ -39,6 +39,15 @@ interface PosCartLine {
   readonly description: string;
   readonly unitPriceMinor: number;
   readonly taxRateBps: number;
+  /** Present for live catalog services: the server prices the line from this version (BR-030). */
+  readonly serviceVersionId?: string;
+}
+
+interface LiveCatalogService {
+  readonly serviceVersionId: string;
+  readonly name: string;
+  readonly priceMinor: number;
+  readonly branchIds: readonly string[];
 }
 
 interface CommissionRow {
@@ -210,6 +219,7 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
   );
   const [cashOpen, setCashOpen] = useState(true);
   const [submittingPos, setSubmittingPos] = useState(false);
+  const [liveCatalog, setLiveCatalog] = useState<readonly LiveCatalogService[]>([]);
 
   const [commissions, setCommissions] = useState<readonly CommissionRow[]>(INITIAL_COMMISSIONS);
   const [inventory, setInventory] = useState<readonly InventoryRow[]>(INITIAL_INVENTORY);
@@ -306,6 +316,47 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
     });
   }, [fetchImpl, locale]);
 
+  // Live mode: load the real catalog so POS lines carry a service version (server prices them, BR-030)
+  useEffect(() => {
+    if (!liveSession) {
+      setLiveCatalog([]);
+      return;
+    }
+    let cancelled = false;
+    void callBarbetheusApi<
+      readonly {
+        readonly activeVersion: {
+          readonly id: string;
+          readonly price: { readonly amount: number };
+        };
+        readonly name: string;
+        readonly enabledBranchIds: readonly string[];
+      }[]
+    >({
+      path: '/services',
+      method: 'GET',
+      session: liveSession,
+      locale,
+      ...(fetchImpl ? { fetchImpl } : {}),
+    }).then((res) => {
+      if (!cancelled && res.ok && Array.isArray(res.data)) {
+        setCart([]); // demo ticket lines have no catalog version and cannot be charged live
+        setLiveCatalog(
+          res.data.map((svc) => ({
+            serviceVersionId: svc.activeVersion.id,
+            name: svc.name,
+            priceMinor: svc.activeVersion.price.amount,
+            branchIds: svc.enabledBranchIds,
+          })),
+        );
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [liveSession, locale, fetchImpl]);
+
   function handleConnectSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (tenantInput.trim().length >= 8 && tokenInput.trim().length >= 8) {
@@ -381,29 +432,80 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
     setSubmittingPos(true);
     try {
       if (liveSession) {
-        const res = await callBarbetheusApi({
+        const serviceLines = cart.filter((l) => l.serviceVersionId);
+        const branchId =
+          liveSession.branchId ??
+          liveCatalog.find((svc) => svc.serviceVersionId === serviceLines[0]?.serviceVersionId)
+            ?.branchIds[0];
+        if (serviceLines.length !== cart.length || !branchId) {
+          setFeedback({
+            tone: 'warning',
+            text:
+              locale === 'es'
+                ? 'En modo conectado solo se cobran servicios del catálogo real con sucursal activa.'
+                : 'In live mode only real catalog services with an active branch can be charged.',
+          });
+          return;
+        }
+        if (paymentMethod === 'cash') {
+          setFeedback({
+            tone: 'warning',
+            text:
+              locale === 'es'
+                ? 'El cobro en efectivo requiere una sesión de caja abierta en el servidor.'
+                : 'Cash payments require a cash session opened on the server.',
+          });
+          return;
+        }
+        const saleKey = crypto.randomUUID();
+        const saleRes = await callBarbetheusApi<{
+          readonly id: string;
+          readonly totalMinor: number;
+        }>({
           path: '/sales',
           method: 'POST',
           session: liveSession,
           locale,
-          idempotencyKey: `ui-pos-${Date.now()}`,
+          idempotencyKey: `ui-sale-${saleKey}`,
           ...(fetchImpl ? { fetchImpl } : {}),
           body: {
+            branchId,
             currency: 'MXN',
             orderDiscountMinor: 0,
-            lines: cart.map((l) => ({
+            // Prices come from the server catalog (BR-030): only the version id is sent.
+            lines: serviceLines.map((l) => ({
               itemType: 'service',
-              description: l.description,
+              serviceVersionId: l.serviceVersionId,
               quantity: 1,
-              unitPriceMinor: l.unitPriceMinor,
               lineDiscountMinor: 0,
               taxRateBps: l.taxRateBps,
               taxMode: 'exclusive',
             })),
           },
         });
-        if (!res.ok) {
-          setFeedback({ tone: 'danger', text: `${res.errorCode}: ${res.errorMessage}` });
+        if (!saleRes.ok || !saleRes.data) {
+          setFeedback({
+            tone: 'danger',
+            text: `${saleRes.errorCode}: ${saleRes.errorMessage}`,
+          });
+          return;
+        }
+        const payRes = await callBarbetheusApi({
+          path: `/sales/${saleRes.data.id}/payments`,
+          method: 'POST',
+          session: liveSession,
+          locale,
+          idempotencyKey: `ui-pay-${saleKey}`,
+          ...(fetchImpl ? { fetchImpl } : {}),
+          body: {
+            method: paymentMethod,
+            amountMinor: saleRes.data.totalMinor,
+            tipMinor: 0,
+            currency: 'MXN',
+          },
+        });
+        if (!payRes.ok) {
+          setFeedback({ tone: 'danger', text: `${payRes.errorCode}: ${payRes.errorMessage}` });
           return;
         }
       }
@@ -966,23 +1068,47 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
               <div className="bt-split">
                 <div className="bt-card bt-stack">
                   <div className="bt-row">
-                    <button
-                      type="button"
-                      className="bt-btn"
-                      onClick={() =>
-                        setCart((prev) => [
-                          ...prev,
-                          {
-                            id: `line-${Date.now()}`,
-                            description: 'Corte Clásico + Navaja',
-                            unitPriceMinor: 35_000,
-                            taxRateBps: 1_600,
-                          },
-                        ])
-                      }
-                    >
-                      + {t.pos.addService} ({formatMinorMoney(35_000, 'MXN', locale)})
-                    </button>
+                    {liveSession ? (
+                      liveCatalog.map((svc) => (
+                        <button
+                          key={svc.serviceVersionId}
+                          type="button"
+                          className="bt-btn"
+                          onClick={() =>
+                            setCart((prev) => [
+                              ...prev,
+                              {
+                                id: `line-${Date.now()}`,
+                                description: svc.name,
+                                unitPriceMinor: svc.priceMinor,
+                                taxRateBps: 0,
+                                serviceVersionId: svc.serviceVersionId,
+                              },
+                            ])
+                          }
+                        >
+                          + {svc.name} ({formatMinorMoney(svc.priceMinor, 'MXN', locale)})
+                        </button>
+                      ))
+                    ) : (
+                      <button
+                        type="button"
+                        className="bt-btn"
+                        onClick={() =>
+                          setCart((prev) => [
+                            ...prev,
+                            {
+                              id: `line-${Date.now()}`,
+                              description: 'Corte Clásico + Navaja',
+                              unitPriceMinor: 35_000,
+                              taxRateBps: 1_600,
+                            },
+                          ])
+                        }
+                      >
+                        + {t.pos.addService} ({formatMinorMoney(35_000, 'MXN', locale)})
+                      </button>
+                    )}
                   </div>
                   <div className="bt-table-wrap">
                     <table className="bt-table">

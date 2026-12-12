@@ -12,6 +12,7 @@ import { GET as superadminGrantsGet } from '@/app/api/v1/superadmin/support-gran
 import { GET as superadminTenantsGet } from '@/app/api/v1/superadmin/tenants/route';
 import { generateOpaqueSessionToken, hashSessionToken } from '@/modules/iam';
 import type { TenantId, UserId } from '@/shared/kernel/ids';
+import { insertCatalogService } from './support/catalog';
 import { markSessionMfaVerified } from './support/staff-credential';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -120,6 +121,10 @@ describe.skipIf(!RUN_DB_TESTS)(
 
           await client.query(
             'DELETE FROM sales.fiscal_invoices WHERE tenant_id = ANY($1::uuid[])',
+            [createdTenantIds],
+          );
+          await client.query(
+            'DELETE FROM audit.idempotency_keys WHERE tenant_id = ANY($1::uuid[])',
             [createdTenantIds],
           );
           await client.query('DELETE FROM sales.sale_lines WHERE tenant_id = ANY($1::uuid[])', [
@@ -262,19 +267,24 @@ describe.skipIf(!RUN_DB_TESTS)(
     });
 
     it('generates 58mm/80mm ESC/POS thermal receipt and idempotent CFDI 4.0 fiscal invoice for a sale', async () => {
+      const serviceVersionId = await insertCatalogService(pool, {
+        tenantId: tenantA,
+        branchId: branchA,
+        name: 'Corte Premium',
+        priceMinor: 35_000,
+      });
       const saleRes = await salesPost(
         new Request('http://localhost/api/v1/sales', {
           method: 'POST',
-          headers: ownerHeaders(),
+          headers: ownerHeaders(`v13-sale-${randomUUID().slice(0, 8)}`),
           body: JSON.stringify({
             branchId: branchA,
             currency: 'MXN',
             lines: [
               {
                 itemType: 'service',
-                description: 'Corte Premium',
+                serviceVersionId,
                 quantity: 1,
-                unitPriceMinor: 35_000,
                 taxRateBps: 1600,
                 taxMode: 'inclusive',
               },

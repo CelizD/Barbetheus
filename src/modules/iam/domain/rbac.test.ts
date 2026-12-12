@@ -175,4 +175,13 @@ describe('IAM RBAC, MFA, reauth, and session security (SEC-002..SEC-005)', () =>
     expect(truncateIpAddress('2001:db8:85a3:0:0:8a2e:370:7334')).toBe('2001:db8:85a3::/48');
     expect(truncateIpAddress(null)).toBeNull();
   });
+
+  it('grants the manual-discount override only to owner, admin and manager (BR-032)', () => {
+    for (const role of ['owner', 'admin', 'manager'] as const) {
+      expect(ROLE_PERMISSION_TEMPLATES[role]).toContain('sales.discount');
+    }
+    for (const role of ['receptionist', 'barber', 'customer', 'volantius_support'] as const) {
+      expect(ROLE_PERMISSION_TEMPLATES[role]).not.toContain('sales.discount');
+    }
+  });
 });

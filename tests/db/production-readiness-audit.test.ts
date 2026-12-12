@@ -210,7 +210,7 @@ describe('Phase 16 Production Readiness Audit: Global T-RLS Sweep, T-E2E Golden 
     );
     const branchId = parseBranchId(branch.id);
 
-    await createService(
+    const created = await createService(
       pool,
       actor,
       {
@@ -269,16 +269,15 @@ describe('Phase 16 Production Readiness Audit: Global T-RLS Sweep, T-E2E Golden 
         lines: [
           {
             itemType: 'service',
-            description: 'Corte Piloto v1',
+            serviceVersionId: created.activeVersion.id,
             quantity: 1,
-            unitPriceMinor: 40_000,
             lineDiscountMinor: 0,
             taxRateBps: 0,
             taxMode: 'exclusive',
           },
         ],
       },
-      { requestId: createRequestId() },
+      { requestId: createRequestId(), idempotencyKey: `e2e-sale-${randomUUID().slice(0, 8)}` },
     );
 
     await captureSalePayment(

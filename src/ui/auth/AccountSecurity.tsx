@@ -36,6 +36,7 @@ const COPY = {
     failed: 'No se pudo completar la operación.',
     reauthNeeded: 'Confirma tu contraseña primero (paso 1).',
     backWorkspace: 'Volver a mi estación',
+    billing: 'Plan y facturación',
   },
   en: {
     title: 'Account security',
@@ -66,6 +67,7 @@ const COPY = {
     failed: 'The operation could not be completed.',
     reauthNeeded: 'Confirm your password first (step 1).',
     backWorkspace: 'Back to my workspace',
+    billing: 'Plan & billing',
   },
 } as const;
 
@@ -317,6 +319,9 @@ export function AccountSecurity({
               ) : null}
             </div>
 
+            <Link href="/billing" className="bt-link">
+              {t.billing}
+            </Link>
             <Link href={dashboard} className="bt-link">
               {t.backWorkspace}
             </Link>

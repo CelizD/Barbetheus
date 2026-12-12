@@ -27,4 +27,5 @@
 
 - Decisiones de producto que **requieren confirmación**: duración del trial (14 d), gracia (7 d), retención (90 d) y precios del catálogo (valores ya existentes en el repositorio).
 - El cron corre una vez al día: un trial vencido se bloquea al instante (regla efectiva), pero el estado persistido y su evento se registran en la siguiente ejecución.
+- UI: `/billing` (`BillingPanel`) muestra plan, estado efectivo, uso vs. límites, avisos de gracia/suspensión (datos conservados), catálogo de planes, checkout/portal (solo redirige a URLs `https:`) y cancelación con confirmación para tenants sin suscripción de proveedor. Pide MFA/reautenticación enlazando a `/security`.
 - Pendiente: facturación fiscal (CFDI) de la suscripción SaaS, Mercado Pago, reintentos/dunning por correo, purga al vencer la retención.

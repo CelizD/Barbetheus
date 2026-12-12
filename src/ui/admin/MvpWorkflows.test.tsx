@@ -605,3 +605,115 @@ describe('cash safety edge cases', () => {
     expect(button('Registrar cobro único')).toHaveProperty('disabled', true);
   });
 });
+
+describe('optional customer fields and failure paths', () => {
+  it('shows missing customer data and empty history without exposing other records', async () => {
+    const minimal = {
+      ...customer,
+      email: null,
+      phone: null,
+      preferredResourceId: null,
+      preferredBarber: null,
+    };
+    api.mockImplementation(async (route: string) => {
+      if (route === 'mvp/customers/search') return { items: [minimal], nextCursor: null };
+      if (route === 'mvp/customers/barbers') return [];
+      return {
+        ...detail,
+        ...minimal,
+        appointments: [],
+        notes: [],
+        nextHistoryCursor: null,
+      };
+    });
+    render(<MvpCustomers />);
+    await screen.findByRole('button', { name: /Ana/ });
+    expect(screen.getByText(/Sin teléfono/)).toBeTruthy();
+    expect(screen.getByText(/Sin barbero preferido/)).toBeTruthy();
+    click(/Ana/);
+    await screen.findByText('No hay citas registradas.');
+    expect(screen.getByText('Sin notas.')).toBeTruthy();
+    expect(screen.getAllByText('No registrado')).toHaveLength(2);
+    click('Editar ficha');
+    expect(button('Guardar')).toHaveProperty('disabled', true);
+    click('Cancelar');
+    expect(screen.getByText('No hay citas registradas.')).toBeTruthy();
+  });
+  it('reports public availability errors instead of allowing an invalid reservation', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response('{"error":{"message":"Temporarily closed"}}', { status: 403 }),
+      );
+    vi.stubGlobal('fetch', fetcher);
+    render(
+      <MvpPublicBooking
+        slug="shop"
+        name="Barbería"
+        policy="Política"
+        timeZone={timeZone}
+        services={[service]}
+      />,
+    );
+    change('Servicio', 's1');
+    change('Fecha', date);
+    submit('Consultar horarios');
+    await screen.findByText('No hay disponibilidad.');
+    submit('Consultar horarios');
+    await screen.findByText('Temporarily closed');
+    expect(screen.queryByRole('button', { name: 'Confirmar reserva' })).toBeNull();
+  });
+  it('refuses inappropriate calendar roles and empty availability', async () => {
+    api.mockResolvedValueOnce({ role: 'barber' });
+    const result = render(<MvpAgenda expectedRole="owner" />);
+    await screen.findByText('No tienes permiso para esta agenda.');
+    result.unmount();
+    api.mockImplementation(async (route: string) => {
+      if (route.startsWith('availability?')) return [];
+      return {
+        branchId: 'branch',
+        timeZone,
+        date,
+        role: 'owner',
+        appointments: [],
+        services: [service],
+      };
+    });
+    render(<MvpAgenda expectedRole="owner" />);
+    await screen.findByRole('button', { name: 'Nueva cita' });
+    click('Nueva cita');
+    change('Servicio', 's1');
+    submit('Buscar horarios');
+    await screen.findByText('No hay horarios disponibles.');
+    click('Cerrar formulario');
+    expect(screen.queryByRole('button', { name: 'Guardar cita' })).toBeNull();
+  });
+});
+
+describe('commission visibility and optional values', () => {
+  it('renders an existing rate, allows cancellation, and reports save rejection', async () => {
+    api.mockImplementation(async (route: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') throw new Error('Version conflict');
+      return {
+        month: '2026-12',
+        timeZone,
+        currency: 'MXN',
+        role: 'owner',
+        totals: [],
+        rates: [{ resourceId: 'b1', barber: 'Luis', rateBps: 5000, currency: 'MXN', version: 1 }],
+      };
+    });
+    render(<MvpCommissions />);
+    await screen.findByRole('button', { name: 'Configurar' });
+    click('Configurar');
+    expect(screen.getByLabelText('Porcentaje')).toHaveProperty('value', '50.00');
+    click('Cancelar');
+    expect(screen.queryByRole('button', { name: 'Guardar tasa' })).toBeNull();
+    click('Configurar');
+    change('Porcentaje', '0');
+    submit('Guardar tasa');
+    await screen.findByText('Version conflict');
+    sent('mvp/commissions', { rateBps: 0, expectedVersion: 1 });
+  });
+});

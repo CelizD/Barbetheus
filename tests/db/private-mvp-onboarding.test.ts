@@ -5,6 +5,7 @@ import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/cl
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { readMvpSettings, writeMvpSettings, upsertTenantSubscription } from '@/modules/core';
 import { saveMvpService, listMvpCatalog } from '@/modules/catalog';
+import { createMvpCustomer, updateMvpCustomer, readMvpCustomer, searchMvpCustomers, listMvpPreferredBarbers, addMvpCustomerNote, resolveBookingCustomer } from '@/modules/crm';
 import { searchAvailability, publicAvailability, reserveGuest, readMvpAgenda, transitionAppointmentStatus } from '@/modules/booking';
 import { FixedClock } from '@/shared/kernel/time';
 import { parseBranchId } from '@/shared/kernel/ids';
@@ -63,6 +64,7 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
           'booking.appointment_items',
           'booking.appointments',
           'booking.public_rate_buckets',
+          'crm.notes',
           'crm.customers',
           'catalog.barber_profiles',
           'catalog.resource_skills',
@@ -330,6 +332,47 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
       const bookingOwner = {...settingsOwner,permissions:new Set([...settingsOwner.permissions,'booking.write'])};
       await transitionAppointmentStatus(pool,bookingOwner,appointmentId,'cancelled',{requestId:meta.requestId,reason:'Synthetic test',expectedVersion:linked.rows[0]?.version});
       expect((await pool.query("SELECT id FROM messaging.messages WHERE tenant_id=$1 AND appointment_id=$2 AND status='queued'",[a.tenantId,appointmentId])).rowCount).toBe(1);
+
+      // MVP-06: reuse the public guest record, isolate profiles and protect concurrent writes.
+      const crmOwner={...settingsOwner,permissions:new Set(['customer.read','customer.write'])};
+      const crmReception={...crmOwner,userId:parseUserId(reception.userId),role:'receptionist' as const};
+      const crmBarber={...crmOwner,userId:parseUserId(first.userId),role:'barber' as const};
+      const otherOwner={...crmOwner,tenantId:parseTenantId(b.tenantId),userId:parseUserId(b.ownerUserId),branchId:parseBranchId(bBranch.id)};
+      const crmMeta=()=>({requestId:meta.requestId,idempotencyKey:randomUUID()});
+      const guestId=String(linked.rows[0]?.customer_id);
+      expect((await readMvpCustomer(pool,crmOwner,guestId)).appointments.map(row=>row.id)).toContain(appointmentId);
+      const repeatGuest=await withTenantTransaction(pool,{tenantId:parseTenantId(a.tenantId),userId:parseUserId(a.ownerUserId)},client=>resolveBookingCustomer(client,a.tenantId,{name:'Synthetic Guest',email:guest.customerEmail.toUpperCase(),phone:'555-000-1234'}));
+      expect(repeatGuest).toBe(guestId);
+      const profile={fullName:'Synthetic Manual',email:`manual-${suffix}@example.test`,phone:'+52 555 001 2345',preferredResourceId:resource};
+      const createMeta=crmMeta();
+      const sameRequest=await Promise.all([createMvpCustomer(pool,crmOwner,profile,createMeta),createMvpCustomer(pool,crmOwner,profile,createMeta)]);
+      expect(sameRequest[0].id).toBe(sameRequest[1].id);
+      const customer=sameRequest[0];
+      await expect(createMvpCustomer(pool,crmOwner,{...profile,email:profile.email.toUpperCase(),phone:'525550012345'},crmMeta())).rejects.toThrow('CONFLICT');
+      await expect(createMvpCustomer(pool,crmOwner,{...profile,fullName:'changed'},createMeta)).rejects.toThrow('IDEMPOTENCY_MISMATCH');
+      expect((await searchMvpCustomers(pool,crmReception,{query:'555-001-2345'})).items.map(row=>row.id)).toContain(customer.id);
+      expect((await listMvpPreferredBarbers(pool,crmReception)).map(row=>row.id)).toContain(resource);
+      expect((await searchMvpCustomers(pool,otherOwner,{query:profile.email})).items).toEqual([]);
+      await expect(readMvpCustomer(pool,otherOwner,customer.id)).rejects.toThrow('NOT_FOUND');
+      await expect(createMvpCustomer(pool,otherOwner,profile,crmMeta())).rejects.toThrow('NOT_FOUND');
+      await expect(readMvpCustomer(pool,crmBarber,customer.id)).rejects.toThrow('FORBIDDEN');
+      expect((await withTenantTransaction(pool,{tenantId:parseTenantId(a.tenantId),userId:parseUserId(first.userId)},client=>client.query('SELECT id FROM crm.customers'))).rowCount).toBe(0);
+      const updated=await updateMvpCustomer(pool,crmReception,customer.id,{...profile,fullName:'Synthetic Updated',expectedVersion:customer.version},crmMeta());
+      expect(updated.version).toBe(customer.version+1);
+      await expect(updateMvpCustomer(pool,crmOwner,customer.id,{...profile,expectedVersion:customer.version},crmMeta())).rejects.toThrow('CONFLICT');
+      await expect(updateMvpCustomer(pool,otherOwner,customer.id,{...profile,expectedVersion:updated.version},crmMeta())).rejects.toThrow('NOT_FOUND');
+      const note={body:'Synthetic preferred cut',purpose:'service_preference' as const,visibility:'staff' as const};
+      const noteMeta=crmMeta();
+      const firstNote=await addMvpCustomerNote(pool,crmReception,customer.id,note,noteMeta);
+      expect((await addMvpCustomerNote(pool,crmReception,customer.id,note,noteMeta)).id).toBe(firstNote.id);
+      await addMvpCustomerNote(pool,crmOwner,customer.id,{...note,body:'Synthetic private note',visibility:'manager_only'},crmMeta());
+      await expect(addMvpCustomerNote(pool,crmReception,customer.id,{...note,visibility:'manager_only'},crmMeta())).rejects.toThrow('FORBIDDEN');
+      await expect(addMvpCustomerNote(pool,otherOwner,customer.id,note,crmMeta())).rejects.toThrow('NOT_FOUND');
+      expect((await readMvpCustomer(pool,crmReception,customer.id)).notes).toHaveLength(1);
+      expect((await readMvpCustomer(pool,crmOwner,customer.id)).notes).toHaveLength(2);
+      const guestProfile=await readMvpCustomer(pool,crmOwner,guestId);
+      await updateMvpCustomer(pool,crmOwner,guestId,{fullName:guestProfile.fullName,email:`new-guest-${suffix}@example.test`,phone:guestProfile.phone,preferredResourceId:null,expectedVersion:guestProfile.version},crmMeta());
+      expect((await pool.query("SELECT id FROM messaging.messages WHERE tenant_id=$1 AND appointment_id=$2 AND status='queued'",[a.tenantId,appointmentId])).rowCount).toBe(0);
       await writeMvpSettings(pool,settingsOwner,{action:'public_booking',enabled:false},meta.requestId);
       await expect(publicAvailability(pool,slug,{serviceId:service,date:day},null)).rejects.toThrow('NOT_FOUND');
 

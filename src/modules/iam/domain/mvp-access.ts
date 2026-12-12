@@ -26,6 +26,7 @@ export function assertMvpRequestRole(actor: VerifiedActorContext, path: string, 
     throw new AppError('FORBIDDEN');
   }
   if (path === '/api/v1/mvp/agenda' && method === 'GET') return;
+  if (/^\/api\/v1\/mvp\/customers(?:\/|$)/.test(path)) return;
   if (/^\/api\/v1\/(appointments|availability|customers|sales|cash-sessions|services)(?:\/|$)/.test(path)) {
     return;
   }

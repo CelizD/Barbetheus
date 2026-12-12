@@ -22,6 +22,8 @@ describe('MVP product profile (MVP-01, ADR-0015)', () => {
     '/api/v1/services',
     '/api/v1/appointments/a/cancel',
     '/api/v1/customers/a/anonymize',
+    '/api/v1/mvp/customers/search',
+    '/api/v1/mvp/customers/a/notes',
     '/api/v1/sales/a/refunds',
     '/api/v1/reports',
     '/api/v1/public/my-barber/catalog',
@@ -52,6 +54,7 @@ describe('MVP product profile (MVP-01, ADR-0015)', () => {
     '/api/v1/bookings/deposit-policy',
     '/api/v1/sales/a/fiscal-invoice',
     '/api/v1/customers/a/loyalty',
+    '/api/v1/customers',
     '/api/v1/sync/push',
     '/api/v1/unknown-future-endpoint',
   ])('rejects deferred and unreviewed routes: %s', (path) => {

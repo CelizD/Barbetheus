@@ -691,6 +691,140 @@ paths:
           description: Cita cancelada
         '409':
           description: INVALID_STATE_TRANSITION
+  /mvp/customers:
+    post:
+      operationId: createMvpCustomer
+      summary: Alta manual sin duplicar contactos activos (dueño o recepción, perfil MVP)
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MvpCustomerContact'
+      responses:
+        '201':
+          description: Ficha creada o reintento idempotente
+        '409':
+          description: Contacto duplicado o clave ya usada con otro contenido
+  /mvp/customers/search:
+    post:
+      operationId: searchMvpCustomers
+      summary: Buscar por nombre, correo o teléfono sin PII en URL
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                query: { type: string, maxLength: 120 }
+                after: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Hasta 50 fichas y nextCursor
+  /mvp/customers/barbers:
+    get:
+      operationId: listMvpPreferredBarbers
+      summary: Barberos activos del negocio
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Lista de IDs y nombres de barberos activos
+  /mvp/customers/{customerId}:
+    parameters:
+      - name: customerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - $ref: '#/components/parameters/TenantIdHeader'
+    get:
+      operationId: readMvpCustomer
+      summary: Ficha, historial y notas visibles según rol
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: before
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Ficha con citas paginadas y últimas 100 notas
+        '404':
+          description: Ficha no encontrada en el negocio
+    patch:
+      operationId: updateMvpCustomer
+      summary: Editar ficha con versión esperada y control de duplicados
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, email, phone, preferredResourceId, expectedVersion]
+              additionalProperties: false
+              properties:
+                fullName: { type: string, minLength: 1, maxLength: 120 }
+                email: { type: [string, 'null'], format: email, maxLength: 254 }
+                phone: { type: [string, 'null'], maxLength: 25 }
+                preferredResourceId: { type: [string, 'null'], format: uuid }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Ficha actualizada
+        '409':
+          description: Versión obsoleta, contacto duplicado o clave incompatible
+  /mvp/customers/{customerId}/notes:
+    post:
+      operationId: addMvpCustomerNote
+      summary: Añadir nota con finalidad y visibilidad explícitas
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [body, purpose, visibility]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 1000 }
+                purpose: { enum: [service_preference, operational] }
+                visibility: { enum: [staff, manager_only] }
+      responses:
+        '201':
+          description: Nota registrada
+        '403':
+          description: Visibilidad no autorizada
   /customers:
     get:
       operationId: searchCustomers
@@ -1751,6 +1885,20 @@ components:
       schema:
         type: string
   schemas:
+    MvpCustomerContact:
+      type: object
+      additionalProperties: false
+      required: [fullName, email, phone, preferredResourceId]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        email: { type: [string, 'null'], format: email, maxLength: 254 }
+        phone: { type: [string, 'null'], maxLength: 25 }
+        preferredResourceId: { type: [string, 'null'], format: uuid }
+      anyOf:
+        - properties:
+            email: { type: string }
+        - properties:
+            phone: { type: string }
     ApiMeta:
       type: object
       required: [requestId]

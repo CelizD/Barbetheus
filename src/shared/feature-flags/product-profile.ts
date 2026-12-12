@@ -19,6 +19,7 @@ const MVP_API_PATHS: readonly RegExp[] = [
   /^\/api\/v1\/services(?:\/[^/]+\/versions)?$/,
   /^\/api\/v1\/staff$/,
   /^\/api\/v1\/mvp\/(settings|catalog|agenda)$/,
+  /^\/api\/v1\/mvp\/customers(?:\/(?:search|barbers|[^/]+(?:\/notes)?))?$/,
   /^\/api\/v1\/availability$/,
   /^\/api\/v1\/appointments(?:\/blocks|\/[^/]+\/(cancel|reschedule|status))?$/,
   /^\/api\/v1\/customers(?:\/[^/]+\/(consents|anonymize|export))?$/,
@@ -42,6 +43,8 @@ export function isMvpRouteAvailable(pathname: string, method: string): boolean {
   const path = pathname.replace(/\/+$/, '') || '/';
 
   if (/^\/api\/v1(?:\/|$)/.test(path)) {
+    // Legacy customer intake bypasses the MVP duplicate controls.
+    if (path === '/api/v1/customers') return false;
     // A single existing location remains readable. Do not create more locations in MVP.
     if (path === '/api/v1/branches') return method === 'GET' || method === 'HEAD';
     if (/^\/api\/v1\/(services(?:\/.*)?|branches\/[^/]+\/(hours|closures|resources))$/.test(path) && !['GET', 'HEAD'].includes(method)) return false;

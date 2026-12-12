@@ -524,7 +524,7 @@ export async function confirmAppointment(
             input.endAt,
             meta.publicSlug ? null : actor.userId,
             customerId,
-            Boolean(mvpEnabled() && input.customerEmail && input.notifyEmail),
+            Boolean(mvpEnabled() && customerId && input.customerEmail && input.notifyEmail),
           ],
         );
         const apt = aptRes.rows[0];

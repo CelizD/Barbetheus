@@ -745,7 +745,10 @@ describe('MVP-08 reporting screen', () => {
       completed: 1,
       clientsAttended: 1,
       completedWithoutClient: 0,
-      statuses: [{ status: 'completed', count: 1 }, { status: 'confirmed', count: 1 }],
+      statuses: [
+        { status: 'completed', count: 1 },
+        { status: 'confirmed', count: 1 },
+      ],
       daily: [{ date, count: 2 }],
     },
     financial: [

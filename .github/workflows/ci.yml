@@ -41,32 +41,6 @@ jobs:
       - name: Check formatting
         run: pnpm format:check
 
-      - name: Diagnostic formatting output (temporary, does not bypass gate)
-        if: failure()
-        run: |
-          set +e
-          pnpm exec prettier --write .
-          node --input-type=commonjs <<'NODE'
-          const fs = require('node:fs');
-          const cp = require('node:child_process');
-          const names = cp.execFileSync('git',['diff','--name-only','-z']).toString('utf8').split('\0').filter(Boolean);
-          for (const name of names) {
-            const packed=fs.readFileSync(name).toString('base64');
-            console.log('M8FILE '+name+' '+packed.length);
-            for(let i=0;i<packed.length;i+=3000) console.log('M8CHUNK '+i+' '+packed.slice(i,i+3000));
-            console.log('M8END '+name);
-          }
-          NODE
-          echo M8TYPECHECK
-          pnpm typecheck
-          echo M8LINT
-          pnpm lint
-          echo M8OPENAPI
-          pnpm openapi:validate
-          echo M8TESTS
-          pnpm test:ci
-          exit 1
-
       - name: Run linter & module boundary checks
         run: pnpm lint
 

@@ -43,7 +43,9 @@ function FinancialTable({
       <h3>{title}</h3>
       <div className="overflow-x-auto">
         <table className="w-full text-left">
-          <caption className="sr-only">{title} — {currency}</caption>
+          <caption className="sr-only">
+            {title} — {currency}
+          </caption>
           <thead>
             <tr>
               <th scope="col">Nombre</th>
@@ -57,16 +59,14 @@ function FinancialTable({
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <th scope="row">{kind === 'methods' ? paymentLabels[row.id] ?? row.name : row.name}</th>
+                <th scope="row">
+                  {kind === 'methods' ? (paymentLabels[row.id] ?? row.name) : row.name}
+                </th>
                 <td>{row.salesCount}</td>
                 <td>{formatMinorExact(row.serviceMinor, currency)}</td>
                 <td>{formatMinorExact(row.tipMinor, currency)}</td>
-                {kind === 'barbers' && (
-                  <td>{formatMinorExact(row.commissionMinor, currency)}</td>
-                )}
-                {kind === 'methods' && (
-                  <td>{formatMinorExact(row.collectedMinor, currency)}</td>
-                )}
+                {kind === 'barbers' && <td>{formatMinorExact(row.commissionMinor, currency)}</td>}
+                {kind === 'methods' && <td>{formatMinorExact(row.collectedMinor, currency)}</td>}
               </tr>
             ))}
           </tbody>

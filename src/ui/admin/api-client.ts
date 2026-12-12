@@ -1,6 +1,7 @@
 export interface AdminSessionCredentials {
   readonly tenantId: string;
-  readonly bearerToken: string;
+  /** Optional: browser sessions authenticate with the HttpOnly cookie instead. */
+  readonly bearerToken?: string;
   readonly branchId?: string;
 }
 
@@ -29,7 +30,9 @@ export async function callBarbetheusApi<T>(params: {
 }): Promise<ApiCallResult<T>> {
   const fetcher = params.fetchImpl ?? fetch;
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${params.session.bearerToken}`,
+    ...(params.session.bearerToken
+      ? { Authorization: `Bearer ${params.session.bearerToken}` }
+      : {}),
     'X-Tenant-Id': params.session.tenantId,
     'Accept-Language': params.locale,
   };
@@ -49,6 +52,7 @@ export async function callBarbetheusApi<T>(params: {
   try {
     const res = await fetcher(`/api/v1${params.path}`, {
       method: params.method,
+      credentials: 'same-origin',
       headers,
       ...(params.body !== undefined ? { body: JSON.stringify(params.body) } : {}),
     });

@@ -120,8 +120,19 @@ paths:
         (responder TOTP en `/iam/mfa/verify`), `enrollment_required` (enrolar TOTP) o `not_required`.
         La sesión NUNCA nace con MFA verificado (SEC-005). Los roles de sucursal quedan fijados a la
         sucursal de su credencial (SEC-002).
+
+        Con la cabecera `X-Session-Delivery: cookie` (navegadores) el token viaja solo en la cookie
+        `bt_session` (HttpOnly, SameSite=Strict, Secure en HTTPS) y se OMITE del cuerpo; los clientes
+        de API sin esa cabecera reciben `sessionToken` y usan `Authorization: Bearer`.
       tags:
         - IAM
+      parameters:
+        - name: X-Session-Delivery
+          in: header
+          required: false
+          schema:
+            type: string
+            enum: [cookie]
       responses:
         '200':
           description: Sesión creada
@@ -133,9 +144,11 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [sessionToken, tenantId, userId, roleCode, redirectPath, mfaState]
+                    required: [tenantId, userId, roleCode, redirectPath, mfaState]
                     properties:
-                      sessionToken: { type: string }
+                      sessionToken:
+                        type: string
+                        description: Ausente cuando `X-Session-Delivery` es `cookie`.
                       tenantId: { type: string, format: uuid }
                       userId: { type: string, format: uuid }
                       branchId: { type: [string, 'null'], format: uuid }
@@ -150,6 +163,41 @@ paths:
           description: Credenciales inválidas
         '429':
           description: Límite por IP (30/15 min) o correo (10/15 min) superado, o cuenta bloqueada 15 min tras 5 fallos; ver `Retry-After`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /iam/logout:
+    post:
+      operationId: logoutStaff
+      summary: Cerrar sesión y revocarla en servidor; `scope=all` revoca todas las sesiones del usuario (SEC-001)
+      description: >
+        Idempotente: un token desconocido, vencido o ya revocado no revoca nada y no revela nada.
+        Siempre expira la cookie `bt_session`. Con cookie exige `Origin` del mismo origen (CSRF).
+      tags:
+        - IAM
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope:
+                  type: string
+                  enum: [current, all]
+                  default: current
+      responses:
+        '200':
+          description: Sesión(es) revocada(s); `data.revokedCount` indica cuántas
+        '400':
+          description: scope inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Origin ausente o de otro origen (CSRF)
           content:
             application/json:
               schema:
@@ -1503,6 +1551,8 @@ paths:
     post:
       operationId: provisionTenantOnboarding
       summary: Alta autoservicio de barbería con tenant, roles RBAC, sucursal y primer servicio
+      description: >
+        Acepta la cabecera `X-Session-Delivery: cookie` igual que `/iam/login` (sesión de 8 h solo en cookie HttpOnly).
       tags:
         - IAM
       responses:

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
 import { getMessages } from '@/shared/i18n/messages';
 import { PwaRegistrar } from '@/ui/pwa/PwaRegistrar';
@@ -10,7 +11,9 @@ export const metadata: Metadata = {
   manifest: '/manifest.webmanifest',
 };
 
-export default function RootLayout({ children }: { readonly children: ReactNode }) {
+export default async function RootLayout({ children }: { readonly children: ReactNode }) {
+  // Reading request headers opts every page into dynamic rendering so Next can stamp the CSP nonce.
+  await headers();
   const t = getMessages('es');
 
   return (

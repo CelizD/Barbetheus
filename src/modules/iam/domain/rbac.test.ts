@@ -10,6 +10,8 @@ import {
   type VerifiedActorContext,
 } from './rbac';
 import {
+  SESSION_COOKIE_NAME,
+  buildClearedSessionCookieHeader,
   buildSessionCookieHeader,
   extractSessionToken,
   generateOpaqueSessionToken,
@@ -168,8 +170,13 @@ describe('IAM RBAC, MFA, reauth, and session security (SEC-002..SEC-005)', () =>
 
     const cookieHeader = buildSessionCookieHeader(token, { maxAgeSeconds: 3600, secure: true });
     expect(cookieHeader).toContain('HttpOnly');
-    expect(cookieHeader).toContain('SameSite=Lax');
+    expect(cookieHeader).toContain('SameSite=Strict');
     expect(cookieHeader).toContain('Secure');
+
+    const cleared = buildClearedSessionCookieHeader({ secure: true });
+    expect(cleared).toContain('Max-Age=0');
+    expect(cleared).toContain('HttpOnly');
+    expect(cleared.startsWith(`${SESSION_COOKIE_NAME}=;`)).toBe(true);
 
     expect(truncateIpAddress('203.0.113.42, 10.0.0.1')).toBe('203.0.113.0/24');
     expect(truncateIpAddress('2001:db8:85a3:0:0:8a2e:370:7334')).toBe('2001:db8:85a3::/48');

@@ -67,7 +67,6 @@ describe('LoginFlow (WCAG 2.2 AA email+password role login & real TOTP MFA)', ()
         displayName: 'Ana Dueña',
         businessName: 'Barbería Norte',
         slug: 'barberia-norte',
-        sessionToken: 'tok-owner-123456',
         redirectPath: '/admin',
         mfaState: 'challenge',
       },
@@ -103,9 +102,14 @@ describe('LoginFlow (WCAG 2.2 AA email+password role login & real TOTP MFA)', ()
       expect(screen.getByText('Sesión verificada')).toBeInTheDocument();
     });
     expect(screen.getByText('Acceso verificado')).toBeInTheDocument();
-    expect(window.sessionStorage.getItem('barbetheus_active_session_v1')).toContain(
-      'tok-owner-123456',
-    );
+    // Browser sessions travel as an HttpOnly cookie: no credential is ever stored by scripts.
+    const stored = window.sessionStorage.getItem('barbetheus_active_session_v1') ?? '';
+    expect(stored).toContain('barberia-norte');
+    expect(stored).not.toContain('bearerToken');
+    const loginCall = fetchSpy.mock.calls[0];
+    expect((loginCall?.[1] as RequestInit).headers).toMatchObject({
+      'X-Session-Delivery': 'cookie',
+    });
     const verifyCall = fetchSpy.mock.calls[1];
     expect(verifyCall?.[0]).toBe('/api/v1/iam/mfa/verify');
     expect(JSON.parse(String((verifyCall?.[1] as RequestInit).body))).toEqual({ code: '654321' });

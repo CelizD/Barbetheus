@@ -3,6 +3,7 @@ import {
   authenticateStaffByEmailPassword,
   staffLoginSchema,
 } from '@/modules/iam/application/staff-auth-service';
+import { deliverSession } from '@/modules/iam/application/session-delivery';
 import { clientIpFromHeaders } from '@/modules/iam/application/rate-limit';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
@@ -30,7 +31,8 @@ export async function POST(request: Request) {
     const result = await authenticateStaffByEmailPassword(pool, parsed.data, {
       clientIp: clientIpFromHeaders(request.headers),
     });
-    return jsonSuccess(result, { requestId });
+    const delivered = deliverSession(request, result);
+    return jsonSuccess(delivered.body, { requestId, headers: delivered.headers });
   } catch (error) {
     return jsonError(error, { requestId, locale });
   }

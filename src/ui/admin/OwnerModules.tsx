@@ -809,13 +809,12 @@ export function OwnerModules({
               const roleLabel: StaffMemberRow['role'] =
                 newStaffRole === 'receptionist' ? 'Recepcionista' : 'Barbero';
 
-              if (session?.tenantId && session.bearerToken && session.branchId) {
+              if (session?.tenantId && session.branchId) {
                 try {
                   const res = await fetch('/api/v1/staff', {
                     method: 'POST',
                     headers: {
                       'Content-Type': 'application/json',
-                      Authorization: `Bearer ${session.bearerToken}`,
                       'X-Tenant-Id': session.tenantId,
                     },
                     body: JSON.stringify({

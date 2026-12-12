@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Badge } from '@/ui/components/Badge';
 import { MfaStep } from '@/ui/auth/MfaStep';
 import { ReauthPrompt } from '@/ui/auth/ReauthPrompt';
-import { clearActiveSession, loadActiveSession, saveActiveSession } from '@/ui/auth/session-store';
+import { endSession, loadActiveSession, saveActiveSession } from '@/ui/auth/session-store';
 import {
   BellIcon,
   BoxIcon,
@@ -248,7 +248,6 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
     if (!stored) return;
     const creds: AdminSessionCredentials = {
       tenantId: stored.tenantId,
-      bearerToken: stored.bearerToken,
     };
     setLiveSession(creds);
     setActiveShopMeta({
@@ -771,7 +770,9 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                 type="button"
                 className="bt-btn"
                 onClick={() => {
-                  clearActiveSession();
+                  void endSession(
+                    liveSession.bearerToken ? { bearerToken: liveSession.bearerToken } : {},
+                  );
                   setLiveSession(null);
                   setTokenInput('');
                 }}

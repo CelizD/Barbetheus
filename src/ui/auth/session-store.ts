@@ -1,6 +1,7 @@
 export interface ActiveStaffSession {
   readonly tenantId: string;
-  readonly bearerToken: string;
+  /** In-memory only (manual API connect). Never persisted: browser sessions use an HttpOnly cookie. */
+  readonly bearerToken?: string;
   readonly branchId?: string;
   readonly branchName?: string;
   readonly businessName?: string;
@@ -12,13 +13,16 @@ export interface ActiveStaffSession {
 const SESSION_KEY = 'barbetheus_active_session_v1';
 
 /**
- * Stores the active tab's verified session in sessionStorage (cleared automatically
- * when the browser tab closes; never persisted to localStorage or URLs).
+ * Stores NON-SECRET session metadata (tenant, branch, role, labels) in sessionStorage.
+ * The credential itself lives in an HttpOnly SameSite=Strict cookie that scripts cannot read;
+ * a bearer token, if any, is stripped here and never persisted (SEC-001).
  */
 export function saveActiveSession(session: ActiveStaffSession): void {
   if (typeof window === 'undefined') return;
   try {
-    window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    const { bearerToken: _discarded, ...metadata } = session;
+    void _discarded;
+    window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(metadata));
   } catch {
     // Ignore storage restrictions in private browsing
   }
@@ -30,10 +34,9 @@ export function loadActiveSession(): ActiveStaffSession | null {
     const raw = window.sessionStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<ActiveStaffSession>;
-    if (typeof parsed.tenantId === 'string' && typeof parsed.bearerToken === 'string') {
+    if (typeof parsed.tenantId === 'string') {
       return {
         tenantId: parsed.tenantId,
-        bearerToken: parsed.bearerToken,
         ...(parsed.branchId ? { branchId: parsed.branchId } : {}),
         ...(parsed.branchName ? { branchName: parsed.branchName } : {}),
         ...(parsed.businessName ? { businessName: parsed.businessName } : {}),
@@ -55,4 +58,33 @@ export function clearActiveSession(): void {
   } catch {
     // Ignore storage restrictions
   }
+}
+
+/**
+ * Ends the session on the server (revokes it and clears the cookie), then forgets local metadata.
+ * Local state is cleared even if the network call fails so the UI never looks signed in.
+ */
+export async function endSession(
+  options: {
+    readonly scope?: 'current' | 'all';
+    readonly bearerToken?: string;
+    readonly fetchImpl?: typeof fetch;
+  } = {},
+): Promise<boolean> {
+  let revoked = false;
+  try {
+    const res = await (options.fetchImpl ?? fetch)('/api/v1/iam/logout', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.bearerToken ? { Authorization: `Bearer ${options.bearerToken}` } : {}),
+      },
+      body: JSON.stringify({ scope: options.scope ?? 'current' }),
+    });
+    revoked = res.ok;
+  } catch {
+    revoked = false;
+  }
+  clearActiveSession();
+  return revoked;
 }

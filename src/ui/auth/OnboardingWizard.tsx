@@ -107,6 +107,7 @@ export function OnboardingWizard({
         headers: {
           'Content-Type': 'application/json',
           'Accept-Language': locale,
+          'X-Session-Delivery': 'cookie',
         },
         body: JSON.stringify({
           businessName,
@@ -132,11 +133,10 @@ export function OnboardingWizard({
         setErrorMessage(t.errorGeneric);
         return;
       }
-      if (payload.data.sessionToken) {
+      {
         const { saveActiveSession } = await import('./session-store');
         saveActiveSession({
           tenantId: payload.data.tenantId,
-          bearerToken: payload.data.sessionToken,
           branchId: payload.data.branchId,
           branchName,
           businessName,
@@ -200,10 +200,10 @@ export function OnboardingWizard({
           <section className="bt-auth-card" aria-live="polite">
             <h2 className="bt-section-title">{t.doneTitle}</h2>
             <p className="bt-tagline">{t.doneSubtitle}</p>
-            {result.mfaState === 'enrollment_required' && result.sessionToken && !mfaDone ? (
+            {result.mfaState === 'enrollment_required' && !mfaDone ? (
               <MfaStep
                 locale={locale}
-                session={{ tenantId: result.tenantId, bearerToken: result.sessionToken }}
+                session={{ tenantId: result.tenantId }}
                 mode="enroll"
                 onVerified={() => setMfaDone(true)}
               />

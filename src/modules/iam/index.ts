@@ -16,6 +16,7 @@ export {
 
 export {
   SESSION_COOKIE_NAME,
+  buildClearedSessionCookieHeader,
   buildSessionCookieHeader,
   extractSessionToken,
   generateOpaqueSessionToken,
@@ -24,6 +25,14 @@ export {
 } from './domain/session';
 
 export { resolveRequestActor } from './application/auth-context';
+
+export { SESSION_TTL_SECONDS, deliverSession } from './application/session-delivery';
+
+export {
+  logoutSchema,
+  revokeSessionByToken,
+  type LogoutInput,
+} from './application/session-service';
 
 export {
   assignMembership,

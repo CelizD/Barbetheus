@@ -1,5 +1,6 @@
 import { getAppPostgresPool } from '@/adapters/postgres/client';
 import { onboardingSchema, provisionTenantOnboarding } from '@/modules/iam';
+import { deliverSession } from '@/modules/iam/application/session-delivery';
 import {
   ONBOARDING_LIMITS,
   clientIpFromHeaders,
@@ -45,7 +46,8 @@ export async function POST(request: Request) {
     }
 
     const provisioned = await provisionTenantOnboarding(pool, parsed.data, { requestId });
-    return jsonSuccess(provisioned, { requestId, status: 201 });
+    const delivered = deliverSession(request, provisioned, 8 * 60 * 60);
+    return jsonSuccess(delivered.body, { requestId, status: 201, headers: delivered.headers });
   } catch (error) {
     return jsonError(error, { requestId, locale });
   }

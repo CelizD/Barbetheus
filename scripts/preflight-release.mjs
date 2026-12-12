@@ -30,12 +30,24 @@ for (const header of [
   'X-Frame-Options',
   'Permissions-Policy',
   'Strict-Transport-Security',
-  'Content-Security-Policy',
   'poweredByHeader: false',
 ]) {
   if (!nextConfig.includes(header)) {
     errors.push(`Missing mandatory security control in next.config.ts: ${header}`);
   }
+}
+
+// 2b. Strict nonce-based CSP lives in middleware + csp builder: no 'unsafe-inline' for scripts
+const middlewareSrc = existsSync(path.join(root, 'src/middleware.ts'))
+  ? readFileSync(path.join(root, 'src/middleware.ts'), 'utf8')
+  : '';
+const cspSrc = readFileSync(path.join(root, 'src/shared/http/csp.ts'), 'utf8');
+if (!middlewareSrc.includes('Content-Security-Policy')) {
+  errors.push('Missing Content-Security-Policy middleware (src/middleware.ts)');
+}
+const scriptSrcLine = cspSrc.split('\n').find((l) => l.includes('script-src')) ?? '';
+if (!scriptSrcLine.includes('nonce-') || /'unsafe-inline'/.test(scriptSrcLine)) {
+  errors.push("CSP script-src must use a nonce and must not allow 'unsafe-inline'");
 }
 
 // 3. Verify all 10 mandatory runbooks & release checklist exist (DEPLOYMENT_GUIDE.md §10-11)

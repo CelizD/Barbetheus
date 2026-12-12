@@ -48,13 +48,18 @@ export function buildSessionCookieHeader(
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Lax',
+    'SameSite=Strict',
     `Max-Age=${Math.max(0, Math.floor(options.maxAgeSeconds))}`,
   ];
   if (options.secure) {
     parts.push('Secure');
   }
   return parts.join('; ');
+}
+
+/** Expires the session cookie immediately (logout). Attributes must match the original cookie. */
+export function buildClearedSessionCookieHeader(options: { readonly secure: boolean }): string {
+  return buildSessionCookieHeader('', { maxAgeSeconds: 0, secure: options.secure });
 }
 
 /**

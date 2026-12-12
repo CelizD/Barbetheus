@@ -94,6 +94,7 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
         headers: {
           'Content-Type': 'application/json',
           'Accept-Language': locale,
+          'X-Session-Delivery': 'cookie',
         },
         body: JSON.stringify({ email: email.trim(), password }),
       });
@@ -103,7 +104,6 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
       }
       const payload = (await response.json()) as {
         data?: {
-          readonly sessionToken: string;
           readonly tenantId: string;
           readonly branchId?: string | null;
           readonly branchName?: string | null;
@@ -122,7 +122,6 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
       }
       const session: ActiveStaffSession = {
         tenantId: payload.data.tenantId,
-        bearerToken: payload.data.sessionToken,
         ...(payload.data.branchId ? { branchId: payload.data.branchId } : {}),
         ...(payload.data.branchName ? { branchName: payload.data.branchName } : {}),
         businessName: payload.data.businessName,
@@ -260,7 +259,6 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
                 locale={locale}
                 session={{
                   tenantId: pending.session.tenantId,
-                  bearerToken: pending.session.bearerToken,
                   ...(pending.session.branchId ? { branchId: pending.session.branchId } : {}),
                 }}
                 mode={pending.mfaState === 'challenge' ? 'challenge' : 'enroll'}

@@ -1148,7 +1148,7 @@ paths:
   /onboarding:
     post:
       operationId: provisionTenantOnboarding
-      summary: Alta autoservicio de barbería con tenant, roles RBAC, sucursal y primer servicio
+      summary: Alta autoservicio legacy de barbería (bloqueada en el perfil MVP)
       tags:
         - IAM
       responses:
@@ -1156,6 +1156,8 @@ paths:
           description: Tenant, propietario, sucursal y primer servicio creados atómicamente; la sesión se entrega en la cookie HttpOnly `bt_session`
         '409':
           description: Slug ya registrado
+        '404':
+          description: Alta pública no disponible en perfil MVP
   /iam/login:
     post:
       operationId: staffLogin
@@ -1442,6 +1444,75 @@ paths:
           description: Resumen de tenants registrados
         '403':
           description: Requiere rol volantius_support y MFA verificado
+    post:
+      operationId: manageManualMvpTenant
+      summary: Crear, invitar, suspender o renovar barbería MVP por operador Volantius autorizado
+      description: "Solo perfil MVP. Identidad explícitamente autorizada por servidor, rol volantius_support, MFA y reautenticación reciente. Nunca devuelve contraseñas ni tokens de invitación."
+      tags:
+        - SuperAdmin
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [create, invite, set_access, activate]
+                tenantId:
+                  type: string
+                  format: uuid
+                status:
+                  type: string
+                  enum: [suspended]
+                businessName:
+                  type: string
+                slug:
+                  type: string
+                ownerName:
+                  type: string
+                ownerEmail:
+                  type: string
+                  format: email
+                branchName:
+                  type: string
+                branchCode:
+                  type: string
+                timeZone:
+                  type: string
+                currency:
+                  type: string
+                  enum: [MXN, USD]
+                maxStaff:
+                  type: integer
+                  minimum: 1
+                  maximum: 1000
+                validUntil:
+                  type: string
+                  format: date-time
+      responses:
+        '200':
+          description: Operación registrada; estado de entrega si corresponde
+        '201':
+          description: Barbería creada; entrega de invitación sent o failed
+        '400':
+          description: Datos inválidos
+        '401':
+          description: Sesión no válida
+        '403':
+          description: Operador no autorizado, MFA o reautenticación requerida
+        '404':
+          description: Perfil no habilitado o barbería manual no encontrada
+        '409':
+          description: Conflicto de datos o estado
+        '503':
+          description: Correo no configurado; no se crea barbería
   /superadmin/support-grants:
     get:
       operationId: listPlatformSupportGrants

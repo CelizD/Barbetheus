@@ -47,8 +47,12 @@ export {
 export {
   onboardingSchema,
   provisionTenantOnboarding,
+  privateTenantSchema,
+  provisionPrivateTenant,
   type OnboardingInput,
   type OnboardingResult,
+  type PrivateTenantInput,
+  type PrivateTenantResult,
 } from './application/onboarding-service';
 
 export {
@@ -64,3 +68,7 @@ export {
   encryptTotpSecret as encryptSecretAtRest,
 } from './domain/totp';
 export { getMfaEncryptionKey as getSecretsEncryptionKey } from './application/auth-security-service';
+
+export { assertPlatformOperator } from './domain/platform-operator';
+export { managePlatformTenant, platformTenantActionSchema } from './application/platform-tenant-service';
+export type { OwnerInvitation } from './application/private-invitation';

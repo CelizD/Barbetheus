@@ -10,6 +10,7 @@ export interface PlatformTenantSummary {
   readonly activeBranches: number;
   readonly planCode: string | null;
   readonly subscriptionStatus: string | null;
+  readonly manualValidUntil: string | null;
   readonly activeSupportGrants: number;
   readonly createdAt: string;
 }
@@ -52,13 +53,15 @@ export async function listPlatformTenants(
     active_branches: string;
     plan_code: string | null;
     subscription_status: string | null;
+    manual_valid_until: Date | null;
     active_grants: string;
     created_at: Date;
   }>(
     `SELECT t.id, t.slug, t.name, t.status, t.created_at,
             (SELECT count(*)::text FROM core.branches b WHERE b.tenant_id = t.id AND b.status = 'active') AS active_branches,
             (SELECT s.plan_code FROM core.saas_subscriptions s WHERE s.tenant_id = t.id ORDER BY s.updated_at DESC LIMIT 1) AS plan_code,
-            (SELECT s.status FROM core.saas_subscriptions s WHERE s.tenant_id = t.id ORDER BY s.updated_at DESC LIMIT 1) AS subscription_status,
+            core.tenant_effective_subscription_status(t.id) AS subscription_status,
+            (SELECT s.manual_valid_until FROM core.saas_subscriptions s WHERE s.tenant_id = t.id) AS manual_valid_until,
             (SELECT count(*)::text FROM audit.access_grants g WHERE g.tenant_id = t.id AND g.revoked_at IS NULL AND g.expires_at > now()) AS active_grants
      FROM iam.tenants t
      WHERE t.deleted_at IS NULL
@@ -74,6 +77,7 @@ export async function listPlatformTenants(
     activeBranches: Number(r.active_branches),
     planCode: r.plan_code,
     subscriptionStatus: r.subscription_status,
+    manualValidUntil: r.manual_valid_until?.toISOString() ?? null,
     activeSupportGrants: Number(r.active_grants),
     createdAt: r.created_at.toISOString(),
   }));

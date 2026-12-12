@@ -57,8 +57,9 @@ export function RecoveryFlow({ initialLocale = 'es' }: { readonly initialLocale?
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const fromHash = hash.get('token');
     if (fromHash) setToken(fromHash);
-    const fromQuery = new URLSearchParams(window.location.search).get('email');
+    const fromQuery = hash.get('email') ?? new URLSearchParams(window.location.search).get('email');
     if (fromQuery) setEmail(fromQuery);
+    if (fromHash) window.history.replaceState(null, '', window.location.pathname);
   }, []);
 
   async function post(body: Record<string, unknown>) {

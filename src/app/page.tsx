@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { Badge } from '@/ui/components/Badge';
 import {
   BoxIcon,
@@ -10,6 +11,8 @@ import {
   MessageIcon,
   PercentIcon,
 } from '@/ui/components/Icons';
+
+export const dynamic = 'force-dynamic';
 
 const FEATURES = [
   {
@@ -114,6 +117,41 @@ const PREVIEW_APPOINTMENTS = [
 ] as const;
 
 export default function HomePage() {
+  if (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp') {
+    return (
+      <div>
+        <header className="bt-topbar">
+          <div className="bt-topbar-inner">
+            <Link href="/" className="bt-brand-wrap">
+              <BrandMark />
+              <span className="bt-brand">BARBETHEUS</span>
+            </Link>
+            <Link href="/login" className="bt-btn bt-btn-primary">
+              Iniciar sesión
+            </Link>
+          </div>
+        </header>
+        <main id="main-content" className="bt-shell">
+          <section className="bt-section" aria-labelledby="mvp-heading">
+            <Badge tone="neutral">Versión simplificada en preparación</Badge>
+            <h1 id="mvp-heading" className="bt-page-title">
+              Tu barbería, organizada en un solo lugar.
+            </h1>
+            <p className="bt-section-desc">
+              Agenda, clientes, servicios, equipo y caja en un espacio privado para tu negocio.
+            </p>
+            <p className="bt-section-desc">
+              El acceso de nuevas barberías lo gestiona Volantius. No existe registro público.
+            </p>
+            <Link href="/login" className="bt-btn bt-btn-primary">
+              Acceder a mi barbería
+            </Link>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div>
       <header className="bt-topbar">

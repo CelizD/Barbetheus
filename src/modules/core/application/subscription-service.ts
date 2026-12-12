@@ -99,12 +99,15 @@ interface SubscriptionRow {
   cancel_at_period_end: boolean;
   billing_provider: string | null;
   provider_subscription_id: string | null;
+  manual_valid_until: Date | null;
 }
 
 const SUBSCRIPTION_COLUMNS = `tenant_id, plan_code, status,
-  core.effective_subscription_status(status, current_period_end, past_due_since) AS effective_status,
+  CASE WHEN manual_valid_until IS NOT NULL AND manual_valid_until <= now() THEN 'suspended'
+    ELSE core.effective_subscription_status(status, current_period_end, past_due_since) END AS effective_status,
   max_branches, max_staff, monthly_price_minor, currency, current_period_start, current_period_end,
-  retention_until, suspended_reason, cancel_at_period_end, billing_provider, provider_subscription_id`;
+  retention_until, suspended_reason, cancel_at_period_end, billing_provider, provider_subscription_id,
+  manual_valid_until`;
 
 function toView(row: SubscriptionRow, usage: TenantUsageSnapshot): SubscriptionView {
   return {
@@ -174,6 +177,7 @@ export async function getTenantSubscription(
             cancel_at_period_end: false,
             billing_provider: null,
             provider_subscription_id: null,
+            manual_valid_until: null,
           },
           usage,
         );
@@ -214,6 +218,10 @@ export async function upsertTenantSubscription(
       const forbid = (issue: string): never => {
         throw new AppError('FORBIDDEN', { details: [{ field: 'subscription', issue }] });
       };
+
+      if (prev?.manual_valid_until) {
+        return forbid('Manual subscriptions are managed only by Volantius.');
+      }
 
       const now = new Date();
       let targetStatus: SaasSubscriptionStatus;

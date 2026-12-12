@@ -47,3 +47,10 @@ Ejecuta en orden: formato, lint (incluyendo fronteras del monolito modular), ver
 - Migraciones SQL inmutables: `db/migrations/`
 - Runbooks operativos: `docs/runbooks/01-local-and-ci.md`, `docs/runbooks/02-database-migrations-and-rls.md`
 - Guía de agentes y colaboradores: `AGENTS.md`
+
+## Perfil comercial MVP (preview)
+
+Consulta [ADR-0015](docs/adr/0015-mvp-single-location-private-onboarding.md). Para probar el alcance
+reducido en un entorno aislado, configura `BARBETHEUS_PRODUCT_PROFILE=mvp` y reinicia la aplicación.
+El valor por defecto `legacy` conserva la versión existente. No activar el perfil MVP en producción
+hasta completar las puertas de aceptación del ADR.

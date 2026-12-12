@@ -18,6 +18,7 @@ import {
   verifyStripeSignature,
   type PriceToPlan,
 } from '../domain/billing';
+import { renderBillingEmail, type BillingNotificationKind } from '../domain/billing-email';
 import type { SaasPlanCode } from '../domain/subscription';
 
 export const checkoutSchema = z.object({
@@ -233,4 +234,106 @@ export async function runBillingLifecycle(
     );
     return res.rows[0]?.r ?? { suspended: 0, canceled: 0 };
   });
+}
+
+/** Queues time-based reminders (trial ending, past-due day 3 / final warning). Idempotent. */
+export async function enqueueBillingReminders(pool: Pool, now: Date = new Date()): Promise<number> {
+  return withUnscopedAppTransaction(pool, async (client) => {
+    const res = await client.query<{ n: number }>(
+      `SELECT core.billing_enqueue_reminders($1::timestamptz) AS n`,
+      [now.toISOString()],
+    );
+    return res.rows[0]?.n ?? 0;
+  });
+}
+
+export interface BillingEmailSender {
+  sendEmail(input: {
+    readonly to: string;
+    readonly subject: string;
+    readonly textBody: string;
+    readonly idempotencyKey: string;
+  }): Promise<{
+    readonly outcome: 'sent' | 'retryable_error' | 'permanent_error';
+    readonly errorDetail: string | null;
+  }>;
+}
+
+export interface BillingDispatchSummary {
+  readonly claimed: number;
+  readonly sent: number;
+  readonly retried: number;
+  readonly failed: number;
+}
+
+/**
+ * Sends due billing notices to each tenant's own owner. Leased across instances, idempotent per
+ * notification (provider idempotency key), BR-062 backoff. Errors never carry the address.
+ */
+export async function dispatchBillingNotifications(
+  pool: Pool,
+  sender: BillingEmailSender,
+  options: { readonly appUrl: string; readonly limit?: number },
+): Promise<BillingDispatchSummary> {
+  const claimed = await withUnscopedAppTransaction(pool, async (client) => {
+    const res = await client.query<{
+      id: string;
+      tenant_id: string;
+      kind: BillingNotificationKind;
+      attempts: number;
+      owner_email: string | null;
+      tenant_name: string;
+      period_end: Date | null;
+      retention_until: Date | null;
+    }>(`SELECT * FROM core.claim_billing_notifications($1)`, [options.limit ?? 50]);
+    return res.rows;
+  });
+
+  let sent = 0;
+  let retried = 0;
+  let failed = 0;
+  for (const n of claimed) {
+    let outcome: 'sent' | 'retry' | 'failed';
+    let error: string | null = null;
+    if (!n.owner_email) {
+      outcome = 'failed';
+      error = 'no_owner_email';
+    } else {
+      const email = renderBillingEmail(n.kind, {
+        tenantName: n.tenant_name,
+        billingUrl: `${options.appUrl.replace(/\/$/, '')}/billing`,
+        periodEnd: n.period_end,
+        retentionUntil: n.retention_until,
+      });
+      try {
+        const result = await sender.sendEmail({
+          to: n.owner_email,
+          subject: email.subject,
+          textBody: email.textBody,
+          idempotencyKey: `billing-notification-${n.id}`,
+        });
+        outcome =
+          result.outcome === 'sent'
+            ? 'sent'
+            : result.outcome === 'retryable_error'
+              ? 'retry'
+              : 'failed';
+        error = result.outcome === 'sent' ? null : (result.errorDetail ?? result.outcome);
+      } catch (e) {
+        outcome = 'retry';
+        error = e instanceof AppError ? e.code : 'send_exception';
+      }
+    }
+    await withUnscopedAppTransaction(pool, async (client) => {
+      await client.query(`SELECT core.settle_billing_notification($1, $2, $3)`, [
+        n.id,
+        outcome,
+        error,
+      ]);
+    });
+    if (outcome === 'sent') sent += 1;
+    else if (outcome === 'retry') retried += 1;
+    else failed += 1;
+  }
+  return { claimed: claimed.length, sent, retried, failed };
 }

@@ -1,5 +1,10 @@
 import { getAppPostgresPool } from '@/adapters/postgres/client';
-import { runBillingLifecycle } from '@/modules/core';
+import { createResendMessagingAdapter } from '@/adapters/resend/client';
+import {
+  dispatchBillingNotifications,
+  enqueueBillingReminders,
+  runBillingLifecycle,
+} from '@/modules/core';
 import { getServerEnv } from '@/shared/config/env';
 import { isAuthorizedCronRequest } from '@/shared/http/cron-auth';
 import { AppError } from '@/shared/http/errors';
@@ -10,11 +15,29 @@ export const dynamic = 'force-dynamic';
 async function handle(request: Request) {
   const { requestId, locale } = extractRequestContext(request);
   try {
-    if (!isAuthorizedCronRequest(request, getServerEnv().CRON_SECRET)) {
+    const env = getServerEnv();
+    if (!isAuthorizedCronRequest(request, env.CRON_SECRET)) {
       throw new AppError('UNAUTHORIZED');
     }
-    const summary = await runBillingLifecycle(getAppPostgresPool());
-    return jsonSuccess(summary, { requestId, status: 200 });
+    const pool = getAppPostgresPool();
+    // Order matters: persist transitions first (their events queue notices), then reminders, then send.
+    const lifecycle = await runBillingLifecycle(pool);
+    const remindersQueued = await enqueueBillingReminders(pool);
+    const emailConfigured = Boolean(env.RESEND_API_KEY && env.RESEND_FROM_EMAIL);
+    const notifications = emailConfigured
+      ? await dispatchBillingNotifications(
+          pool,
+          createResendMessagingAdapter({
+            apiKey: env.RESEND_API_KEY,
+            fromEmail: env.RESEND_FROM_EMAIL,
+          }),
+          { appUrl: env.NEXT_PUBLIC_APP_URL },
+        )
+      : null;
+    return jsonSuccess(
+      { ...lifecycle, remindersQueued, emailConfigured, notifications },
+      { requestId, status: 200 },
+    );
   } catch (error) {
     return jsonError(error, { requestId, locale });
   }

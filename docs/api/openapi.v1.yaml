@@ -1302,12 +1302,12 @@ paths:
   /cron/billing-lifecycle:
     get:
       operationId: billingLifecycleCron
-      summary: Persistir transiciones por tiempo (trial vencido, gracia vencida, cancelación al fin del periodo); protegido por CRON_SECRET
+      summary: Persistir transiciones por tiempo (trial vencido, gracia vencida, cancelación al fin del periodo), encolar recordatorios y enviar los avisos de cobranza al propietario; protegido por CRON_SECRET
       tags:
         - Subscriptions
       responses:
         '200':
-          description: '{suspended, canceled}'
+          description: '{suspended, canceled, remindersQueued, emailConfigured, notifications{claimed,sent,retried,failed}}'
         '401':
           description: CRON_SECRET ausente o inválido
     post:
@@ -1317,7 +1317,7 @@ paths:
         - Subscriptions
       responses:
         '200':
-          description: '{suspended, canceled}'
+          description: '{suspended, canceled, remindersQueued, emailConfigured, notifications{claimed,sent,retried,failed}}'
         '401':
           description: CRON_SECRET ausente o inválido
   /gift-cards:

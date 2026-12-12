@@ -10,7 +10,10 @@ import {
   SAAS_PLAN_CATALOG,
   createCheckoutSession,
   priceToPlanFrom,
+  dispatchBillingNotifications,
+  enqueueBillingReminders,
   runBillingLifecycle,
+  type BillingEmailSender,
   type StripeConfig,
 } from '@/modules/core';
 import { ROLE_PERMISSION_TEMPLATES, type VerifiedActorContext } from '@/modules/iam';
@@ -446,5 +449,124 @@ describe.skipIf(!DATABASE_URL)('Billing: trial, signed provider webhooks, lifecy
       createCheckoutSession(pool, actorOf(t), { planCode: 'growth' }, config, meta),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(priceToPlanFrom(PRICES)('price_test_growth')).toBe('growth');
+  });
+
+  it('dunning: queues one notice per episode, sends only to the tenant owner, retries with backoff and never double-sends', async () => {
+    const a = await onboard('dun-a');
+    const b = await onboard('dun-b');
+    const emailOf = async (t: Tenant) =>
+      (
+        await pool.query<{ email: string }>(
+          `SELECT email FROM iam.staff_credentials WHERE tenant_id = $1 AND role_code = 'owner'`,
+          [t.tenantId],
+        )
+      ).rows[0]!.email;
+    const notices = async (t: Tenant) =>
+      (
+        await pool.query<{ kind: string; status: string; attempts: number }>(
+          `SELECT kind, status, attempts FROM core.billing_notifications WHERE tenant_id = $1 ORDER BY created_at`,
+          [t.tenantId],
+        )
+      ).rows;
+
+    // Make A paid, then fail the payment twice in the same episode: ONE notice
+    const end = Math.floor(Date.now() / 1000) + 30 * 86400;
+    await send(invoicePaid('evt_dun_1', a, 'sub_dun', PRICES.growth, end));
+    const failed = (id: string) => ({
+      id,
+      type: 'invoice.payment_failed',
+      data: { object: { subscription: 'sub_dun', customer: 'cus_dun' } },
+    });
+    await send(failed('evt_dun_f1'));
+    await send(failed('evt_dun_f2'));
+    expect((await notices(a)).filter((n) => n.kind === 'payment_failed')).toHaveLength(1);
+    expect(await notices(b)).toHaveLength(0);
+
+    const sent: { to: string; subject: string; body: string; key: string }[] = [];
+    let mode: 'ok' | 'retry' | 'permanent' = 'retry';
+    const sender: BillingEmailSender = {
+      async sendEmail(input) {
+        sent.push({
+          to: input.to,
+          subject: input.subject,
+          body: input.textBody,
+          key: input.idempotencyKey,
+        });
+        return mode === 'ok'
+          ? { outcome: 'sent', errorDetail: null }
+          : mode === 'retry'
+            ? { outcome: 'retryable_error', errorDetail: 'http_503' }
+            : { outcome: 'permanent_error', errorDetail: 'http_422' };
+      },
+    };
+    const opts = { appUrl: 'https://app.example.test', limit: 200 };
+
+    // Provider outage -> retry scheduled with backoff, not re-sent immediately
+    const summary = await dispatchBillingNotifications(pool, sender, opts);
+    expect(summary.retried).toBeGreaterThanOrEqual(1);
+    const retryRow = (await notices(a)).find((n) => n.kind === 'payment_failed')!;
+    expect(retryRow).toMatchObject({ status: 'pending', attempts: 1 });
+    const before = sent.length;
+    await dispatchBillingNotifications(pool, sender, opts);
+    expect(sent.length).toBe(before); // backoff: not due yet
+
+    // Fast-forward the backoff, provider recovers -> sent exactly once, to A's owner only
+    await pool.query(
+      `UPDATE core.billing_notifications SET next_attempt_at = now() - interval '1 second' WHERE tenant_id = $1`,
+      [a.tenantId],
+    );
+    mode = 'ok';
+    await dispatchBillingNotifications(pool, sender, opts);
+    const failedId = (
+      await pool.query<{ id: string }>(
+        `SELECT id FROM core.billing_notifications WHERE tenant_id = $1 AND kind = 'payment_failed'`,
+        [a.tenantId],
+      )
+    ).rows[0]!.id;
+    const mailToA = sent.filter((m) => m.key === `billing-notification-${failedId}`);
+    expect(mailToA.length).toBeGreaterThan(0);
+    // Delivered to A's OWN owner only, never to B (or anyone else)
+    expect(new Set(mailToA.map((m) => m.to))).toEqual(new Set([await emailOf(a)]));
+    expect(mailToA[mailToA.length - 1]!.body).toContain('https://app.example.test/billing');
+    expect((await notices(a)).find((n) => n.kind === 'payment_failed')!.status).toBe('sent');
+    const afterSend = sent.length;
+    await dispatchBillingNotifications(pool, sender, opts);
+    expect(sent.length).toBe(afterSend); // sent notices are never resent
+
+    // Reminders: day 3 and final warning, one each; suspension notice from the lifecycle job
+    await pool.query(
+      `UPDATE core.saas_subscriptions SET past_due_since = now() - interval '3 days 1 hour' WHERE tenant_id = $1`,
+      [a.tenantId],
+    );
+    await enqueueBillingReminders(pool);
+    await enqueueBillingReminders(pool);
+    await pool.query(
+      `UPDATE core.saas_subscriptions SET past_due_since = now() - interval '6 days 1 hour' WHERE tenant_id = $1`,
+      [a.tenantId],
+    );
+    await enqueueBillingReminders(pool);
+    await pool.query(
+      `UPDATE core.saas_subscriptions SET past_due_since = now() - interval '8 days' WHERE tenant_id = $1`,
+      [a.tenantId],
+    );
+    await runBillingLifecycle(pool);
+    const kinds = (await notices(a)).map((n) => n.kind);
+    expect(kinds.filter((k) => k === 'payment_reminder_3d')).toHaveLength(1);
+    expect(kinds.filter((k) => k === 'payment_final_warning')).toHaveLength(1);
+    expect(kinds).toContain('suspended');
+
+    // Permanent provider rejection -> failed, no more attempts
+    mode = 'permanent';
+    await dispatchBillingNotifications(pool, sender, opts);
+    expect((await notices(a)).filter((n) => n.status === 'failed').length).toBeGreaterThan(0);
+
+    // Trial ending within 3 days queues exactly one notice for B
+    await pool.query(
+      `UPDATE core.saas_subscriptions SET current_period_end = now() + interval '2 days' WHERE tenant_id = $1`,
+      [b.tenantId],
+    );
+    await enqueueBillingReminders(pool);
+    await enqueueBillingReminders(pool);
+    expect((await notices(b)).filter((n) => n.kind === 'trial_ending')).toHaveLength(1);
   });
 });

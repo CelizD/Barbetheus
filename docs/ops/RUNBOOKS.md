@@ -119,3 +119,10 @@ Cada runbook sigue la estructura obligatoria: **Señal · Impacto · Contención
 - **Verificación:** Smoke tests verdes en producción y métricas estabilizadas durante 30 min.
 - **Comunicación:** Notificar rollback en canal de releases y agendar postmortem sin culpas en < 48 h.
 - **Escalamiento:** Release Manager → Ingeniería → Dirección Técnica.
+
+## Anexo · Autenticación y despacho de mensajes (ADR-009)
+
+- **Usuario bloqueado por intentos (429):** el bloqueo expira solo (15 min). Para levantarlo antes: `SELECT iam.throttle_reset(...)` con la clave `login:email:<sha256(correo)>` (la clave es un hash; nunca se guardan correos ni IP en claro). Registrar el motivo en la incidencia.
+- **Dueño perdió su autenticador:** verificar identidad por canal autorizado y revocar el factor (`UPDATE iam.user_mfa_factors SET status='revoked' ...`) con aprobación de seguridad; el dueño reinscribe desde `/security`. Queda auditado en la bitácora de la incidencia.
+- **Rotación de `MFA_ENCRYPTION_KEY`:** requiere descifrar/recifrar `secret_encrypted` (formato `v1.<iv>.<tag>.<ct>`); planificar ventana y probar en staging. Sin la clave los usuarios con TOTP no podrán iniciar sesión.
+- **Mensajes sin enviar:** el cron `/api/v1/cron/dispatch-outbox` responde `{claimed,sent,retried,failed,suppressed,settledNonMessage}`. Eventos atascados en `processing` se reclaman solos al vencer su _lease_ (5 min). Fallos `provider_not_configured` indican `RESEND_*`/`WHATSAPP_*` ausentes.

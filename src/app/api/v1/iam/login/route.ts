@@ -1,4 +1,5 @@
 import { getAppPostgresPool } from '@/adapters/postgres/client';
+import { clientIpFromHeaders } from '@/modules/iam/application/auth-security-service';
 import {
   authenticateStaffByEmailPassword,
   staffLoginSchema,
@@ -26,7 +27,9 @@ export async function POST(request: Request) {
       });
     }
 
-    const result = await authenticateStaffByEmailPassword(pool, parsed.data);
+    const result = await authenticateStaffByEmailPassword(pool, parsed.data, {
+      clientIp: clientIpFromHeaders(request.headers),
+    });
     return jsonSuccess(result, { requestId });
   } catch (error) {
     return jsonError(error, { requestId, locale });

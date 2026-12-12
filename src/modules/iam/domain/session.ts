@@ -29,7 +29,11 @@ export function extractSessionToken(request: Request): string | null {
     if (rawName === SESSION_COOKIE_NAME) {
       const value = rest.join('=').trim();
       if (value.length >= 16) {
-        return decodeURIComponent(value);
+        try {
+          return decodeURIComponent(value);
+        } catch {
+          return null; // malformed percent-encoding: treat as no session, never a 500
+        }
       }
     }
   }

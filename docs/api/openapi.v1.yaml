@@ -1152,25 +1152,104 @@ paths:
           description: Tenant, propietario, sucursal y primer servicio creados atómicamente
         '409':
           description: Slug ya registrado
+  /iam/login:
+    post:
+      operationId: staffLogin
+      summary: Login de personal con correo y contraseña; exige código TOTP si la cuenta tiene autenticador (SEC-005)
+      tags:
+        - IAM
+      responses:
+        '200':
+          description: Sesión opaca emitida. `mfaVerified` es true solo si se probó un segundo factor
+        '401':
+          description: Credenciales o código TOTP inválidos (idéntico para correo inexistente)
+        '403':
+          description: MFA_REQUIRED, falta `totpCode` (la contraseña ya fue validada)
+        '429':
+          description: RATE_LIMITED, bloqueo temporal tras 5 fallos por correo / 40 por IP en 15 min
+  /iam/recovery:
+    post:
+      operationId: processRecoveryAction
+      summary: Restablecer contraseña o acceso por enlace mágico; la respuesta nunca revela si el correo existe
+      tags:
+        - IAM
+      responses:
+        '200':
+          description: >-
+            request_*: `{accepted:true}` idéntico para correos conocidos/desconocidos (el token solo viaja por
+            correo). confirm_reset: revoca TODAS las sesiones del usuario. confirm_magic_link: devuelve sesión
+            sin reautenticación reciente
+        '401':
+          description: Token inválido, vencido o ya consumido
+        '403':
+          description: MFA_REQUIRED para enlaces mágicos de cuentas con autenticador
+        '429':
+          description: RATE_LIMITED, máximo 5 solicitudes por correo/IP por hora
+  /iam/mfa:
+    get:
+      operationId: getMfaStatus
+      summary: Estado del autenticador TOTP del usuario y de la sesión actual
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: '{enrolled, sessionMfaVerified}'
+    post:
+      operationId: manageTotpEnrollment
+      summary: Inscribir TOTP (`begin` devuelve secreto y otpauth URI; `confirm` verifica el código y eleva la sesión actual a MFA)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Autenticador confirmado
+        '201':
+          description: Inscripción iniciada (el secreto se muestra una sola vez)
+        '403':
+          description: REAUTH_REQUIRED, `begin` exige reautenticación con contraseña en los últimos 15 min
+        '409':
+          description: Ya existe un autenticador verificado
+  /iam/reauth:
+    post:
+      operationId: reauthenticateSession
+      summary: Reautenticar la sesión actual con contraseña (y TOTP si está inscrito) para acciones sensibles (SEC-004)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: '{reauthenticatedAt, mfaVerified}'
+        '401':
+          description: Contraseña o código inválidos (limitado a 5 fallos / 15 min)
   /cron/dispatch-outbox:
     get:
       operationId: dispatchOutboxCron
-      summary: Despachar eventos vencidos de audit.outbox_events protegido por CRON_SECRET
+      summary: Reclamar y ENTREGAR (Resend / WhatsApp) mensajes vencidos de audit.outbox_events, con reintentos y backoff; protegido por CRON_SECRET
       tags:
         - Messaging
       responses:
         '200':
-          description: Lote de outbox procesado
+          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage}
         '401':
           description: CRON_SECRET ausente o inválido
     post:
       operationId: dispatchOutboxCronPost
-      summary: Despachar eventos vencidos de audit.outbox_events vía POST protegido por CRON_SECRET
+      summary: Igual que GET; reclama con lease y entrega mensajes reales, registrando cada intento (BR-062)
       tags:
         - Messaging
       responses:
         '200':
-          description: Lote de outbox procesado
+          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage}
         '401':
           description: CRON_SECRET ausente o inválido
   /gift-cards:

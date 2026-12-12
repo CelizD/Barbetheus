@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { generateTotpCode } from '@/modules/iam/domain/totp';
+import { enrollOwnerMfa } from './helpers/mfa';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/client';
@@ -23,6 +25,7 @@ describe.skipIf(!RUN_DB_TESTS)(
 
     let tenantA = '';
     let tokenA = '';
+    let totpSecretA = '';
     let tenantB = '';
     let tokenB = '';
 
@@ -94,10 +97,11 @@ describe.skipIf(!RUN_DB_TESTS)(
       };
       tenantA = bodyA.data.tenantId;
       tokenA = bodyA.data.sessionToken;
+      totpSecretA = await enrollOwnerMfa(tokenA, bodyA.data.tenantId);
       createdTenantIds.push(tenantA);
       createdUserIds.push(bodyA.data.ownerUserId);
 
-      const authHeaders = {
+      let authHeaders = {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${tokenA}`,
         'X-Tenant-Id': tenantA,
@@ -129,17 +133,63 @@ describe.skipIf(!RUN_DB_TESTS)(
       );
       expect(confirmReset.status).toBe(200);
 
-      // Login with updated password succeeds & creates a second session
+      // A credential reset kills EVERY pre-existing session (the old bearer token is dead)
+      const staleSession = await sessionsGet(
+        new Request('http://localhost/api/v1/iam/sessions', { headers: authHeaders }),
+      );
+      expect(staleSession.status).toBe(401);
+
+      // The reset token is single-use
+      const replayReset = await recoveryPost(
+        new Request('http://localhost/api/v1/iam/recovery', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'confirm_reset',
+            email: ownerEmailA,
+            token: resetToken,
+            newPassword: 'AnotherPassword2026!',
+          }),
+        }),
+      );
+      expect(replayReset.status).toBe(401);
+
+      // Old password no longer works; new password + authenticator code does
+      const newLoginBody = (code?: string) =>
+        JSON.stringify({
+          email: ownerEmailA,
+          password: 'UpdatedPassword2026!',
+          ...(code ? { totpCode: code } : {}),
+        });
+      const noCode = await loginPost(
+        new Request('http://localhost/api/v1/iam/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: newLoginBody(),
+        }),
+      );
+      expect(noCode.status).toBe(403);
       const newLogin = await loginPost(
         new Request('http://localhost/api/v1/iam/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: ownerEmailA, password: 'UpdatedPassword2026!' }),
+          body: newLoginBody(generateTotpCode(totpSecretA, Date.now() + 30_000)),
         }),
       );
       expect(newLogin.status).toBe(200);
+      const freshToken = ((await newLogin.json()) as { data: { sessionToken: string } }).data
+        .sessionToken;
+      authHeaders = { ...authHeaders, Authorization: `Bearer ${freshToken}` };
 
-      // 2. Active sessions list & remote revoke of newest session
+      // 2. Active sessions list & remote revoke of a SECOND (other-device) session
+      const extra = await pool.query<{ id: string }>(
+        `INSERT INTO iam.auth_sessions (tenant_id, user_id, token_hash, expires_at)
+         SELECT tenant_id, user_id, $2, now() + interval '1 hour'
+         FROM iam.auth_sessions WHERE tenant_id = $1 AND revoked_at IS NULL LIMIT 1
+         RETURNING id`,
+        [tenantA, 'b'.repeat(64)],
+      );
+      const otherDeviceSessionId = extra.rows[0]!.id;
       const sessRes = await sessionsGet(
         new Request('http://localhost/api/v1/iam/sessions', { headers: authHeaders }),
       );
@@ -152,7 +202,7 @@ describe.skipIf(!RUN_DB_TESTS)(
         new Request('http://localhost/api/v1/iam/sessions', {
           method: 'DELETE',
           headers: authHeaders,
-          body: JSON.stringify({ sessionId: sessions[0]!.id }),
+          body: JSON.stringify({ sessionId: otherDeviceSessionId }),
         }),
       );
       expect(revokeRes.status).toBe(200);
@@ -237,6 +287,7 @@ describe.skipIf(!RUN_DB_TESTS)(
       };
       tenantB = bodyB.data.tenantId;
       tokenB = bodyB.data.sessionToken;
+      await enrollOwnerMfa(tokenB, bodyB.data.tenantId);
       createdTenantIds.push(tenantB);
       createdUserIds.push(bodyB.data.ownerUserId);
 

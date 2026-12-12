@@ -45,12 +45,17 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
     await page.goto('/login');
     await expect(page.getByRole('heading', { level: 1, name: /Iniciar sesión/i })).toBeVisible();
     await expect(page.getByLabel('Correo electrónico')).toBeVisible();
-    await page.getByRole('button', { name: 'Token + MFA' }).click();
-    await page
-      .getByLabel('Token de sesión emitido (solo en memoria)')
-      .fill('opaque-demo-token-123456');
-    await page.getByRole('button', { name: 'Continuar a MFA' }).click();
-    await expect(page.getByLabel('Código TOTP de 6 dígitos')).toBeVisible();
+    await expect(page.getByLabel('Contraseña')).toBeVisible();
+    // The authenticator field only appears when the server demands it (never a fake MFA step)
+    await expect(page.getByLabel('Código TOTP de 6 dígitos')).toHaveCount(0);
+
+    await page.getByRole('link', { name: '¿Olvidaste tu contraseña?' }).click();
+    await expect(page).toHaveURL(/\/recover$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Recuperar acceso' })).toBeVisible();
+    await expect(page.getByLabel('Correo electrónico')).toBeVisible();
+
+    await page.goto('/security');
+    await expect(page.getByText('No hay una sesión activa')).toBeVisible();
   });
 
   test('navigates /admin operational workspaces, /barber station, /reception desk, and /superadmin', async ({

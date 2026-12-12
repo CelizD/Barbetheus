@@ -18,6 +18,13 @@ export {
 } from './domain/webhook-signature';
 
 export {
+  dispatchDueOutbox,
+  type DispatchProviders,
+  type DispatchSummary,
+} from './application/dispatch-service';
+
+export {
+  applyDeliveryOutcome,
   createMessageTemplate,
   createTemplateSchema,
   dispatchAttemptSchema,

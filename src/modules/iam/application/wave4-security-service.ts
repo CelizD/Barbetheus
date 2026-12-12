@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { AppError } from '@/shared/http/errors';
 import type { TenantId, UserId } from '@/shared/kernel/ids';
-import { hashStaffPassword } from '../domain/password';
+import { hashStaffPassword, newPasswordSchema } from '../domain/password';
 import {
   generateActionToken,
   generateScopedApiKey,
@@ -11,6 +11,17 @@ import {
   validateWebhookEndpointUrl,
 } from '../domain/security-tokens';
 import { assertAuthorized, type VerifiedActorContext } from '../index';
+import {
+  RECOVERY_POLICY,
+  assertNotThrottled,
+  registerThrottleFailure,
+  resetThrottle,
+  throttleKey,
+  totpCodeSchema,
+  userHasVerifiedTotp,
+  verifyUserTotp,
+} from './auth-security-service';
+import { issueStaffSession } from './staff-auth-service';
 
 export const recoveryRequestSchema = z.discriminatedUnion('action', [
   z.object({
@@ -25,7 +36,13 @@ export const recoveryRequestSchema = z.discriminatedUnion('action', [
     action: z.literal('confirm_reset'),
     email: z.string().trim().email().max(254),
     token: z.string().trim().min(16).max(128),
-    newPassword: z.string().min(6).max(128),
+    newPassword: newPasswordSchema,
+  }),
+  z.object({
+    action: z.literal('confirm_magic_link'),
+    email: z.string().trim().email().max(254),
+    token: z.string().trim().min(16).max(128),
+    totpCode: totpCodeSchema.optional(),
   }),
 ]);
 
@@ -105,11 +122,75 @@ export async function revokeSessionById(
   );
 }
 
+export interface RecoveryEmail {
+  readonly to: string;
+  readonly subject: string;
+  readonly textBody: string;
+  readonly idempotencyKey: string;
+}
+
+export interface RecoveryContext {
+  readonly clientIp?: string | null;
+  readonly appUrl: string;
+  readonly locale?: 'es' | 'en';
+}
+
+export type RecoveryResult =
+  | {
+      readonly kind: 'accepted';
+      readonly body: { readonly accepted: true; readonly devToken?: string };
+      /** Deferred side effect (e-mail). The caller schedules it AFTER responding so latency is uniform. */
+      readonly deliver: ((send: (email: RecoveryEmail) => Promise<void>) => Promise<void>) | null;
+    }
+  | { readonly kind: 'password_updated'; readonly body: { readonly passwordUpdated: true } }
+  | { readonly kind: 'session'; readonly body: Record<string, unknown> };
+
+function buildRecoveryEmail(params: {
+  readonly action: 'request_reset' | 'request_magic_link';
+  readonly to: string;
+  readonly token: string;
+  readonly appUrl: string;
+  readonly locale: 'es' | 'en';
+  readonly tokenHash: string;
+}): RecoveryEmail {
+  const base = params.appUrl.replace(/\/+$/u, '');
+  const isReset = params.action === 'request_reset';
+  const link = `${base}/recover?mode=${isReset ? 'reset' : 'magic'}&email=${encodeURIComponent(params.to)}#token=${params.token}`;
+  const es = params.locale === 'es';
+  return {
+    to: params.to,
+    idempotencyKey: `recovery-${params.tokenHash.slice(0, 32)}`,
+    subject: isReset
+      ? es
+        ? 'Restablece tu contraseña de BARBETHEUS'
+        : 'Reset your BARBETHEUS password'
+      : es
+        ? 'Tu enlace de acceso a BARBETHEUS'
+        : 'Your BARBETHEUS sign-in link',
+    textBody: es
+      ? `Usa este enlace (válido 30 minutos, un solo uso):\n${link}\n\nSi no lo solicitaste, ignora este mensaje.`
+      : `Use this link (valid for 30 minutes, single use):\n${link}\n\nIf you did not request it, ignore this message.`,
+  };
+}
+
+/**
+ * Password reset / magic-link flow.
+ * - Requests never reveal whether the e-mail exists (identical body, throttled by input).
+ * - The token is delivered by e-mail via the deferred `deliver` callback, never in the response
+ *   (a `devToken` is exposed ONLY in local/test environments).
+ * - Confirming a reset revokes EVERY active session of the user and invalidates other tokens.
+ */
 export async function processRecoveryAction(
   pool: Pool,
   input: z.infer<typeof recoveryRequestSchema>,
-) {
+  context: RecoveryContext = { appUrl: 'http://localhost:3000' },
+): Promise<RecoveryResult> {
   const emailLower = input.email.trim().toLowerCase();
+  const emailKey = throttleKey('recovery:email', emailLower);
+  const ipKey = context.clientIp ? throttleKey('recovery:ip', context.clientIp) : null;
+  const keys = ipKey ? [emailKey, ipKey] : [emailKey];
+  await assertNotThrottled(pool, keys);
+
   const lookup = await pool.query<{
     readonly tenant_id: string;
     readonly user_id: string;
@@ -117,21 +198,27 @@ export async function processRecoveryAction(
   const staff = lookup.rows[0];
 
   if (input.action === 'request_reset' || input.action === 'request_magic_link') {
-    // Always return accepted=true without leaking whether email exists
-    if (!staff) {
-      return {
-        accepted: true,
-        tokenType: input.action === 'request_reset' ? 'password_reset' : 'magic_link',
-      };
-    }
-    const { token, tokenHash } = generateActionToken();
+    // Every request (known or unknown e-mail) consumes budget: caps mail-bombing and probing.
+    await registerThrottleFailure(pool, emailKey, RECOVERY_POLICY);
+    if (ipKey) await registerThrottleFailure(pool, ipKey, RECOVERY_POLICY);
+
     const tokenType = input.action === 'request_reset' ? 'password_reset' : 'magic_link';
+    const { token, tokenHash } = generateActionToken(); // generated even for unknown e-mails
+    if (!staff) {
+      return { kind: 'accepted', body: { accepted: true }, deliver: null };
+    }
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 
     await withTenantTransaction(
       pool,
       { tenantId: staff.tenant_id as TenantId, userId: staff.user_id as UserId },
       async (client) => {
+        // Only the newest token of each type stays valid.
+        await client.query(
+          `UPDATE iam.auth_action_tokens SET consumed_at = now()
+           WHERE user_id = $1 AND token_type = $2 AND consumed_at IS NULL`,
+          [staff.user_id, tokenType],
+        );
         await client.query(
           `INSERT INTO iam.auth_action_tokens (tenant_id, user_id, email, token_type, token_hash, expires_at)
            VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -140,52 +227,117 @@ export async function processRecoveryAction(
       },
     );
 
+    const email = buildRecoveryEmail({
+      action: input.action,
+      to: emailLower,
+      token,
+      appUrl: context.appUrl,
+      locale: context.locale ?? 'es',
+      tokenHash,
+    });
+    const exposeToken = process.env.NODE_ENV === 'test' || process.env.APP_ENV === 'local';
     return {
-      accepted: true,
-      tokenType,
-      expiresAt,
-      // Returned only for in-app/test verification; in production delivered via Resend/WhatsApp
-      devToken: process.env.NODE_ENV === 'production' ? undefined : token,
+      kind: 'accepted',
+      body: { accepted: true, ...(exposeToken ? { devToken: token } : {}) },
+      deliver: async (send) => send(email),
     };
   }
 
-  // Confirm password reset using one-time hashed token
+  // --- Confirmation paths (token + email) ---------------------------------------------------
+  const invalid = async (): Promise<never> => {
+    await registerThrottleFailure(pool, emailKey, RECOVERY_POLICY);
+    if (ipKey) await registerThrottleFailure(pool, ipKey, RECOVERY_POLICY);
+    throw new AppError('UNAUTHORIZED', { details: [{ issue: 'Invalid or expired token.' }] });
+  };
   if (!staff) {
-    throw new AppError('UNAUTHORIZED', { details: [{ issue: 'Invalid or expired reset token.' }] });
+    return invalid();
   }
   const tokenHash = hashSecretToken(input.token);
-  const newHash = hashStaffPassword(input.newPassword);
+  const tenantCtx = { tenantId: staff.tenant_id as TenantId, userId: staff.user_id as UserId };
 
-  await withTenantTransaction(
-    pool,
-    { tenantId: staff.tenant_id as TenantId, userId: staff.user_id as UserId },
-    async (client) => {
-      const tokRes = await client.query<{ readonly id: string }>(
-        `SELECT id FROM iam.auth_action_tokens
+  if (input.action === 'confirm_reset') {
+    const newHash = hashStaffPassword(input.newPassword);
+    const done = await withTenantTransaction(pool, tenantCtx, async (client) => {
+      const consumed = await client.query<{ readonly id: string }>(
+        `UPDATE iam.auth_action_tokens
+         SET consumed_at = now()
          WHERE token_hash = $1
            AND token_type = 'password_reset'
-           AND lower(email) = $2
+           AND user_id = $2
            AND consumed_at IS NULL
            AND expires_at > now()
-         FOR UPDATE`,
-        [tokenHash, emailLower],
+         RETURNING id`,
+        [tokenHash, staff.user_id],
       );
-      if (tokRes.rows.length === 0) {
-        throw new AppError('UNAUTHORIZED', {
-          details: [{ issue: 'Invalid or expired reset token.' }],
-        });
-      }
-      await client.query(`UPDATE iam.auth_action_tokens SET consumed_at = now() WHERE id = $1`, [
-        tokRes.rows[0]!.id,
-      ]);
+      if (consumed.rows.length === 0) return false;
       await client.query(`UPDATE iam.staff_credentials SET password_hash = $1 WHERE user_id = $2`, [
         newHash,
         staff.user_id,
       ]);
-    },
-  );
+      // Credential change => every existing session (possibly an attacker's) dies.
+      await client.query(
+        `UPDATE iam.auth_sessions SET revoked_at = now()
+         WHERE user_id = $1 AND revoked_at IS NULL`,
+        [staff.user_id],
+      );
+      await client.query(
+        `UPDATE iam.auth_action_tokens SET consumed_at = now()
+         WHERE user_id = $1 AND consumed_at IS NULL`,
+        [staff.user_id],
+      );
+      return true;
+    });
+    if (!done) return invalid();
+    await resetThrottle(pool, emailKey);
+    // Lifting the e-mail lock also clears any brute-force lock on the account's login.
+    await resetThrottle(pool, throttleKey('login:email', emailLower));
+    return { kind: 'password_updated', body: { passwordUpdated: true } };
+  }
 
-  return { passwordUpdated: true };
+  // confirm_magic_link: single-use sign-in. Accounts with an authenticator must also supply a code.
+  const totpCode = input.totpCode;
+  const outcome = await withTenantTransaction(pool, tenantCtx, async (client) => {
+    const enrolled = await userHasVerifiedTotp(client, staff.user_id);
+    if (enrolled && !totpCode) return 'totp_required' as const;
+    const peek = await client.query<{ readonly id: string }>(
+      `SELECT id FROM iam.auth_action_tokens
+       WHERE token_hash = $1 AND token_type = 'magic_link' AND user_id = $2
+         AND consumed_at IS NULL AND expires_at > now()
+       FOR UPDATE`,
+      [tokenHash, staff.user_id],
+    );
+    if (peek.rows.length === 0) return 'invalid' as const;
+    if (enrolled && totpCode && !(await verifyUserTotp(client, staff.user_id, totpCode))) {
+      return 'invalid' as const;
+    }
+    await client.query(`UPDATE iam.auth_action_tokens SET consumed_at = now() WHERE id = $1`, [
+      peek.rows[0]!.id,
+    ]);
+    return enrolled ? ('ok_mfa' as const) : ('ok' as const);
+  });
+  if (outcome === 'totp_required') {
+    throw new AppError('MFA_REQUIRED', {
+      details: [{ field: 'totpCode', issue: 'A 6-digit authenticator code is required.' }],
+    });
+  }
+  if (outcome === 'invalid') return invalid();
+
+  await resetThrottle(pool, emailKey);
+  const sessionToken = await issueStaffSession(pool, {
+    tenantId: staff.tenant_id,
+    userId: staff.user_id,
+    mfaVerified: outcome === 'ok_mfa',
+    reauthenticated: false,
+  });
+  return {
+    kind: 'session',
+    body: {
+      sessionToken,
+      tenantId: staff.tenant_id,
+      userId: staff.user_id,
+      mfaVerified: outcome === 'ok_mfa',
+    },
+  };
 }
 
 export async function listTenantApiKeys(pool: Pool, actor: VerifiedActorContext) {

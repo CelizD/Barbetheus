@@ -38,6 +38,7 @@ export const serverEnvSchema = publicEnvSchema.extend({
   VAPID_SUBJECT: z.string().min(5).optional(),
   CRON_SECRET: z.string().min(8).optional(),
   WEBHOOK_SIGNING_SECRET: z.string().min(8).optional(),
+  MFA_ENCRYPTION_KEY: z.string().min(16).optional(),
   FF_PUBLIC_BOOKING_PORTAL: BooleanFlagSchema,
   FF_OFFLINE_SYNC: BooleanFlagSchema,
   FF_ADVISORY_ASSISTANT: BooleanFlagSchema,
@@ -83,6 +84,7 @@ export function parseServerEnv(
     VAPID_SUBJECT: source.VAPID_SUBJECT || undefined,
     CRON_SECRET: source.CRON_SECRET || undefined,
     WEBHOOK_SIGNING_SECRET: source.WEBHOOK_SIGNING_SECRET || undefined,
+    MFA_ENCRYPTION_KEY: source.MFA_ENCRYPTION_KEY || undefined,
   });
 
   if (parsed.APP_ENV === 'production') {

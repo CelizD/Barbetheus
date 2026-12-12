@@ -37,9 +37,7 @@ describe('LoginFlow (WCAG 2.2 AA Email+Password role login & Token+MFA)', () => 
     render(<LoginFlow initialLocale="es" />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Entrar a mi estación' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Ingresa tu correo y una contraseña de al menos 6 caracteres.',
-    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Ingresa tu correo y tu contraseña.');
 
     fireEvent.change(screen.getByLabelText('Correo electrónico'), {
       target: { value: 'luis@barberianorte.com' },
@@ -59,81 +57,117 @@ describe('LoginFlow (WCAG 2.2 AA Email+Password role login & Token+MFA)', () => 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('validates token & 6-digit MFA code, verifies session via /api/v1/iam/me, and supports ES/EN toggle', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          data: {
-            userId: 'u-1',
-            tenantId: 't-1',
-            roleCode: 'owner',
-            mfaVerified: true,
-          },
-        }),
-        { status: 200 },
-      ),
-    );
+  it('asks for the authenticator code only when the server demands it, then shows the SERVER-reported MFA state', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 'MFA_REQUIRED' } }), { status: 403 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: {
+              tenantId: 't-1',
+              userId: 'u-1',
+              roleCode: 'owner',
+              displayName: 'Dueño',
+              businessName: 'Barbería Norte',
+              slug: 'norte',
+              sessionToken: 'tok-owner-123',
+              redirectPath: '/admin',
+              mfaVerified: true,
+            },
+          }),
+          { status: 200 },
+        ),
+      );
 
     render(<LoginFlow initialLocale="es" />);
+    expect(screen.queryByLabelText('Código TOTP de 6 dígitos')).not.toBeInTheDocument();
 
-    // Language toggle ES -> EN -> ES
     fireEvent.click(screen.getByRole('button', { name: 'EN' }));
     expect(screen.getByText('Sign in to BARBETHEUS')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'ES' }));
 
-    // Switch to Token + MFA tab
-    fireEvent.click(screen.getByRole('button', { name: 'Token + MFA' }));
-
-    // Empty token validation
-    fireEvent.click(screen.getByRole('button', { name: 'Continuar a MFA' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Ingresa un token de sesión válido.');
-
-    // Valid token moves to MFA step
-    fireEvent.change(screen.getByLabelText('Token de sesión emitido (solo en memoria)'), {
-      target: { value: 'opaque-session-token-123456' },
+    fireEvent.change(screen.getByLabelText('Correo electrónico'), {
+      target: { value: 'dueno@norte.com' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Continuar a MFA' }));
+    fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'Barber2026!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar a mi estación' }));
 
-    // Invalid MFA code validation
-    fireEvent.change(screen.getByLabelText('Código TOTP de 6 dígitos'), {
-      target: { value: '12' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Verificar y entrar' }));
+    const codeInput = await screen.findByLabelText('Código TOTP de 6 dígitos');
+    expect(screen.getByRole('alert')).toHaveTextContent('Tu cuenta tiene autenticador');
+
+    fireEvent.change(codeInput, { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar a mi estación' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Ingresa un código numérico de 6 dígitos.');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-    // Valid 6-digit MFA code calls /api/v1/iam/me
-    fireEvent.change(screen.getByLabelText('Código TOTP de 6 dígitos'), {
-      target: { value: '654321' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Verificar y entrar' }));
+    fireEvent.change(codeInput, { target: { value: '654321' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar a mi estación' }));
 
     await waitFor(() => {
       expect(screen.getByText('Sesión verificada')).toBeInTheDocument();
     });
     expect(screen.getByText('Acceso verificado')).toBeInTheDocument();
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[1]![1]!.body)) as Record<string, string>;
+    expect(sentBody.totpCode).toBe('654321');
   });
 
-  it('shows accessible error alert when /api/v1/iam/me rejects credentials', async () => {
+  it('never claims MFA for a password-only session and points owners to enroll', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response('Unauthorized', { status: 401 }),
+      new Response(
+        JSON.stringify({
+          data: {
+            tenantId: 't-1',
+            userId: 'u-1',
+            roleCode: 'owner',
+            displayName: 'Dueño',
+            businessName: 'Barbería Norte',
+            slug: 'norte',
+            sessionToken: 'tok-owner-123',
+            redirectPath: '/admin',
+            mfaVerified: false,
+          },
+        }),
+        { status: 200 },
+      ),
     );
+    render(<LoginFlow initialLocale="es" />);
+    fireEvent.change(screen.getByLabelText('Correo electrónico'), {
+      target: { value: 'dueno@norte.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'Barber2026!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar a mi estación' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Sesión verificada')).toBeInTheDocument();
+    });
+    expect(screen.getByText('MFA requerido')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Activar verificación en dos pasos' })).toHaveAttribute(
+      'href',
+      '/security',
+    );
+  });
+
+  it('shows accessible error alerts for bad credentials and for lockouts (429)', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('Unauthorized', { status: 401 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 429 }));
 
     render(<LoginFlow initialLocale="en" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Token + MFA' }));
-    fireEvent.change(screen.getByLabelText('Issued session token (in-memory only)'), {
-      target: { value: 'bad-token-123456' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue to MFA' }));
-    fireEvent.change(screen.getByLabelText('6-digit TOTP code'), {
-      target: { value: '111111' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Verify and enter' }));
-
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'a@b.co' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'whatever' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to my workspace' }));
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(
         'Invalid credentials or inactive account.',
       );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to my workspace' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Too many attempts.');
     });
   });
 });

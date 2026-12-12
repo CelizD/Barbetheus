@@ -1,10 +1,10 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { recordAuditEvent } from '@/modules/audit';
 import { assertAuthorized, type VerifiedActorContext } from '@/modules/iam';
 import { AppError } from '@/shared/http/errors';
-import { parseUserId, type RequestId, type TenantId } from '@/shared/kernel/ids';
+import { parseUserId, type RequestId, type TenantId, type UserId } from '@/shared/kernel/ids';
 import {
   computeNextRetryAt,
   maskRecipient,
@@ -344,147 +344,175 @@ export async function invalidateAppointmentReminders(
 /**
  * Records an immutable delivery attempt and updates retry backoff or permanent failure (BR-062).
  */
-export async function recordDeliveryAttempt(
-  pool: Pool,
-  actor: VerifiedActorContext,
-  input: DispatchAttemptInput,
-  meta: MessagingAuditMeta,
-): Promise<{
+export type DeliveryResult = {
   readonly messageId: string;
   readonly attemptNumber: number;
   readonly status: string;
   readonly nextRetryAt: string | null;
   readonly isPermanentFailure: boolean;
-}> {
+};
+
+/**
+ * Applies one delivery outcome inside an already tenant-scoped transaction: immutable attempt row,
+ * retry/backoff or permanent failure, outbox reconciliation and audit (BR-062). Shared by the manual
+ * `/messages/outbox/dispatch` report endpoint and the automatic cron dispatcher.
+ */
+export async function applyDeliveryOutcome(
+  client: PoolClient,
+  params: {
+    readonly tenantId: TenantId;
+    readonly actorUserId: UserId;
+    readonly input: DispatchAttemptInput;
+    readonly meta: MessagingAuditMeta;
+  },
+): Promise<DeliveryResult> {
+  {
+    const msgRes = await client.query<{
+      id: string;
+      status: string;
+      attempts: number;
+      max_attempts: number;
+      outbox_event_id: string | null;
+    }>(
+      `SELECT id, status, attempts, max_attempts, outbox_event_id
+     FROM messaging.messages
+     WHERE tenant_id = $1 AND id = $2
+     FOR UPDATE`,
+      [params.tenantId, params.input.messageId],
+    );
+    const msg = msgRes.rows[0];
+    if (!msg) {
+      throw new AppError('NOT_FOUND');
+    }
+    if (msg.status === 'suppressed' || msg.status === 'invalidated' || msg.status === 'failed') {
+      throw new AppError('CONFLICT', {
+        details: [{ field: 'status', issue: `Message in terminal status: ${msg.status}` }],
+      });
+    }
+
+    const attemptNumber = msg.attempts + 1;
+    await client.query(
+      `INSERT INTO messaging.deliveries (
+       tenant_id, message_id, attempt_number, provider_name, provider_message_id, outcome, error_detail
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        params.tenantId,
+        msg.id,
+        attemptNumber,
+        params.input.providerName,
+        params.input.providerMessageId ?? null,
+        params.input.outcome,
+        params.input.errorDetail ?? null,
+      ],
+    );
+
+    let newStatus = msg.status;
+    let nextRetryAt: Date | null = null;
+    let isPermanentFailure = false;
+
+    if (params.input.outcome === 'sent' || params.input.outcome === 'delivered') {
+      newStatus = params.input.outcome;
+      if (msg.outbox_event_id) {
+        await client.query(
+          `UPDATE audit.outbox_events
+         SET status = 'published', attempts = $3, published_at = now()
+         WHERE tenant_id = $1 AND id = $2`,
+          [params.tenantId, msg.outbox_event_id, attemptNumber],
+        );
+      }
+    } else {
+      isPermanentFailure =
+        params.input.outcome === 'permanent_error' || attemptNumber >= msg.max_attempts;
+      nextRetryAt = computeNextRetryAt({
+        attempts: attemptNumber,
+        maxAttempts: msg.max_attempts,
+        isPermanentFailure,
+      });
+      newStatus = isPermanentFailure ? 'failed' : 'queued';
+      if (msg.outbox_event_id) {
+        await client.query(
+          `UPDATE audit.outbox_events
+         SET status = $3, attempts = $4, available_at = COALESCE($5, available_at)
+         WHERE tenant_id = $1 AND id = $2`,
+          [
+            params.tenantId,
+            msg.outbox_event_id,
+            isPermanentFailure ? 'failed' : 'pending',
+            attemptNumber,
+            nextRetryAt,
+          ],
+        );
+      }
+    }
+
+    await client.query(
+      `UPDATE messaging.messages
+     SET status = $3,
+         attempts = $4,
+         next_retry_at = $5,
+         last_error_code = $6,
+         is_permanent_failure = $7
+     WHERE tenant_id = $1 AND id = $2`,
+      [
+        params.tenantId,
+        msg.id,
+        newStatus,
+        attemptNumber,
+        nextRetryAt,
+        params.input.errorDetail ?? null,
+        isPermanentFailure,
+      ],
+    );
+
+    await recordAuditEvent(client, {
+      tenantId: params.tenantId,
+      actorUserId: params.actorUserId,
+      action: 'messaging.delivery.recorded',
+      targetType: 'message',
+      targetId: msg.id,
+      outcome:
+        params.input.outcome === 'sent' || params.input.outcome === 'delivered'
+          ? 'success'
+          : 'failure',
+      requestId: params.meta.requestId,
+      clientIp: params.meta.clientIp ?? null,
+      metadata: {
+        attemptNumber,
+        providerName: params.input.providerName,
+        outcome: params.input.outcome,
+        isPermanentFailure,
+      },
+    });
+
+    return {
+      messageId: msg.id,
+      attemptNumber,
+      status: newStatus,
+      nextRetryAt: nextRetryAt ? nextRetryAt.toISOString() : null,
+      isPermanentFailure,
+    };
+  }
+}
+
+/**
+ * Records an immutable delivery attempt and updates retry backoff or permanent failure (BR-062).
+ */
+export async function recordDeliveryAttempt(
+  pool: Pool,
+  actor: VerifiedActorContext,
+  input: DispatchAttemptInput,
+  meta: MessagingAuditMeta,
+): Promise<DeliveryResult> {
   assertAuthorized(actor, { action: 'messaging.manage', tenantId: actor.tenantId });
 
-  return withTenantTransaction(
-    pool,
-    { tenantId: actor.tenantId, userId: actor.userId },
-    async (client) => {
-      const msgRes = await client.query<{
-        id: string;
-        status: string;
-        attempts: number;
-        max_attempts: number;
-        outbox_event_id: string | null;
-      }>(
-        `SELECT id, status, attempts, max_attempts, outbox_event_id
-         FROM messaging.messages
-         WHERE tenant_id = $1 AND id = $2
-         FOR UPDATE`,
-        [actor.tenantId, input.messageId],
-      );
-      const msg = msgRes.rows[0];
-      if (!msg) {
-        throw new AppError('NOT_FOUND');
-      }
-      if (msg.status === 'suppressed' || msg.status === 'invalidated' || msg.status === 'failed') {
-        throw new AppError('CONFLICT', {
-          details: [{ field: 'status', issue: `Message in terminal status: ${msg.status}` }],
-        });
-      }
-
-      const attemptNumber = msg.attempts + 1;
-      await client.query(
-        `INSERT INTO messaging.deliveries (
-           tenant_id, message_id, attempt_number, provider_name, provider_message_id, outcome, error_detail
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [
-          actor.tenantId,
-          msg.id,
-          attemptNumber,
-          input.providerName,
-          input.providerMessageId ?? null,
-          input.outcome,
-          input.errorDetail ?? null,
-        ],
-      );
-
-      let newStatus = msg.status;
-      let nextRetryAt: Date | null = null;
-      let isPermanentFailure = false;
-
-      if (input.outcome === 'sent' || input.outcome === 'delivered') {
-        newStatus = input.outcome;
-        if (msg.outbox_event_id) {
-          await client.query(
-            `UPDATE audit.outbox_events
-             SET status = 'published', attempts = $3, published_at = now()
-             WHERE tenant_id = $1 AND id = $2`,
-            [actor.tenantId, msg.outbox_event_id, attemptNumber],
-          );
-        }
-      } else {
-        isPermanentFailure =
-          input.outcome === 'permanent_error' || attemptNumber >= msg.max_attempts;
-        nextRetryAt = computeNextRetryAt({
-          attempts: attemptNumber,
-          maxAttempts: msg.max_attempts,
-          isPermanentFailure,
-        });
-        newStatus = isPermanentFailure ? 'failed' : 'queued';
-        if (msg.outbox_event_id) {
-          await client.query(
-            `UPDATE audit.outbox_events
-             SET status = $3, attempts = $4, available_at = COALESCE($5, available_at)
-             WHERE tenant_id = $1 AND id = $2`,
-            [
-              actor.tenantId,
-              msg.outbox_event_id,
-              isPermanentFailure ? 'failed' : 'pending',
-              attemptNumber,
-              nextRetryAt,
-            ],
-          );
-        }
-      }
-
-      await client.query(
-        `UPDATE messaging.messages
-         SET status = $3,
-             attempts = $4,
-             next_retry_at = $5,
-             last_error_code = $6,
-             is_permanent_failure = $7
-         WHERE tenant_id = $1 AND id = $2`,
-        [
-          actor.tenantId,
-          msg.id,
-          newStatus,
-          attemptNumber,
-          nextRetryAt,
-          input.errorDetail ?? null,
-          isPermanentFailure,
-        ],
-      );
-
-      await recordAuditEvent(client, {
-        tenantId: actor.tenantId,
-        actorUserId: actor.userId,
-        action: 'messaging.delivery.recorded',
-        targetType: 'message',
-        targetId: msg.id,
-        outcome: input.outcome === 'sent' || input.outcome === 'delivered' ? 'success' : 'failure',
-        requestId: meta.requestId,
-        clientIp: meta.clientIp ?? null,
-        metadata: {
-          attemptNumber,
-          providerName: input.providerName,
-          outcome: input.outcome,
-          isPermanentFailure,
-        },
-      });
-
-      return {
-        messageId: msg.id,
-        attemptNumber,
-        status: newStatus,
-        nextRetryAt: nextRetryAt ? nextRetryAt.toISOString() : null,
-        isPermanentFailure,
-      };
-    },
+  return withTenantTransaction(pool, { tenantId: actor.tenantId, userId: actor.userId }, (client) =>
+    applyDeliveryOutcome(client, {
+      tenantId: actor.tenantId,
+      actorUserId: actor.userId,
+      input,
+      meta,
+    }),
   );
 }
 

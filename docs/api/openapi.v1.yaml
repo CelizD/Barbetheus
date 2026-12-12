@@ -1068,7 +1068,7 @@ paths:
           description: Estado de suscripción y uso actual
     put:
       operationId: upsertTenantSubscription
-      summary: Cambiar plan o estado de suscripción sin borrar datos históricos (BR-069, BR-070)
+      summary: Autoservicio acotado — bajar de plan, elegir plan durante el trial o cancelar sin suscripción de proveedor; subir de plan o reactivar solo por checkout/webhook (403). Nunca borra datos (BR-069, BR-070)
       tags:
         - Subscriptions
       security:
@@ -1078,6 +1078,10 @@ paths:
       responses:
         '200':
           description: Suscripción actualizada y auditada
+        '403':
+          description: Intento de subir de plan o fijar estado de pago sin pasar por el proveedor
+        '409':
+          description: La suscripción facturada se cancela en el portal
   /subscriptions/check:
     post:
       operationId: checkSubscriptionOperation
@@ -1152,25 +1156,168 @@ paths:
           description: Tenant, propietario, sucursal y primer servicio creados atómicamente
         '409':
           description: Slug ya registrado
+  /iam/login:
+    post:
+      operationId: staffLogin
+      summary: Login de personal con correo y contraseña; exige código TOTP si la cuenta tiene autenticador (SEC-005)
+      tags:
+        - IAM
+      responses:
+        '200':
+          description: Sesión opaca emitida. `mfaVerified` es true solo si se probó un segundo factor
+        '401':
+          description: Credenciales o código TOTP inválidos (idéntico para correo inexistente)
+        '403':
+          description: MFA_REQUIRED, falta `totpCode` (la contraseña ya fue validada)
+        '429':
+          description: RATE_LIMITED, bloqueo temporal tras 5 fallos por correo / 40 por IP en 15 min
+  /iam/recovery:
+    post:
+      operationId: processRecoveryAction
+      summary: Restablecer contraseña o acceso por enlace mágico; la respuesta nunca revela si el correo existe
+      tags:
+        - IAM
+      responses:
+        '200':
+          description: >-
+            request_*: `{accepted:true}` idéntico para correos conocidos/desconocidos (el token solo viaja por
+            correo). confirm_reset: revoca TODAS las sesiones del usuario. confirm_magic_link: devuelve sesión
+            sin reautenticación reciente
+        '401':
+          description: Token inválido, vencido o ya consumido
+        '403':
+          description: MFA_REQUIRED para enlaces mágicos de cuentas con autenticador
+        '429':
+          description: RATE_LIMITED, máximo 5 solicitudes por correo/IP por hora
+  /iam/mfa:
+    get:
+      operationId: getMfaStatus
+      summary: Estado del autenticador TOTP del usuario y de la sesión actual
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: '{enrolled, sessionMfaVerified}'
+    post:
+      operationId: manageTotpEnrollment
+      summary: Inscribir TOTP (`begin` devuelve secreto y otpauth URI; `confirm` verifica el código y eleva la sesión actual a MFA)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Autenticador confirmado
+        '201':
+          description: Inscripción iniciada (el secreto se muestra una sola vez)
+        '403':
+          description: REAUTH_REQUIRED, `begin` exige reautenticación con contraseña en los últimos 15 min
+        '409':
+          description: Ya existe un autenticador verificado
+  /iam/reauth:
+    post:
+      operationId: reauthenticateSession
+      summary: Reautenticar la sesión actual con contraseña (y TOTP si está inscrito) para acciones sensibles (SEC-004)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: '{reauthenticatedAt, mfaVerified}'
+        '401':
+          description: Contraseña o código inválidos (limitado a 5 fallos / 15 min)
   /cron/dispatch-outbox:
     get:
       operationId: dispatchOutboxCron
-      summary: Despachar eventos vencidos de audit.outbox_events protegido por CRON_SECRET
+      summary: Reclamar y ENTREGAR (Resend / WhatsApp) mensajes vencidos de audit.outbox_events, con reintentos y backoff; protegido por CRON_SECRET
       tags:
         - Messaging
       responses:
         '200':
-          description: Lote de outbox procesado
+          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage, webhooks{claimed,delivered,retried,failed}}
         '401':
           description: CRON_SECRET ausente o inválido
     post:
       operationId: dispatchOutboxCronPost
-      summary: Despachar eventos vencidos de audit.outbox_events vía POST protegido por CRON_SECRET
+      summary: Igual que GET; reclama con lease y entrega mensajes reales, registrando cada intento (BR-062)
       tags:
         - Messaging
       responses:
         '200':
-          description: Lote de outbox procesado
+          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage, webhooks{claimed,delivered,retried,failed}}
+        '401':
+          description: CRON_SECRET ausente o inválido
+  /subscriptions/checkout:
+    post:
+      operationId: createSubscriptionCheckout
+      summary: Crear sesión de Stripe Checkout para un plan (solo owner con MFA/reauth; precios y límites salen del servidor)
+      tags:
+        - Subscriptions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: '{url} de pago alojado'
+        '409':
+          description: Ya existe una suscripción facturada; usar el portal
+        '503':
+          description: Facturación no configurada para el plan
+  /subscriptions/portal:
+    post:
+      operationId: createBillingPortalSession
+      summary: Crear sesión del portal de facturación (método de pago, facturas, cambio de plan, cancelación)
+      tags:
+        - Subscriptions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: '{url} del portal'
+        '409':
+          description: Sin cuenta de facturación vinculada
+  /webhooks/billing:
+    post:
+      operationId: ingestBillingWebhook
+      summary: Webhook de Stripe (invoice.paid, invoice.payment_failed, customer.subscription.updated|deleted, checkout.session.completed); autenticado solo por firma HMAC del cuerpo crudo; idempotente por id de evento
+      tags:
+        - Subscriptions
+      responses:
+        '200':
+          description: '{outcome} (applied, duplicate, ignored_type, unknown_tenant, ...)'
+        '401':
+          description: Firma ausente, inválida o fuera de tolerancia
+  /cron/billing-lifecycle:
+    get:
+      operationId: billingLifecycleCron
+      summary: Persistir transiciones por tiempo (trial vencido, gracia vencida, cancelación al fin del periodo), encolar recordatorios y enviar los avisos de cobranza al propietario; protegido por CRON_SECRET
+      tags:
+        - Subscriptions
+      responses:
+        '200':
+          description: '{suspended, canceled, remindersQueued, emailConfigured, notifications{claimed,sent,retried,failed}}'
+        '401':
+          description: CRON_SECRET ausente o inválido
+    post:
+      operationId: billingLifecycleCronPost
+      summary: Igual que GET
+      tags:
+        - Subscriptions
+      responses:
+        '200':
+          description: '{suspended, canceled, remindersQueued, emailConfigured, notifications{claimed,sent,retried,failed}}'
         '401':
           description: CRON_SECRET ausente o inválido
   /gift-cards:
@@ -1368,6 +1515,7 @@ components:
     BearerAuth:
       type: http
       scheme: bearer
+      description: Token de sesión opaco o API key `bt_live_…` (limitada a sus scopes y a un tenant; no sirve para acciones que exigen MFA/reautenticación).
   parameters:
     TenantIdHeader:
       name: X-Tenant-Id

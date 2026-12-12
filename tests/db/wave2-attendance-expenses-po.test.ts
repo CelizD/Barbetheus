@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { enrollOwnerMfa } from './helpers/mfa';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/client';
@@ -95,6 +96,7 @@ describe.skipIf(!RUN_DB_TESTS)(
       tenantA = bodyA.data.tenantId;
       branchA = bodyA.data.branchId;
       tokenA = bodyA.data.sessionToken;
+      await enrollOwnerMfa(tokenA, bodyA.data.tenantId);
       createdTenantIds.push(tenantA);
       createdUserIds.push(bodyA.data.ownerUserId);
 
@@ -227,6 +229,7 @@ describe.skipIf(!RUN_DB_TESTS)(
       };
       tenantB = bodyB.data.tenantId;
       tokenB = bodyB.data.sessionToken;
+      await enrollOwnerMfa(tokenB, bodyB.data.tenantId);
       createdTenantIds.push(tenantB);
       createdUserIds.push(bodyB.data.ownerUserId);
 

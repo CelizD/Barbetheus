@@ -7,22 +7,36 @@ import type { TenantId, UserId } from '@/shared/kernel/ids';
 import { assertAuthorized, type VerifiedActorContext } from '../index';
 import {
   hashStaffPassword,
+  newPasswordSchema,
   resolveRoleHomePath,
   verifyStaffPassword,
   type StaffPortalRole,
 } from '../domain/password';
 import { generateOpaqueSessionToken, hashSessionToken } from '../domain/session';
+import {
+  LOGIN_EMAIL_POLICY,
+  LOGIN_IP_POLICY,
+  assertNotThrottled,
+  registerThrottleFailure,
+  resetThrottle,
+  throttleKey,
+  totpCodeSchema,
+  userHasVerifiedTotp,
+  verifyUserTotp,
+} from './auth-security-service';
 
 export const staffLoginSchema = z.object({
   email: z.string().trim().email().max(254),
-  password: z.string().min(6).max(128),
+  // Legacy accounts may predate the password policy: accept any non-empty value at login.
+  password: z.string().min(1).max(128),
+  totpCode: totpCodeSchema.optional(),
 });
 
 export const createStaffAccountSchema = z.object({
   branchId: z.string().uuid(),
   displayName: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(254),
-  password: z.string().min(6).max(128),
+  password: newPasswordSchema,
   roleCode: z.enum(['barber', 'receptionist', 'manager']),
   chairLabel: z.string().trim().min(1).max(40).default('Silla 1'),
   specialization: z.string().trim().min(2).max(160).default('Corte clásico & barba'),
@@ -39,6 +53,7 @@ export interface StaffLoginResult {
   readonly displayName: string;
   readonly roleCode: StaffPortalRole;
   readonly redirectPath: '/admin' | '/reception' | '/barber';
+  readonly mfaVerified: boolean;
 }
 
 export interface StaffAccountSummary {
@@ -51,11 +66,73 @@ export interface StaffAccountSummary {
   readonly active: boolean;
 }
 
+/**
+ * Fixed scrypt hash used to burn the same CPU time when the e-mail is unknown, so response time
+ * does not reveal whether an account exists (user-enumeration defence).
+ */
+let decoyHash: string | null = null;
+function getDecoyHash(): string {
+  decoyHash ??= hashStaffPassword(`decoy-${randomUUID()}`);
+  return decoyHash;
+}
+
+export interface LoginContext {
+  /** Client IP (first X-Forwarded-For hop) for coarse per-IP throttling; null skips it. */
+  readonly clientIp?: string | null;
+}
+
+/**
+ * Creates an opaque, server-verifiable session. `mfaVerified` is true ONLY when a second factor
+ * was actually proven for this session (SEC-005); password proof always sets reauthenticated_at.
+ */
+export async function issueStaffSession(
+  pool: Pool,
+  params: {
+    readonly tenantId: string;
+    readonly userId: string;
+    readonly mfaVerified: boolean;
+    /** False for possession-only logins (magic link): they must not unlock password-gated actions. */
+    readonly reauthenticated?: boolean;
+  },
+): Promise<string> {
+  const sessionToken = generateOpaqueSessionToken();
+  const tokenHash = hashSessionToken(sessionToken);
+  const nowIso = new Date().toISOString();
+  const expiresIso = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString();
+
+  await withTenantTransaction(
+    pool,
+    { tenantId: params.tenantId as TenantId, userId: params.userId as UserId },
+    async (client) => {
+      await client.query(
+        `INSERT INTO iam.auth_sessions (tenant_id, user_id, token_hash, mfa_verified_at, reauthenticated_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [
+          params.tenantId,
+          params.userId,
+          tokenHash,
+          params.mfaVerified ? nowIso : null,
+          params.reauthenticated === false ? null : nowIso,
+          expiresIso,
+        ],
+      );
+    },
+  );
+  return sessionToken;
+}
+
 export async function authenticateStaffByEmailPassword(
   pool: Pool,
   input: z.infer<typeof staffLoginSchema>,
+  context: LoginContext = {},
 ): Promise<StaffLoginResult> {
   const emailLower = input.email.trim().toLowerCase();
+  const emailKey = throttleKey('login:email', emailLower);
+  const ipKey = context.clientIp ? throttleKey('login:ip', context.clientIp) : null;
+  const throttleKeys = ipKey ? [emailKey, ipKey] : [emailKey];
+
+  await assertNotThrottled(pool, throttleKeys);
+
   const credRes = await pool.query<{
     readonly tenant_id: string;
     readonly user_id: string;
@@ -70,28 +147,52 @@ export async function authenticateStaffByEmailPassword(
   }>(`SELECT * FROM iam.resolve_staff_login_by_email($1)`, [emailLower]);
 
   const row = credRes.rows[0];
-  if (!row || !row.active || !verifyStaffPassword(input.password, row.password_hash)) {
+  // Always run exactly one scrypt verification, whether or not the account exists.
+  const passwordOk = verifyStaffPassword(input.password, row?.password_hash ?? getDecoyHash());
+
+  const fail = async (): Promise<never> => {
+    await registerThrottleFailure(pool, emailKey, LOGIN_EMAIL_POLICY);
+    if (ipKey) await registerThrottleFailure(pool, ipKey, LOGIN_IP_POLICY);
     throw new AppError('UNAUTHORIZED', {
       details: [{ issue: 'Invalid email or password.' }],
     });
+  };
+
+  if (!row || !row.active || !passwordOk) {
+    return fail();
   }
 
-  const sessionToken = generateOpaqueSessionToken();
-  const tokenHash = hashSessionToken(sessionToken);
-  const nowIso = new Date().toISOString();
-  const expiresIso = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString();
-
-  await withTenantTransaction(
+  // Second factor: required whenever the user has a verified authenticator.
+  const enrolled = await withTenantTransaction(
     pool,
     { tenantId: row.tenant_id as TenantId, userId: row.user_id as UserId },
-    async (client) => {
-      await client.query(
-        `INSERT INTO iam.auth_sessions (tenant_id, user_id, token_hash, mfa_verified_at, reauthenticated_at, expires_at)
-         VALUES ($1, $2, $3, $4, $4, $5)`,
-        [row.tenant_id, row.user_id, tokenHash, nowIso, expiresIso],
-      );
-    },
+    (client) => userHasVerifiedTotp(client, row.user_id),
   );
+  let mfaVerified = false;
+  if (enrolled) {
+    if (!input.totpCode) {
+      throw new AppError('MFA_REQUIRED', {
+        details: [{ field: 'totpCode', issue: 'A 6-digit authenticator code is required.' }],
+      });
+    }
+    const code = input.totpCode;
+    const codeOk = await withTenantTransaction(
+      pool,
+      { tenantId: row.tenant_id as TenantId, userId: row.user_id as UserId },
+      (client) => verifyUserTotp(client, row.user_id, code),
+    );
+    if (!codeOk) {
+      return fail();
+    }
+    mfaVerified = true;
+  }
+
+  await resetThrottle(pool, emailKey);
+  const sessionToken = await issueStaffSession(pool, {
+    tenantId: row.tenant_id,
+    userId: row.user_id,
+    mfaVerified,
+  });
 
   return {
     sessionToken,
@@ -104,6 +205,7 @@ export async function authenticateStaffByEmailPassword(
     displayName: row.display_name,
     roleCode: row.role_code,
     redirectPath: resolveRoleHomePath(row.role_code),
+    mfaVerified,
   };
 }
 

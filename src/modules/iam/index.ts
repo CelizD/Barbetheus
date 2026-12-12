@@ -1,4 +1,8 @@
 export {
+  API_KEY_SCOPES,
+  assertInteractiveSession,
+  assertStepUp,
+  type ApiKeyScope,
   DEFAULT_REAUTH_WINDOW_MS,
   ROLE_PERMISSION_TEMPLATES,
   SYSTEM_ROLES,
@@ -53,3 +57,10 @@ export {
   type PlatformSupportGrantSummary,
   type PlatformTenantSummary,
 } from './application/superadmin-service';
+
+export { isPrivateOrReservedHost } from './domain/security-tokens';
+export {
+  decryptTotpSecret as decryptSecretAtRest,
+  encryptTotpSecret as encryptSecretAtRest,
+} from './domain/totp';
+export { getMfaEncryptionKey as getSecretsEncryptionKey } from './application/auth-security-service';

@@ -1,3 +1,4 @@
+import { getLogger } from '@/shared/observability';
 import { NextResponse } from 'next/server';
 import { getMessages, resolveLocale, type Locale } from '@/shared/i18n/messages';
 import { createRequestId, type RequestId } from '@/shared/kernel/ids';
@@ -101,6 +102,24 @@ export function jsonError(
   },
 ): NextResponse<ApiErrorEnvelope> {
   const catalog = getMessages(options.locale).errors;
+  // Plan/subscription gate raised by the database (core.assert_plan_allows, SQLSTATE P0402).
+  if (!(error instanceof AppError) && (error as { code?: unknown } | null)?.code === 'P0402') {
+    const raw = error instanceof Error ? error.message : '';
+    const [kind, ...rest] = raw.split(':');
+    error = new AppError(kind === 'SUSPENDED' ? 'SUBSCRIPTION_INACTIVE' : 'RULE_VIOLATION', {
+      details: [{ field: 'subscription', issue: rest.join(':') || raw }],
+    });
+  }
+  if (!(error instanceof AppError)) {
+    // Never swallow unexpected failures silently: log type + message only (no payloads/PII).
+    getLogger().error('http.unhandled_error', {
+      requestId: options.requestId,
+      context: {
+        name: error instanceof Error ? error.name : typeof error,
+        message: error instanceof Error ? error.message : 'non-error thrown',
+      },
+    });
+  }
   const appError = error instanceof AppError ? error : new AppError('INTERNAL_ERROR');
 
   const localizedMessage = catalog[appError.code];

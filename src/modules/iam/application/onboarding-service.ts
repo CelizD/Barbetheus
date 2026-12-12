@@ -5,7 +5,7 @@ import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
 import { isValidIanaTimeZone } from '@/shared/kernel/time';
 import { ROLE_PERMISSION_TEMPLATES, SYSTEM_ROLES } from '../domain/rbac';
-import { hashStaffPassword } from '../domain/password';
+import { hashStaffPassword, newPasswordSchema } from '../domain/password';
 import { generateOpaqueSessionToken, hashSessionToken } from '../domain/session';
 
 export const onboardingSchema = z.object({
@@ -13,7 +13,7 @@ export const onboardingSchema = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]{2,48}[a-z0-9]$/),
   ownerName: z.string().trim().min(2).max(120),
   ownerEmail: z.string().trim().email().max(254).optional(),
-  ownerPassword: z.string().min(6).max(128).optional(),
+  ownerPassword: newPasswordSchema.optional(),
   branchName: z.string().trim().min(2).max(120),
   branchCode: z.string().regex(/^[a-z0-9][a-z0-9-]{1,31}$/),
   timeZone: z.string().trim().min(2).max(64).default('America/Mexico_City'),
@@ -106,6 +106,16 @@ export async function provisionTenantOnboarding(
       }
     }
 
+    // Every tenant starts on a 14-day trial of the entry plan (limits mirror SAAS_PLAN_CATALOG.starter;
+    // a DB test keeps both in sync). Payment through the billing provider activates it (ADR-011).
+    await client.query(
+      `INSERT INTO core.saas_subscriptions (
+         tenant_id, plan_code, status, max_branches, max_staff, monthly_price_minor, currency,
+         current_period_start, current_period_end
+       ) VALUES ($1, 'starter', 'trialing', 1, 5, 49900, 'MXN', now(), now() + interval '14 days')`,
+      [tenantId],
+    );
+
     await client.query(
       `INSERT INTO iam.memberships (tenant_id, user_id, role_id, status)
        VALUES ($1, $2, $3, 'active')`,
@@ -116,7 +126,7 @@ export async function provisionTenantOnboarding(
     const expiresIso = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
     await client.query(
       `INSERT INTO iam.auth_sessions (tenant_id, user_id, token_hash, mfa_verified_at, reauthenticated_at, expires_at)
-       VALUES ($1, $2, $3, $4, $4, $5)`,
+       VALUES ($1, $2, $3, NULL, $4, $5)`,
       [tenantId, ownerUserId, tokenHash, nowIso, expiresIso],
     );
 

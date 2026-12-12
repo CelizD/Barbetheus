@@ -2,7 +2,12 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { recordAuditEvent } from '@/modules/audit';
-import { assertAuthorized, type VerifiedActorContext } from '@/modules/iam';
+import {
+  assertAuthorized,
+  assertInteractiveSession,
+  type VerifiedActorContext,
+} from '@/modules/iam';
+import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
 import type { CurrencyCode } from '@/shared/kernel/money';
 import {
@@ -18,7 +23,8 @@ import {
 
 export const upsertSubscriptionSchema = z.object({
   planCode: z.enum(['starter', 'growth', 'enterprise']),
-  status: z.enum(['trialing', 'active', 'past_due', 'suspended', 'canceled']).default('active'),
+  /** Only `canceled` is a tenant-initiated status change; payment states come from the provider. */
+  status: z.enum(['trialing', 'active', 'past_due', 'suspended', 'canceled']).optional(),
   reason: z.string().trim().max(240).optional(),
   retentionDays: z.number().int().min(30).max(3650).default(90),
 });
@@ -33,6 +39,11 @@ export interface SubscriptionView {
   readonly tenantId: string;
   readonly planCode: SaasPlanCode;
   readonly status: SaasSubscriptionStatus;
+  /** Status after time-based rules (expired trial / past-due grace), used for gating. */
+  readonly effectiveStatus: SaasSubscriptionStatus;
+  readonly cancelAtPeriodEnd: boolean;
+  readonly billingProvider: string | null;
+  readonly hasProviderSubscription: boolean;
   readonly maxBranches: number;
   readonly maxStaff: number;
   readonly monthlyPriceMinor: number;
@@ -72,6 +83,57 @@ async function queryUsage(client: PoolClient, tenantId: string): Promise<TenantU
   };
 }
 
+interface SubscriptionRow {
+  tenant_id: string;
+  plan_code: SaasPlanCode;
+  status: SaasSubscriptionStatus;
+  effective_status: SaasSubscriptionStatus;
+  max_branches: number;
+  max_staff: number;
+  monthly_price_minor: string;
+  currency: CurrencyCode;
+  current_period_start: Date;
+  current_period_end: Date;
+  retention_until: Date | null;
+  suspended_reason: string | null;
+  cancel_at_period_end: boolean;
+  billing_provider: string | null;
+  provider_subscription_id: string | null;
+}
+
+const SUBSCRIPTION_COLUMNS = `tenant_id, plan_code, status,
+  core.effective_subscription_status(status, current_period_end, past_due_since) AS effective_status,
+  max_branches, max_staff, monthly_price_minor, currency, current_period_start, current_period_end,
+  retention_until, suspended_reason, cancel_at_period_end, billing_provider, provider_subscription_id`;
+
+function toView(row: SubscriptionRow, usage: TenantUsageSnapshot): SubscriptionView {
+  return {
+    tenantId: row.tenant_id,
+    planCode: row.plan_code,
+    status: row.status,
+    effectiveStatus: row.effective_status,
+    cancelAtPeriodEnd: row.cancel_at_period_end,
+    billingProvider: row.billing_provider,
+    hasProviderSubscription: row.provider_subscription_id !== null,
+    maxBranches: row.max_branches,
+    maxStaff: row.max_staff,
+    monthlyPriceMinor: Number(row.monthly_price_minor),
+    currency: row.currency,
+    currentPeriodStart: row.current_period_start.toISOString(),
+    currentPeriodEnd: row.current_period_end.toISOString(),
+    retentionUntil: row.retention_until ? row.retention_until.toISOString() : null,
+    suspendedReason: row.suspended_reason,
+    usage,
+    overLimit: {
+      branches: usage.activeBranches > row.max_branches,
+      staff: usage.activeStaff > row.max_staff,
+    },
+  };
+}
+
+/** Length of the free trial granted at onboarding (product decision, see ADR-011). */
+export const TRIAL_DAYS = 14;
+
 /**
  * Returns the tenant's current SaaS subscription, plan limits, retention state, and live usage.
  */
@@ -85,77 +147,49 @@ export async function getTenantSubscription(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
-      const subRes = await client.query<{
-        tenant_id: string;
-        plan_code: SaasPlanCode;
-        status: SaasSubscriptionStatus;
-        max_branches: number;
-        max_staff: number;
-        monthly_price_minor: string;
-        currency: CurrencyCode;
-        current_period_start: Date;
-        current_period_end: Date;
-        retention_until: Date | null;
-        suspended_reason: string | null;
-      }>(
-        `SELECT tenant_id, plan_code, status, max_branches, max_staff, monthly_price_minor,
-                currency, current_period_start, current_period_end, retention_until, suspended_reason
-         FROM core.saas_subscriptions
-         WHERE tenant_id = $1`,
+      const subRes = await client.query<SubscriptionRow>(
+        `SELECT ${SUBSCRIPTION_COLUMNS} FROM core.saas_subscriptions WHERE tenant_id = $1`,
         [actor.tenantId],
       );
-
       const usage = await queryUsage(client, actor.tenantId);
       const row = subRes.rows[0];
       if (!row) {
+        // Legacy tenant without a row: behaves as a fresh trial on the entry plan.
         const def = SAAS_PLAN_CATALOG.starter;
         const now = new Date();
-        const periodEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-        return {
-          tenantId: actor.tenantId,
-          planCode: def.code,
-          status: 'trialing',
-          maxBranches: def.maxBranches,
-          maxStaff: def.maxStaff,
-          monthlyPriceMinor: def.monthlyPriceMinor,
-          currency: def.currency,
-          currentPeriodStart: now.toISOString(),
-          currentPeriodEnd: periodEnd.toISOString(),
-          retentionUntil: null,
-          suspendedReason: null,
-          usage,
-          overLimit: {
-            branches: usage.activeBranches > def.maxBranches,
-            staff: usage.activeStaff > def.maxStaff,
+        return toView(
+          {
+            tenant_id: actor.tenantId,
+            plan_code: def.code,
+            status: 'trialing',
+            effective_status: 'trialing',
+            max_branches: def.maxBranches,
+            max_staff: def.maxStaff,
+            monthly_price_minor: String(def.monthlyPriceMinor),
+            currency: def.currency,
+            current_period_start: now,
+            current_period_end: new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000),
+            retention_until: null,
+            suspended_reason: null,
+            cancel_at_period_end: false,
+            billing_provider: null,
+            provider_subscription_id: null,
           },
-        };
+          usage,
+        );
       }
-
-      return {
-        tenantId: row.tenant_id,
-        planCode: row.plan_code,
-        status: row.status,
-        maxBranches: row.max_branches,
-        maxStaff: row.max_staff,
-        monthlyPriceMinor: Number(row.monthly_price_minor),
-        currency: row.currency,
-        currentPeriodStart: row.current_period_start.toISOString(),
-        currentPeriodEnd: row.current_period_end.toISOString(),
-        retentionUntil: row.retention_until ? row.retention_until.toISOString() : null,
-        suspendedReason: row.suspended_reason,
-        usage,
-        overLimit: {
-          branches: usage.activeBranches > row.max_branches,
-          staff: usage.activeStaff > row.max_staff,
-        },
-      };
+      return toView(row, usage);
     },
   );
 }
 
+const PLAN_RANK: Readonly<Record<SaasPlanCode, number>> = { starter: 1, growth: 2, enterprise: 3 };
+
 /**
- * Updates SaaS plan or lifecycle status (upgrade, downgrade, suspend, cancel, reactivate).
- * NEVER deletes tenant data on downgrade or suspension (FR-017, BR-069, BR-070).
+ * Tenant-initiated subscription changes. A tenant can NEVER grant itself paid state: upgrades and
+ * reactivation happen only through the payment provider (checkout + verified webhooks). Allowed:
+ * pick a plan while trialing, downgrade, and cancel (when not billed through a provider; provider
+ * subscriptions are canceled in the billing portal). Data is never deleted (FR-017, BR-069, BR-070).
  */
 export async function upsertTenantSubscription(
   pool: Pool,
@@ -165,48 +199,73 @@ export async function upsertTenantSubscription(
 ): Promise<SubscriptionView> {
   // Requires tenant.manage + MFA + recent reauth (SEC-004, SEC-005)
   assertAuthorized(actor, { action: 'tenant.manage', tenantId: actor.tenantId });
+  assertInteractiveSession(actor);
   const plan = SAAS_PLAN_CATALOG[input.planCode];
 
   return withTenantTransaction(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
-      const prevRes = await client.query<{
-        plan_code: SaasPlanCode;
-        status: SaasSubscriptionStatus;
-      }>(
-        `SELECT plan_code, status
-         FROM core.saas_subscriptions
-         WHERE tenant_id = $1
-         FOR UPDATE`,
+      const prevRes = await client.query<SubscriptionRow>(
+        `SELECT ${SUBSCRIPTION_COLUMNS} FROM core.saas_subscriptions WHERE tenant_id = $1 FOR UPDATE`,
         [actor.tenantId],
       );
       const prev = prevRes.rows[0] ?? null;
+      const forbid = (issue: string): never => {
+        throw new AppError('FORBIDDEN', { details: [{ field: 'subscription', issue }] });
+      };
 
       const now = new Date();
-      const periodEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-      const retentionUntil =
-        input.status === 'suspended' || input.status === 'canceled'
-          ? new Date(now.getTime() + input.retentionDays * 24 * 60 * 60 * 1000)
-          : null;
-      const suspendedReason =
-        input.status === 'suspended' || input.status === 'canceled'
-          ? (input.reason ?? 'billing_suspension')
-          : null;
+      let targetStatus: SaasSubscriptionStatus;
+      if (!prev) {
+        if (input.status && input.status !== 'trialing') {
+          forbid('A new subscription always starts as a trial; payment activates it.');
+        }
+        targetStatus = 'trialing';
+      } else if (input.status === 'canceled') {
+        if (prev.provider_subscription_id) {
+          throw new AppError('CONFLICT', {
+            details: [
+              { field: 'status', issue: 'Cancel provider subscriptions in the billing portal.' },
+            ],
+          });
+        }
+        targetStatus = 'canceled';
+      } else if (input.status && input.status !== prev.status) {
+        return forbid('Payment states are managed by the billing provider.');
+      } else {
+        targetStatus = prev.status;
+      }
 
-      const upsertRes = await client.query<{
-        tenant_id: string;
-        plan_code: SaasPlanCode;
-        status: SaasSubscriptionStatus;
-        max_branches: number;
-        max_staff: number;
-        monthly_price_minor: string;
-        currency: CurrencyCode;
-        current_period_start: Date;
-        current_period_end: Date;
-        retention_until: Date | null;
-        suspended_reason: string | null;
-      }>(
+      if (prev && plan.code !== prev.plan_code) {
+        const isDowngrade = PLAN_RANK[plan.code] < PLAN_RANK[prev.plan_code];
+        if (prev.provider_subscription_id) {
+          forbid(
+            'Change the plan of a billed subscription through checkout or the billing portal.',
+          );
+        }
+        if (!isDowngrade && prev.status !== 'trialing') {
+          forbid('Upgrades require payment through checkout.');
+        }
+        if (prev.status === 'suspended' || prev.status === 'canceled') {
+          forbid('Reactivate the subscription through checkout first.');
+        }
+      }
+
+      const periodStart = prev ? prev.current_period_start : now;
+      const periodEnd = prev
+        ? prev.current_period_end
+        : new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
+      const retentionUntil =
+        targetStatus === 'canceled'
+          ? (prev?.retention_until ?? new Date(now.getTime() + input.retentionDays * 86_400_000))
+          : (prev?.retention_until ?? null);
+      const suspendedReason =
+        targetStatus === 'canceled'
+          ? (input.reason ?? 'tenant_canceled')
+          : (prev?.suspended_reason ?? null);
+
+      const upsertRes = await client.query<SubscriptionRow>(
         `INSERT INTO core.saas_subscriptions (
            tenant_id, plan_code, status, max_branches, max_staff, monthly_price_minor,
            currency, current_period_start, current_period_end, retention_until, suspended_reason
@@ -219,21 +278,18 @@ export async function upsertTenantSubscription(
              max_staff = EXCLUDED.max_staff,
              monthly_price_minor = EXCLUDED.monthly_price_minor,
              currency = EXCLUDED.currency,
-             current_period_start = EXCLUDED.current_period_start,
-             current_period_end = EXCLUDED.current_period_end,
              retention_until = EXCLUDED.retention_until,
              suspended_reason = EXCLUDED.suspended_reason
-         RETURNING tenant_id, plan_code, status, max_branches, max_staff, monthly_price_minor,
-                   currency, current_period_start, current_period_end, retention_until, suspended_reason`,
+         RETURNING ${SUBSCRIPTION_COLUMNS}`,
         [
           actor.tenantId,
           plan.code,
-          input.status,
+          targetStatus,
           plan.maxBranches,
           plan.maxStaff,
           plan.monthlyPriceMinor,
           plan.currency,
-          now.toISOString(),
+          periodStart.toISOString(),
           periodEnd.toISOString(),
           retentionUntil ? retentionUntil.toISOString() : null,
           suspendedReason,
@@ -244,7 +300,7 @@ export async function upsertTenantSubscription(
         fromPlan: prev?.plan_code ?? null,
         toPlan: plan.code,
         fromStatus: prev?.status ?? null,
-        toStatus: input.status,
+        toStatus: targetStatus,
       });
 
       await client.query(
@@ -258,7 +314,7 @@ export async function upsertTenantSubscription(
           prev?.plan_code ?? null,
           plan.code,
           prev?.status ?? null,
-          input.status,
+          targetStatus,
           input.reason ?? null,
           actor.userId,
         ],
@@ -277,31 +333,11 @@ export async function upsertTenantSubscription(
           fromPlan: prev?.plan_code ?? null,
           toPlan: plan.code,
           fromStatus: prev?.status ?? null,
-          toStatus: input.status,
-          retentionUntil: retentionUntil ? retentionUntil.toISOString() : null,
+          toStatus: targetStatus,
         },
       });
 
-      const usage = await queryUsage(client, actor.tenantId);
-      const row = upsertRes.rows[0]!;
-      return {
-        tenantId: row.tenant_id,
-        planCode: row.plan_code,
-        status: row.status,
-        maxBranches: row.max_branches,
-        maxStaff: row.max_staff,
-        monthlyPriceMinor: Number(row.monthly_price_minor),
-        currency: row.currency,
-        currentPeriodStart: row.current_period_start.toISOString(),
-        currentPeriodEnd: row.current_period_end.toISOString(),
-        retentionUntil: row.retention_until ? row.retention_until.toISOString() : null,
-        suspendedReason: row.suspended_reason,
-        usage,
-        overLimit: {
-          branches: usage.activeBranches > row.max_branches,
-          staff: usage.activeStaff > row.max_staff,
-        },
-      };
+      return toView(upsertRes.rows[0]!, await queryUsage(client, actor.tenantId));
     },
   );
 }
@@ -318,7 +354,7 @@ export async function checkSubscriptionOperation(
   const decision = evaluateSubscriptionGate(
     {
       planCode: view.planCode,
-      status: view.status,
+      status: view.effectiveStatus,
       maxBranches: view.maxBranches,
       maxStaff: view.maxStaff,
     },
@@ -340,7 +376,7 @@ export async function assertPlanAllowsOperation(
   assertSubscriptionAllows(
     {
       planCode: view.planCode,
-      status: view.status,
+      status: view.effectiveStatus,
       maxBranches: view.maxBranches,
       maxStaff: view.maxStaff,
     },

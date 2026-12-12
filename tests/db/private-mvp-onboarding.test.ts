@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createPostgresPool } from '@/adapters/postgres/client';
+import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/client';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { upsertTenantSubscription } from '@/modules/core';
 import { POST as publicOnboarding } from '@/app/api/v1/onboarding/route';
@@ -10,7 +10,8 @@ import {
   provisionPrivateTenant,
   type VerifiedActorContext,
 } from '@/modules/iam';
-import { authenticateStaffByEmailPassword } from '@/modules/iam/application/staff-auth-service';
+import { GET as listAppointments, POST as createAppointment } from '@/app/api/v1/appointments/route';
+import { authenticateStaffByEmailPassword, createBranchStaffAccount, setStaffActive } from '@/modules/iam/application/staff-auth-service';
 import { processRecoveryAction } from '@/modules/iam/application/wave4-security-service';
 import { hashSecretToken } from '@/modules/iam/domain/security-tokens';
 import { createRequestId, parseTenantId, parseUserId } from '@/shared/kernel/ids';
@@ -30,6 +31,7 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
     reauthenticatedAt: new Date(),
   };
   const meta = { requestId: createRequestId(), allowedUserIds: actor.userId };
+  const staffIds: string[] = [];
   const created: { tenantId: string; ownerUserId: string }[] = [];
 
   beforeAll(() => {
@@ -37,16 +39,24 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
   });
 
   afterAll(async () => {
+    await closeAppPostgresPool();
     if (!pool) return;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('ALTER TABLE audit.events DISABLE TRIGGER trg_audit_events_immutable');
+      await client.query('ALTER TABLE catalog.service_versions DISABLE TRIGGER trg_catalog_service_versions_immutable');
       for (const t of created) {
         for (const table of [
           'iam.auth_action_tokens',
           'iam.auth_sessions',
           'iam.staff_credentials',
+          'booking.appointment_items',
+          'booking.appointments',
+          'catalog.barber_profiles',
+          'catalog.service_versions',
+          'catalog.services',
+          'core.resources',
           'iam.memberships',
           'iam.role_permissions',
           'iam.roles',
@@ -60,6 +70,8 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
         await client.query('DELETE FROM iam.tenants WHERE id = $1', [t.tenantId]);
         await client.query('DELETE FROM iam.users_profile WHERE id = $1', [t.ownerUserId]);
       }
+      for (const id of staffIds) await client.query('DELETE FROM iam.users_profile WHERE id = $1', [id]);
+      await client.query('ALTER TABLE catalog.service_versions ENABLE TRIGGER trg_catalog_service_versions_immutable');
       await client.query('ALTER TABLE audit.events ENABLE TRIGGER trg_audit_events_immutable');
       await client.query('COMMIT');
     } catch (error) {
@@ -192,6 +204,66 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
     });
     expect(session.tenantId).toBe(a.tenantId);
     expect(session.mfaVerified).toBe(false);
+    vi.stubEnv('BARBETHEUS_PRODUCT_PROFILE', 'mvp');
+    try {
+      const branch = (await pool.query<{ id: string }>('SELECT id FROM core.branches WHERE tenant_id=$1', [a.tenantId])).rows[0]!;
+      const bBranch = (await pool.query<{ id: string }>('SELECT id FROM core.branches WHERE tenant_id=$1', [b.tenantId])).rows[0]!;
+      await expect(pool.query(
+        "INSERT INTO core.branches(tenant_id,code,name,time_zone,currency) VALUES($1,'second','Second','UTC','MXN')", [a.tenantId]
+      )).rejects.toMatchObject({ code: 'P0402' });
+      const manager: VerifiedActorContext = { ...ownerActor, permissions: new Set(['iam.manage']) };
+      const staffInput = (name: string, roleCode: 'barber' | 'receptionist' | 'manager') => ({
+        branchId: branch.id, displayName: name, email: `${name.toLowerCase()}-${suffix}@example.test`, password: newPassword, roleCode, chairLabel: 'Silla 1', specialization: 'Corte clásico',
+      });
+      await expect(createBranchStaffAccount(pool, manager, staffInput('Manager', 'manager'))).rejects.toThrow('FORBIDDEN');
+      await expect(createBranchStaffAccount(pool, manager, { ...staffInput('Other', 'barber'), branchId: bBranch.id })).rejects.toThrow('NOT_FOUND');
+      const first = await createBranchStaffAccount(pool, manager, staffInput('BarberOne', 'barber'));
+      staffIds.push(first.userId);
+      const second = await createBranchStaffAccount(pool, manager, staffInput('BarberTwo', 'barber'));
+      staffIds.push(second.userId);
+      const reception = await createBranchStaffAccount(pool, manager, staffInput('Reception', 'receptionist'));
+      staffIds.push(reception.userId);
+      const service = randomUUID();
+      const version = randomUUID();
+      await pool.query("INSERT INTO catalog.services(id,tenant_id,code,name,status) VALUES($1,$2,'cut','Corte','published')", [service, a.tenantId]);
+      await pool.query("INSERT INTO catalog.service_versions(id,tenant_id,service_id,version_number,duration_minutes,price_minor,currency) VALUES($1,$2,$3,1,30,10000,'MXN')", [version,a.tenantId,service]);
+      const ids: string[] = [];
+      for (const member of [first, second]) {
+        const resource = (await pool.query<{resource_id: string}>('SELECT resource_id FROM iam.staff_credentials WHERE user_id=$1', [member.userId])).rows[0]!.resource_id;
+        expect(resource).toBeTruthy();
+        const id = randomUUID();
+        ids.push(id);
+        await pool.query("INSERT INTO booking.appointments(id,tenant_id,branch_id,customer_name,status,start_at,end_at) VALUES($1,$2,$3,$4,'confirmed',now()+interval '1 day',now()+interval '1 day 30 minutes')", [id,a.tenantId,branch.id,member.displayName]);
+        await pool.query("INSERT INTO booking.appointment_items(tenant_id,appointment_id,service_id,service_version_id,resource_id,service_name,duration_minutes,price_minor,currency) VALUES($1,$2,$3,$4,$5,'Corte',30,10000,'MXN')", [a.tenantId,id,service,version,resource]);
+      }
+      const login = (email: string) => authenticateStaffByEmailPassword(pool, {email,password:newPassword});
+      const firstSession = await login(first.email);
+      const secondSession = await login(second.email);
+      const receptionSession = await login(reception.email);
+      const req = (sessionToken: string, tenantId = a.tenantId, method = 'GET') => new Request('http://localhost/api/v1/appointments', { method, headers: {'authorization': `Bearer ${sessionToken}`, 'x-tenant-id':tenantId }});
+      const visible = async (sessionToken: string) => {
+        const res = await listAppointments(req(sessionToken));
+        expect(res.status).toBe(200);
+        return (await res.json()).data.appointments.map((record: {id: string}) => record.id).sort();
+      };
+      expect(await visible(firstSession.sessionToken)).toEqual([ids[0]]);
+      expect(await visible(secondSession.sessionToken)).toEqual([ids[1]]);
+      expect(await visible(receptionSession.sessionToken)).toEqual([...ids].sort());
+      expect((await listAppointments(req(firstSession.sessionToken, b.tenantId))).status).toBe(401);
+      expect((await createAppointment(req(firstSession.sessionToken, a.tenantId, 'POST'))).status).toBe(403);
+      const rows = await withTenantTransaction(pool,{tenantId:parseTenantId(a.tenantId),userId:parseUserId(first.userId)},client=>client.query('SELECT id FROM booking.appointments'));
+      expect(rows.rows.map(row=>row.id)).toEqual([ids[0]]);
+      await expect(setStaffActive(pool,{...manager, tenantId:parseTenantId(b.tenantId)},{userId:first.userId,active:false},meta.requestId)).rejects.toThrow('NOT_FOUND');
+      await setStaffActive(pool, manager, {userId:first.userId,active:false},meta.requestId);
+      await expect(login(first.email)).rejects.toThrow('UNAUTHORIZED');
+      expect((await listAppointments(req(firstSession.sessionToken))).status).toBe(401);
+      expect(await visible(secondSession.sessionToken)).toEqual([ids[1]]);
+      await setStaffActive(pool, manager, {userId:first.userId,active:true},meta.requestId);
+      expect((await listAppointments(req(firstSession.sessionToken))).status).toBe(401);
+      expect(await visible((await login(first.email)).sessionToken)).toEqual([ids[0]]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
     await managePlatformTenant(
       pool,
       actor,

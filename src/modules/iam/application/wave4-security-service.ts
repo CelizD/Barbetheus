@@ -216,7 +216,7 @@ export async function processRecoveryAction(
   const lookup = await pool.query<{
     readonly tenant_id: string;
     readonly user_id: string;
-  }>(`SELECT tenant_id, user_id FROM iam.resolve_staff_login_by_email($1)`, [emailLower]);
+  }>(`SELECT tenant_id, user_id FROM iam.resolve_staff_login_by_email($1) WHERE active`, [emailLower]);
   const staff = lookup.rows[0];
 
   if (input.action === 'request_reset' || input.action === 'request_magic_link') {
@@ -280,6 +280,11 @@ export async function processRecoveryAction(
   if (input.action === 'confirm_reset') {
     const newHash = hashStaffPassword(input.newPassword);
     const done = await withTenantTransaction(pool, tenantCtx, async (client) => {
+      const credential = await client.query(
+        'SELECT user_id FROM iam.staff_credentials WHERE user_id = $1 AND active FOR UPDATE',
+        [staff.user_id],
+      );
+      if (credential.rowCount !== 1) return false;
       const consumed = await client.query<{ readonly id: string }>(
         `UPDATE iam.auth_action_tokens
          SET consumed_at = now()
@@ -319,6 +324,11 @@ export async function processRecoveryAction(
   // confirm_magic_link: single-use sign-in. Accounts with an authenticator must also supply a code.
   const totpCode = input.totpCode;
   const outcome = await withTenantTransaction(pool, tenantCtx, async (client) => {
+    const credential = await client.query(
+      'SELECT user_id FROM iam.staff_credentials WHERE user_id = $1 AND active FOR UPDATE',
+      [staff.user_id],
+    );
+    if (credential.rowCount !== 1) return 'invalid' as const;
     const enrolled = await userHasVerifiedTotp(client, staff.user_id);
     if (enrolled && !totpCode) return 'totp_required' as const;
     const peek = await client.query<{ readonly id: string }>(

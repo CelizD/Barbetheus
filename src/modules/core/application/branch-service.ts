@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { recordAuditEvent } from '@/modules/audit';
 import { assertAuthorized, type VerifiedActorContext } from '@/modules/iam';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
 import { SUPPORTED_CURRENCIES, type CurrencyCode } from '@/shared/kernel/money';
@@ -141,6 +142,9 @@ export async function createBranch(
   input: CreateBranchInput,
   meta: CoreAuditMeta,
 ): Promise<BranchRecord> {
+  if (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp') {
+    throw new AppError('FORBIDDEN');
+  }
   assertAuthorized(actor, { action: 'branch.manage', tenantId: actor.tenantId });
 
   return withTenantTransaction(

@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { parseTenantId, parseUserId } from '@/shared/kernel/ids';
+import { assertMvpRequestRole } from './mvp-access';
+import type { VerifiedActorContext } from './rbac';
+
+const actor: VerifiedActorContext = { userId: parseUserId('11111111-1111-4111-8111-111111111111'), tenantId: parseTenantId('22222222-2222-4222-8222-222222222222'), role: 'barber', sessionId: 'test', permissions: new Set() };
+describe('MVP role boundary', () => {
+  it('permits only the personal agenda for barbers', () => {
+    expect(() => assertMvpRequestRole(actor, '/api/v1/appointments', 'GET')).not.toThrow();
+    for (const route of ['staff', 'customers', 'reports', 'appointments/any/cancel']) {
+      expect(() => assertMvpRequestRole(actor, '/api/v1/' + route, 'GET')).toThrow('FORBIDDEN');
+    }
+    expect(() => assertMvpRequestRole(actor, '/api/v1/appointments', 'POST')).toThrow('FORBIDDEN');
+  });
+  it('allows reception operations but not administration, denies legacy and custom roles', () => {
+    const reception = { ...actor, role: 'receptionist' as const };
+    expect(() => assertMvpRequestRole(reception, '/api/v1/customers', 'GET')).not.toThrow();
+    expect(() => assertMvpRequestRole(reception, '/api/v1/staff', 'PATCH')).toThrow('FORBIDDEN');
+    expect(() => assertMvpRequestRole({ ...actor, role: 'manager' }, '/api/v1/appointments', 'GET')).toThrow('FORBIDDEN');
+    expect(() => assertMvpRequestRole({ ...reception, customRoleCode: 'custom_manager' }, '/api/v1/customers', 'GET')).toThrow('FORBIDDEN');
+  });
+  it('does not permit an owner to create another location or assign arbitrary roles', () => {
+    const owner = { ...actor, role: 'owner' as const };
+    expect(() => assertMvpRequestRole(owner, '/api/v1/staff', 'POST')).not.toThrow();
+    expect(() => assertMvpRequestRole(owner, '/api/v1/branches', 'POST')).toThrow('FORBIDDEN');
+    expect(() => assertMvpRequestRole(owner, '/api/v1/memberships', 'POST')).toThrow('FORBIDDEN');
+  });
+});

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { Badge } from '@/ui/components/Badge';
 import {
@@ -293,6 +294,7 @@ const INITIAL_RULES: readonly MessageRule[] = [
 ];
 
 export interface OwnerModulesProps {
+  readonly mvpMode?: boolean;
   readonly section: OwnerExtraSectionId;
   readonly locale: 'es' | 'en';
   readonly branchName: string;
@@ -303,6 +305,7 @@ export interface OwnerModulesProps {
 
 export function OwnerModules({
   section,
+  mvpMode = false,
   locale,
   branchName,
   isLive = false,
@@ -561,6 +564,9 @@ export function OwnerModules({
     );
   }
 
+  if (section === 'catalog' && mvpMode) {
+    return <section><h1>Servicios y equipo</h1><Link href="/admin/equipo">Gestionar equipo de trabajo</Link><p>La configuración del catálogo simplificado se habilitará en el siguiente bloque.</p></section>;
+  }
   if (section === 'catalog') {
     return (
       <section aria-labelledby="catalog-heading" className="bt-stack">

@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
+import { recordAuditEvent } from '@/modules/audit';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { AppError } from '@/shared/http/errors';
-import type { TenantId, UserId } from '@/shared/kernel/ids';
+import { createRequestId, type RequestId, type TenantId, type UserId } from '@/shared/kernel/ids';
 import { assertAuthorized, type VerifiedActorContext } from '../index';
 import {
   hashStaffPassword,
@@ -104,6 +106,14 @@ export async function issueStaffSession(
     pool,
     { tenantId: params.tenantId as TenantId, userId: params.userId as UserId },
     async (client) => {
+      const credential = await client.query(
+        `SELECT sc.user_id FROM iam.staff_credentials sc
+         JOIN iam.memberships m ON m.tenant_id = sc.tenant_id AND m.user_id = sc.user_id
+         WHERE sc.tenant_id = $1 AND sc.user_id = $2 AND sc.active AND m.status = 'active'
+         FOR UPDATE OF sc`,
+        [params.tenantId, params.userId],
+      );
+      if (credential.rowCount !== 1) throw new AppError('UNAUTHORIZED');
       await client.query(
         `INSERT INTO iam.auth_sessions (tenant_id, user_id, token_hash, mfa_verified_at, reauthenticated_at, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -158,7 +168,7 @@ export async function authenticateStaffByEmailPassword(
     });
   };
 
-  if (!row || !row.active || !passwordOk) {
+  if (!row || !row.active || !passwordOk || (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp' && row.role_code === 'manager')) {
     return fail();
   }
 
@@ -252,6 +262,7 @@ export async function createBranchStaffAccount(
   pool: Pool,
   actor: VerifiedActorContext,
   input: z.infer<typeof createStaffAccountSchema>,
+  requestId: RequestId = createRequestId(),
 ): Promise<StaffAccountSummary> {
   assertAuthorized(actor, { action: 'iam.manage', tenantId: actor.tenantId });
 
@@ -263,8 +274,18 @@ export async function createBranchStaffAccount(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
+      const contract = await client.query<{ manual: boolean }>(
+        'SELECT manual_valid_until IS NOT NULL AS manual FROM core.saas_subscriptions WHERE tenant_id = $1',
+        [actor.tenantId],
+      );
+      const mvp =
+        resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp' ||
+        Boolean(contract.rows[0]?.manual);
+      if (mvp && (actor.role !== 'owner' || input.roleCode === 'manager')) {
+        throw new AppError('FORBIDDEN');
+      }
       const branchCheck = await client.query<{ id: string; name: string }>(
-        `SELECT id, name FROM core.branches WHERE id = $1`,
+        `SELECT id, name FROM core.branches WHERE id = $1 AND status = 'active' AND deleted_at IS NULL`,
         [input.branchId],
       );
       const branch = branchCheck.rows[0];
@@ -292,11 +313,21 @@ export async function createBranchStaffAccount(
         [actor.tenantId, newUserId, role.id],
       );
 
+      let resourceId: string | null = null;
+      if (mvp && input.roleCode === 'barber') {
+        const resource = await client.query<{ id: string }>(
+          `INSERT INTO core.resources (tenant_id, branch_id, resource_type, name)
+           VALUES ($1, $2, 'barber', $3) RETURNING id`,
+          [actor.tenantId, branch.id, input.displayName],
+        );
+        resourceId = resource.rows[0]?.id ?? null;
+        if (!resourceId) throw new AppError('INTERNAL_ERROR');
+      }
       try {
         await client.query(
-          `INSERT INTO iam.staff_credentials (tenant_id, user_id, branch_id, email, password_hash, role_code, active)
-           VALUES ($1, $2, $3, $4, $5, $6, true)`,
-          [actor.tenantId, newUserId, branch.id, emailLower, passwordHash, input.roleCode],
+          `INSERT INTO iam.staff_credentials (tenant_id, user_id, branch_id, email, password_hash, role_code, active, resource_id)
+           VALUES ($1, $2, $3, $4, $5, $6, true, $7)`,
+          [actor.tenantId, newUserId, branch.id, emailLower, passwordHash, input.roleCode, resourceId],
         );
       } catch (err: unknown) {
         if ((err as { code?: string }).code === '23505') {
@@ -310,13 +341,25 @@ export async function createBranchStaffAccount(
       if (input.roleCode === 'barber') {
         await client.query(
           `INSERT INTO catalog.barber_profiles (
-             tenant_id, branch_id, display_name, chair_label, specialization, experience_years, bio, characteristics
+             tenant_id, branch_id, display_name, chair_label, specialization, experience_years, bio, characteristics, resource_id
            )
-           VALUES ($1, $2, $3, $4, $5, 1, '', '[]'::jsonb)`,
-          [actor.tenantId, branch.id, input.displayName, input.chairLabel, input.specialization],
+           VALUES ($1, $2, $3, $4, $5, 1, '', '[]'::jsonb, $6)`,
+          [actor.tenantId, branch.id, input.displayName, input.chairLabel, input.specialization, resourceId],
         );
       }
 
+      if (mvp) {
+        await recordAuditEvent(client, {
+          tenantId: actor.tenantId,
+          actorUserId: actor.userId,
+          action: 'iam.staff.created',
+          targetType: 'staff',
+          targetId: newUserId,
+          outcome: 'success',
+          requestId,
+          metadata: { roleCode: input.roleCode },
+        });
+      }
       return {
         userId: newUserId,
         displayName: input.displayName,
@@ -326,6 +369,84 @@ export async function createBranchStaffAccount(
         branchName: branch.name,
         active: true,
       };
+    },
+  );
+}
+
+export const setStaffActiveSchema = z.object({
+  userId: z.string().uuid(),
+  active: z.boolean(),
+}).strict();
+
+export async function setStaffActive(
+  pool: Pool,
+  actor: VerifiedActorContext,
+  input: z.infer<typeof setStaffActiveSchema>,
+  requestId: RequestId,
+) {
+  if (
+    resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) !== 'mvp' ||
+    actor.role !== 'owner' ||
+    actor.userId === input.userId
+  ) {
+    throw new AppError('FORBIDDEN');
+  }
+  assertAuthorized(actor, { action: 'iam.manage', tenantId: actor.tenantId });
+  return withTenantTransaction(
+    pool,
+    { tenantId: actor.tenantId, userId: actor.userId },
+    async (client) => {
+      const result = await client.query<{ resource_id: string | null; role_code: string; active: boolean }>(
+        `SELECT resource_id, role_code, active FROM iam.staff_credentials
+         WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE`,
+        [actor.tenantId, input.userId],
+      );
+      const staff = result.rows[0];
+      if (!staff) throw new AppError('NOT_FOUND');
+      if (!['barber', 'receptionist'].includes(staff.role_code)) throw new AppError('FORBIDDEN');
+      if (staff.active === input.active) return { userId: input.userId, active: input.active };
+      if (input.active && staff.role_code === 'barber' && !staff.resource_id) {
+        throw new AppError('CONFLICT');
+      }
+      const membership = await client.query(
+        `UPDATE iam.memberships SET status = $3
+         WHERE tenant_id = $1 AND user_id = $2 AND status IN ('active', 'suspended')`,
+        [actor.tenantId, input.userId, input.active ? 'active' : 'suspended'],
+      );
+      if (membership.rowCount !== 1) throw new AppError('CONFLICT');
+      await client.query(
+        'UPDATE iam.staff_credentials SET active = $3 WHERE tenant_id = $1 AND user_id = $2',
+        [actor.tenantId, input.userId, input.active],
+      );
+      await client.query(
+        'UPDATE iam.auth_sessions SET revoked_at = now() WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL',
+        [actor.tenantId, input.userId],
+      );
+      await client.query(
+        'UPDATE iam.auth_action_tokens SET consumed_at = now() WHERE tenant_id = $1 AND user_id = $2 AND consumed_at IS NULL',
+        [actor.tenantId, input.userId],
+      );
+      if (staff.resource_id) {
+        await client.query(
+          'UPDATE core.resources SET active = $3 WHERE tenant_id = $1 AND id = $2',
+          [actor.tenantId, staff.resource_id, input.active],
+        );
+        await client.query(
+          'UPDATE catalog.barber_profiles SET active = $3 WHERE tenant_id = $1 AND resource_id = $2',
+          [actor.tenantId, staff.resource_id, input.active],
+        );
+      }
+      await recordAuditEvent(client, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: input.active ? 'iam.staff.activated' : 'iam.staff.deactivated',
+        targetType: 'staff',
+        targetId: input.userId,
+        outcome: 'success',
+        requestId,
+        metadata: { roleCode: staff.role_code },
+      });
+      return { userId: input.userId, active: input.active };
     },
   );
 }

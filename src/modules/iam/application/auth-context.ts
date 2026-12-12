@@ -1,5 +1,7 @@
 import type { Pool } from 'pg';
-import { withUnscopedAppTransaction } from '@/adapters/postgres/tenant-context';
+import { withTenantTransaction, withUnscopedAppTransaction } from '@/adapters/postgres/tenant-context';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
+import { assertMvpRequestRole } from '../domain/mvp-access';
 import { getServerEnv } from '@/shared/config/env';
 import { AppError } from '@/shared/http/errors';
 import {
@@ -110,7 +112,28 @@ export async function resolveRequestActor(
   request: Request,
   clock: Clock = new SystemClock(),
 ): Promise<VerifiedActorContext> {
-  const actor = await resolveRequestActorUnchecked(pool, request, clock);
+  let actor = await resolveRequestActorUnchecked(pool, request, clock);
+  if (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp') {
+    const path = new URL(request.url).pathname.replace(/\/+$/, '');
+    assertMvpRequestRole(actor, path, request.method);
+    if (actor.role !== 'volantius_support' && !path.startsWith('/api/v1/iam/')) {
+      const branches = await withTenantTransaction(
+        pool,
+        { tenantId: actor.tenantId, userId: actor.userId },
+        (client) =>
+          client.query<{ id: string; status: string }>(
+            'SELECT id, status FROM core.branches WHERE tenant_id = $1 AND deleted_at IS NULL',
+            [actor.tenantId],
+          ),
+      );
+      const branch = branches.rows[0];
+      if (branches.rows.length !== 1 || !branch || branch.status !== 'active') {
+        throw new AppError('CONFLICT');
+      }
+      if (actor.branchId && actor.branchId !== branch.id) throw new AppError('FORBIDDEN');
+      actor = { ...actor, branchId: parseBranchId(branch.id) };
+    }
+  }
   await assertSubscriptionAllowsRequest(pool, request, actor);
   return actor;
 }

@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import type { Metadata } from 'next';
 import { AdminConsole } from '@/ui/admin/AdminConsole';
 
@@ -7,6 +9,9 @@ export const metadata: Metadata = {
     'Panel administrativo de BARBETHEUS para Agenda, POS y Caja, Comisiones, Inventario, Reportes Contables y Asistente Consultivo.',
 };
 
+export const dynamic = 'force-dynamic';
+
 export default function AdminPage() {
-  return <AdminConsole initialLocale="es" />;
+  const mvpMode = resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
+  return <>{mvpMode && <Link href="/admin/equipo">Gestionar equipo de trabajo</Link>}<AdminConsole initialLocale="es" mvpMode={mvpMode} /></>;
 }

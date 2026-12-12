@@ -53,3 +53,5 @@ export {
   type AssistantAuditMeta,
   type AssistantQueryInput,
 } from './application/assistant-service';
+
+export { postMvpSaleJournal } from './application/mvp-sale-journal';

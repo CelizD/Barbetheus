@@ -691,6 +691,1531 @@ paths:
           description: Cita cancelada
         '409':
           description: INVALID_STATE_TRANSITION
+  /mvp/cash:
+    get:
+      operationId: readMvpCash
+      summary: Estado de caja y citas completadas del negocio
+      tags: [MVP]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: appointmentId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Caja, totales por método y cita seleccionada
+  /mvp/cash/open:
+    post:
+      operationId: openMvpCash
+      summary: Abrir una caja para la fecha local
+      tags: [MVP]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MvpCashOpen'
+      responses:
+        '201':
+          description: Sesión abierta
+        '409':
+          description: Conflicto de versión, sesión, cita o idempotencia
+
+  /mvp/cash/close:
+    post:
+      operationId: closeMvpCash
+      summary: Cerrar caja por dueño, con diferencia y motivo
+      tags: [MVP]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MvpCashClose'
+      responses:
+        '200':
+          description: Cierre definitivo
+        '409':
+          description: Conflicto de versión, sesión, cita o idempotencia
+
+  /mvp/cash/checkout:
+    post:
+      operationId: checkoutMvpAppointment
+      summary: Registrar pago externo de cita completada, una sola vez
+      tags: [MVP]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MvpCheckout'
+      responses:
+        '201':
+          description: Venta y recibo no fiscal registrados atómicamente
+        '409':
+          description: Conflicto de versión, sesión, cita o idempotencia
+
+  /mvp/commissions:
+    get:
+      operationId: readMvpCommissions
+      summary: Estimaciones mensuales, personales para barbero
+      tags: [MVP]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: month
+          in: query
+          schema: { type: string, pattern: '^\d{4}-(0[1-9]|1[0-2])
+    post:
+      operationId: createMvpCustomer
+      summary: Alta manual sin duplicar contactos activos (dueño o recepción, perfil MVP)
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MvpCustomerContact'
+      responses:
+        '201':
+          description: Ficha creada o reintento idempotente
+        '409':
+          description: Contacto duplicado o clave ya usada con otro contenido
+  /mvp/customers/search:
+    post:
+      operationId: searchMvpCustomers
+      summary: Buscar por nombre, correo o teléfono sin PII en URL
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                query: { type: string, maxLength: 120 }
+                after: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Hasta 50 fichas y nextCursor
+  /mvp/customers/barbers:
+    get:
+      operationId: listMvpPreferredBarbers
+      summary: Barberos activos del negocio
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Lista de IDs y nombres de barberos activos
+  /mvp/customers/{customerId}:
+    parameters:
+      - name: customerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - $ref: '#/components/parameters/TenantIdHeader'
+    get:
+      operationId: readMvpCustomer
+      summary: Ficha, historial y notas visibles según rol
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: before
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Ficha con citas paginadas y últimas 100 notas
+        '404':
+          description: Ficha no encontrada en el negocio
+    patch:
+      operationId: updateMvpCustomer
+      summary: Editar ficha con versión esperada y control de duplicados
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, email, phone, preferredResourceId, expectedVersion]
+              additionalProperties: false
+              properties:
+                fullName: { type: string, minLength: 1, maxLength: 120 }
+                email: { type: [string, 'null'], format: email, maxLength: 254 }
+                phone: { type: [string, 'null'], maxLength: 25 }
+                preferredResourceId: { type: [string, 'null'], format: uuid }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Ficha actualizada
+        '409':
+          description: Versión obsoleta, contacto duplicado o clave incompatible
+  /mvp/customers/{customerId}/notes:
+    post:
+      operationId: addMvpCustomerNote
+      summary: Añadir nota con finalidad y visibilidad explícitas
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [body, purpose, visibility]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 1000 }
+                purpose: { enum: [service_preference, operational] }
+                visibility: { enum: [staff, manager_only] }
+      responses:
+        '201':
+          description: Nota registrada
+        '403':
+          description: Visibilidad no autorizada
+  /customers:
+    get:
+      operationId: searchCustomers
+      summary: Buscar clientes con límite acotado y enmascaramiento de PII por rol (FR-007, SEC-007)
+      tags:
+        - CRM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Lista de clientes acotada
+    post:
+      operationId: createCustomer
+      summary: Crear expediente de cliente con cuenta de puntos y consentimientos iniciales
+      tags:
+        - CRM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Cliente creado y auditado
+  /customers/{customerId}/consents:
+    put:
+      operationId: updateCustomerConsent
+      summary: Actualizar consentimiento independiente por canal y finalidad (BR-022, SEC-008)
+      tags:
+        - CRM
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Consentimiento actualizado con evidencia y auditoría
+  /customers/{customerId}/export:
+    get:
+      operationId: exportCustomerData
+      summary: Exportar expediente del titular (requiere customer.export + MFA + reautenticación, SEC-009)
+      tags:
+        - CRM
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Paquete de exportación auditado
+  /customers/{customerId}/anonymize:
+    post:
+      operationId: anonymizeCustomer
+      summary: Anonimizar PII del cliente de forma idempotente preservando agregados (BR-023, SEC-009)
+      tags:
+        - CRM
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Cliente anonimizado y auditado
+  /customers/{customerId}/loyalty:
+    post:
+      operationId: applyCustomerLoyaltyPoints
+      summary: Acumular o redimir puntos atómicamente con Idempotency-Key sin saldo negativo (FR-012, BR-055)
+      tags:
+        - CRM
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Movimiento inmutable registrado
+        '422':
+          description: Saldo insuficiente (BR-055)
+  /cash-sessions:
+    post:
+      operationId: openCashSession
+      summary: Abrir sesión de caja (única sesión abierta por cajón, BR-038)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Sesión abierta con ETag
+        '409':
+          description: Ya existe sesión abierta en el cajón
+  /cash-sessions/{sessionId}/close:
+    post:
+      operationId: closeCashSession
+      summary: Cerrar sesión de caja con ETag If-Match y diferencia auditada (BR-039)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IfMatchHeader'
+      responses:
+        '200':
+          description: Caja cerrada y auditada
+        '409':
+          description: Ya cerrada o conflicto de versión ETag
+  /sales:
+    post:
+      operationId: createSale
+      summary: Crear venta POS con líneas congeladas e invariante FIN-001 (FR-008)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Venta creada
+  /sales/{saleId}/payments:
+    post:
+      operationId: captureSalePayment
+      summary: Capturar pago idempotente (BR-035, SEC-006)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: saleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Pago capturado
+        '409':
+          description: IDEMPOTENCY_MISMATCH o estado inválido
+  /sales/{saleId}/refunds:
+    post:
+      operationId: refundSale
+      summary: Emitir reembolso compensatorio con sales.refund + MFA + motivo (BR-036, BR-037)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: saleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Reembolso inmutable registrado
+        '422':
+          description: Excede el monto neto capturado (BR-036)
+  /finance/journal-entries:
+    post:
+      operationId: postJournalEntry
+      summary: Registrar asiento contable balanceado e inmutable (DB-005, FIN-003)
+      tags:
+        - Finance
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Asiento balanceado registrado
+        '422':
+          description: Asiento desbalanceado o moneda inconsistente
+  /commission-plans:
+    post:
+      operationId: createCommissionPlan
+      summary: Crear plan de comisiones con versión inicial publicada (FR-010)
+      tags:
+        - Commission
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Plan y versión 1 publicados
+  /commission-calculations:
+    post:
+      operationId: calculateCommissions
+      summary: Calcular y persistir comisiones explicables multiprestador (BR-043)
+      tags:
+        - Commission
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Cálculos persistidos con explicación y auditoría
+  /commission-batches:
+    post:
+      operationId: createAndPayCommissionBatch
+      summary: Liquidar lote de comisiones (un cálculo se paga una sola vez, BR-046)
+      tags:
+        - Commission
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Lote pagado y auditado
+        '409':
+          description: Cálculo ya incluido en otro lote (BR-046)
+  /inventory:
+    get:
+      operationId: getStockLevels
+      summary: Consultar existencias derivadas de movimientos inmutables y alertas de stock bajo (FR-011, BR-050)
+      tags:
+        - Inventory
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: locationId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Existencias actuales y mercancía en tránsito entrante
+  /inventory/movements:
+    post:
+      operationId: recordStockMovement
+      summary: Registrar movimiento inmutable de inventario con Idempotency-Key (BR-050..BR-052)
+      tags:
+        - Inventory
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Movimiento registrado
+        '422':
+          description: Stock negativo bloqueado (BR-052)
+  /inventory/transfers:
+    post:
+      operationId: initiateInventoryTransfer
+      summary: Iniciar transferencia (descuenta origen; en tránsito no cuenta en destino, BR-053)
+      tags:
+        - Inventory
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Transferencia en tránsito iniciada
+  /inventory/transfers/{transferId}/receive:
+    post:
+      operationId: receiveInventoryTransfer
+      summary: Recibir transferencia en destino registrando transfer_in vinculado (BR-053)
+      tags:
+        - Inventory
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: transferId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Transferencia recibida
+        '409':
+          description: Transferencia ya recibida o cancelada
+  /public/{slug}/catalog:
+    get:
+      operationId: getPublicPortalCatalog
+      summary: Resolver catálogo público y marca segura por slug sin PII de clientes (FR-015, SEC-003)
+      tags:
+        - PublicPortal
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$'
+      responses:
+        '200':
+          description: Marca segura, sucursales activas y servicios publicados con Cache-Control público
+        '404':
+          description: Tenant no encontrado o portal público deshabilitado
+  /messages/templates:
+    post:
+      operationId: createMessageTemplate
+      summary: Crear nueva versión activa de plantilla de notificación sin HTML/JS (FR-013, BR-060)
+      tags:
+        - Messaging
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Plantilla versionada creada
+  /messages/send:
+    post:
+      operationId: enqueueMessage
+      summary: Encolar notificación en outbox respetando bajas de marketing y deduplicación (BR-061, BR-063)
+      tags:
+        - Messaging
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Mensaje encolado en outbox o suprimido por baja de marketing
+        '200':
+          description: Recordatorio deduplicado (BR-061)
+  /messages/outbox/dispatch:
+    post:
+      operationId: recordDeliveryAttempt
+      summary: Registrar intento inmutable de entrega con retroceso exponencial o fallo permanente (BR-062)
+      tags:
+        - Messaging
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Intento de entrega registrado
+  /webhooks/provider:
+    post:
+      operationId: ingestSignedWebhook
+      summary: Recibir webhook firmado con HMAC-SHA256, ventana anti-replay y reconciliación idempotente (ADR-006, SEC-008)
+      tags:
+        - Webhooks
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '202':
+          description: Webhook verificado y reconciliado
+        '200':
+          description: Webhook duplicado ignorado sin doble efecto
+        '401':
+          description: Firma HMAC inválida o timestamp fuera de ventana
+  /reports:
+    get:
+      operationId: getReport
+      summary: Consultar reportes de ventas/rentabilidad y ocupación con periodo, zona IANA y fuente contable (FR-014, BR-067, BR-068)
+      tags:
+        - Reports
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [sales_and_profitability, occupancy]
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: timeZone
+          in: query
+          required: false
+          schema:
+            type: string
+            default: America/Mexico_City
+        - name: currency
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [MXN, USD]
+            default: MXN
+      responses:
+        '200':
+          description: Reporte con metadatos BR-067 y KPIs trazables a libro contable
+  /exports:
+    post:
+      operationId: exportReportCsv
+      summary: Exportar reporte en CSV seguro contra inyección de fórmulas con report.export + MFA y auditoría (SEC-005, SEC-013)
+      tags:
+        - Reports
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: CSV generado y auditado
+        '403':
+          description: Permiso insuficiente o MFA requerido (SEC-005)
+  /subscriptions:
+    get:
+      operationId: getTenantSubscription
+      summary: Consultar suscripción SaaS actual, límites de plan, uso vivo y estado de retención (FR-017)
+      tags:
+        - Subscriptions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Estado de suscripción y uso actual
+    put:
+      operationId: upsertTenantSubscription
+      summary: Autoservicio acotado — bajar de plan, elegir plan durante el trial o cancelar sin suscripción de proveedor; subir de plan o reactivar solo por checkout/webhook (403). Nunca borra datos (BR-069, BR-070)
+      tags:
+        - Subscriptions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Suscripción actualizada y auditada
+        '403':
+          description: Intento de subir de plan o fijar estado de pago sin pasar por el proveedor
+        '409':
+          description: La suscripción facturada se cancela en el portal
+  /subscriptions/check:
+    post:
+      operationId: checkSubscriptionOperation
+      summary: Validar en servidor si el plan y estado permiten una operación o cuota (BR-003, BR-069, BR-070)
+      tags:
+        - Subscriptions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Operación permitida
+        '422':
+          description: Límite de plan excedido o suscripción suspendida
+  /sync/changes:
+    get:
+      operationId: pullSyncChanges
+      summary: Descargar cambios incrementales autorizados y tombstones con cursor opaco (FR-016, OFFLINE_ARCHITECTURE.md §4)
+      tags:
+        - Sync
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Cambios ordenados, tombstones y nextCursor
+        '403':
+          description: 'Acceso revocado (incluye X-Sync-Purge-Required: true)'
+  /sync/push:
+    post:
+      operationId: pushSyncBatch
+      summary: Enviar lote limitado de comandos offline con idempotencia por operationId y conflictos explícitos (BR-064..BR-066)
+      tags:
+        - Sync
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Resultado individual por comando (accepted, already_applied, conflict, forbidden)
+  /assistant/query:
+    post:
+      operationId: queryAdvisoryAssistant
+      summary: Consultar asistente analítico de solo lectura con fuentes y periodo visibles; nunca ejecuta acciones críticas (FR-018, BR-071)
+      tags:
+        - Assistant
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Respuesta consultiva con citas de fuente/periodo o rechazo explícito BR-071
+        '403':
+          description: Permiso report.read insuficiente
+  /onboarding:
+    post:
+      operationId: provisionTenantOnboarding
+      summary: Alta autoservicio legacy de barbería (bloqueada en el perfil MVP)
+      tags:
+        - IAM
+      responses:
+        '201':
+          description: Tenant, propietario, sucursal y primer servicio creados atómicamente; la sesión se entrega en la cookie HttpOnly `bt_session`
+        '409':
+          description: Slug ya registrado
+        '404':
+          description: Alta pública no disponible en perfil MVP
+  /iam/login:
+    post:
+      operationId: staffLogin
+      summary: Login de personal con correo y contraseña; exige código TOTP si la cuenta tiene autenticador (SEC-005)
+      tags:
+        - IAM
+      responses:
+        '200':
+          description: Sesión emitida en una cookie `bt_session` HttpOnly; SameSite=Lax; Secure bajo https (el token NO viaja en el cuerpo salvo cabecera `X-Return-Session-Token 1` para clientes no navegador). `mfaVerified` es true solo si se probó un segundo factor
+        '401':
+          description: Credenciales o código TOTP inválidos (idéntico para correo inexistente)
+        '403':
+          description: MFA_REQUIRED, falta `totpCode` (la contraseña ya fue validada)
+        '429':
+          description: RATE_LIMITED, bloqueo temporal tras 5 fallos por correo / 40 por IP en 15 min
+  /iam/logout:
+    post:
+      operationId: staffLogout
+      summary: Cierra la sesión actual (la revoca en servidor) y expira la cookie `bt_session`; siempre limpia la cookie
+      tags:
+        - IAM
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: '{revoked} indica si había una sesión válida que revocar'
+  /iam/recovery:
+    post:
+      operationId: processRecoveryAction
+      summary: Restablecer contraseña o acceso por enlace mágico; la respuesta nunca revela si el correo existe
+      tags:
+        - IAM
+      responses:
+        '200':
+          description: >-
+            request_*: `{accepted:true}` idéntico para correos conocidos/desconocidos (el token solo viaja por
+            correo). confirm_reset: revoca TODAS las sesiones del usuario. confirm_magic_link: devuelve sesión
+            sin reautenticación reciente
+        '401':
+          description: Token inválido, vencido o ya consumido
+        '403':
+          description: MFA_REQUIRED para enlaces mágicos de cuentas con autenticador
+        '429':
+          description: RATE_LIMITED, máximo 5 solicitudes por correo/IP por hora
+  /iam/mfa:
+    get:
+      operationId: getMfaStatus
+      summary: Estado del autenticador TOTP del usuario y de la sesión actual
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: '{enrolled, sessionMfaVerified}'
+    post:
+      operationId: manageTotpEnrollment
+      summary: Inscribir TOTP (`begin` devuelve secreto y otpauth URI; `confirm` verifica el código y eleva la sesión actual a MFA)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Autenticador confirmado
+        '201':
+          description: Inscripción iniciada (el secreto se muestra una sola vez)
+        '403':
+          description: REAUTH_REQUIRED, `begin` exige reautenticación con contraseña en los últimos 15 min
+        '409':
+          description: Ya existe un autenticador verificado
+  /iam/reauth:
+    post:
+      operationId: reauthenticateSession
+      summary: Reautenticar la sesión actual con contraseña (y TOTP si está inscrito) para acciones sensibles (SEC-004)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: '{reauthenticatedAt, mfaVerified}'
+        '401':
+          description: Contraseña o código inválidos (limitado a 5 fallos / 15 min)
+  /cron/dispatch-outbox:
+    get:
+      operationId: dispatchOutboxCron
+      summary: Reclamar y ENTREGAR (Resend / WhatsApp) mensajes vencidos de audit.outbox_events, con reintentos y backoff; protegido por CRON_SECRET
+      tags:
+        - Messaging
+      responses:
+        '200':
+          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage, webhooks{claimed,delivered,retried,failed}}
+        '401':
+          description: CRON_SECRET ausente o inválido
+    post:
+      operationId: dispatchOutboxCronPost
+      summary: Igual que GET; reclama con lease y entrega mensajes reales, registrando cada intento (BR-062)
+      tags:
+        - Messaging
+      responses:
+        '200':
+          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage, webhooks{claimed,delivered,retried,failed}}
+        '401':
+          description: CRON_SECRET ausente o inválido
+  /subscriptions/checkout:
+    post:
+      operationId: createSubscriptionCheckout
+      summary: Crear sesión de Stripe Checkout para un plan (solo owner con MFA/reauth; precios y límites salen del servidor)
+      tags:
+        - Subscriptions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: '{url} de pago alojado'
+        '409':
+          description: Ya existe una suscripción facturada; usar el portal
+        '503':
+          description: Facturación no configurada para el plan
+  /subscriptions/portal:
+    post:
+      operationId: createBillingPortalSession
+      summary: Crear sesión del portal de facturación (método de pago, facturas, cambio de plan, cancelación)
+      tags:
+        - Subscriptions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: '{url} del portal'
+        '409':
+          description: Sin cuenta de facturación vinculada
+  /webhooks/billing:
+    post:
+      operationId: ingestBillingWebhook
+      summary: Webhook de Stripe (invoice.paid, invoice.payment_failed, customer.subscription.updated|deleted, checkout.session.completed); autenticado solo por firma HMAC del cuerpo crudo; idempotente por id de evento
+      tags:
+        - Subscriptions
+      responses:
+        '200':
+          description: '{outcome} (applied, duplicate, ignored_type, unknown_tenant, ...)'
+        '401':
+          description: Firma ausente, inválida o fuera de tolerancia
+  /cron/billing-lifecycle:
+    get:
+      operationId: billingLifecycleCron
+      summary: Persistir transiciones por tiempo (trial vencido, gracia vencida, cancelación al fin del periodo), encolar recordatorios enviar los avisos de cobranza al propietario y purgar datos personales de tenants con retención vencida (solo si TENANT_PURGE_ENABLED=true; si no, dry run); protegido por CRON_SECRET
+      tags:
+        - Subscriptions
+      responses:
+        '200':
+          description: '{suspended, canceled, remindersQueued, emailConfigured, notifications{claimed,sent,retried,failed}, purge{dryRun,candidates,purged,skipped,failed}}'
+        '401':
+          description: CRON_SECRET ausente o inválido
+    post:
+      operationId: billingLifecycleCronPost
+      summary: Igual que GET
+      tags:
+        - Subscriptions
+      responses:
+        '200':
+          description: '{suspended, canceled, remindersQueued, emailConfigured, notifications{claimed,sent,retried,failed}, purge{dryRun,candidates,purged,skipped,failed}}'
+        '401':
+          description: CRON_SECRET ausente o inválido
+  /gift-cards:
+    post:
+      operationId: issueGiftCard
+      summary: Emitir tarjeta de regalo como pasivo con transacción inmutable (BR-056)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Tarjeta de regalo emitida
+  /gift-cards/{giftCardId}/redeem:
+    post:
+      operationId: redeemGiftCard
+      summary: Redimir saldo de tarjeta de regalo de forma idempotente y atómica (BR-056)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Saldo redimido
+        '200':
+          description: Redención idempotente repetida
+        '409':
+          description: Saldo insuficiente o tarjeta expirada
+  /promotions/evaluate:
+    post:
+      operationId: evaluatePromotions
+      summary: Evaluar códigos promocionales y elegir la mejor oferta no apilable (BR-057)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Mejor promoción seleccionada
+  /client-memberships:
+    post:
+      operationId: createClientMembership
+      summary: Crear membresía mensual de cliente con créditos consumibles (BR-058)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Membresía de cliente creada
+  /waitlist:
+    post:
+      operationId: addToWaitlist
+      summary: Registrar cliente en lista de espera de sucursal
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Registro en lista de espera creado
+  /waitlist/{entryId}/offer:
+    post:
+      operationId: offerWaitlistSlot
+      summary: Ofertar espacio liberado con TTL y notificación en outbox sin confirmar falsamente
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Oferta temporal emitida y evento en outbox registrado
+  /reviews:
+    post:
+      operationId: submitPostVisitReview
+      summary: Registrar reseña post-visita de una cita completada sin HTML/JS
+      tags:
+        - Booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Reseña registrada
+  /superadmin/tenants:
+    get:
+      operationId: listPlatformTenants
+      summary: Listar barberías registradas y salud operativa sin PII (requiere volantius_support + MFA)
+      tags:
+        - SuperAdmin
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Resumen de tenants registrados
+        '403':
+          description: Requiere rol volantius_support y MFA verificado
+    post:
+      operationId: manageManualMvpTenant
+      summary: Crear, invitar, suspender o renovar barbería MVP por operador Volantius autorizado
+      description: 'Solo perfil MVP. Identidad explícitamente autorizada por servidor, rol volantius_support, MFA y reautenticación reciente. Nunca devuelve contraseñas ni tokens de invitación.'
+      tags:
+        - SuperAdmin
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [create, invite, set_access, activate]
+                tenantId:
+                  type: string
+                  format: uuid
+                status:
+                  type: string
+                  enum: [suspended]
+                businessName:
+                  type: string
+                slug:
+                  type: string
+                ownerName:
+                  type: string
+                ownerEmail:
+                  type: string
+                  format: email
+                branchName:
+                  type: string
+                branchCode:
+                  type: string
+                timeZone:
+                  type: string
+                currency:
+                  type: string
+                  enum: [MXN, USD]
+                maxStaff:
+                  type: integer
+                  minimum: 1
+                  maximum: 1000
+                validUntil:
+                  type: string
+                  format: date-time
+      responses:
+        '200':
+          description: Operación registrada; estado de entrega si corresponde
+        '201':
+          description: Barbería creada; entrega de invitación sent o failed
+        '400':
+          description: Datos inválidos
+        '401':
+          description: Sesión no válida
+        '403':
+          description: Operador no autorizado, MFA o reautenticación requerida
+        '404':
+          description: Perfil no habilitado o barbería manual no encontrada
+        '409':
+          description: Conflicto de datos o estado
+        '503':
+          description: Correo no configurado; no se crea barbería
+  /superadmin/support-grants:
+    get:
+      operationId: listPlatformSupportGrants
+      summary: Listar grants auditados de soporte en la plataforma (requiere volantius_support + MFA)
+      tags:
+        - SuperAdmin
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Historial de support grants
+    post:
+      operationId: issuePlatformSupportGrant
+      summary: Emitir grant temporal auditado para soporte Volantius
+      tags:
+        - SuperAdmin
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Grant temporal creado y auditado
+  /push/subscriptions:
+    post:
+      operationId: registerPushSubscription
+      summary: Registrar o reactivar suscripción Web Push PWA bajo RLS
+      tags:
+        - Messaging
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Suscripción Web Push registrada
+    delete:
+      operationId: unregisterPushSubscription
+      summary: Desactivar suscripción Web Push PWA del actor actual
+      tags:
+        - Messaging
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Suscripción desactivada
+  /sales/{saleId}/receipt:
+    get:
+      operationId: getSaleThermalReceipt
+      summary: Generar ticket térmico ESC/POS de 58mm o 80mm con montos enteros exactos
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Ticket plano y secuencia ESC/POS en base64
+  /sales/{saleId}/fiscal-invoice:
+    post:
+      operationId: issueSaleFiscalInvoice
+      summary: Generar y persistir comprobante fiscal CFDI 4.0 de forma idempotente e inmutable
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '201':
+          description: Comprobante CFDI 4.0 creado
+        '200':
+          description: Comprobante idempotente repetido
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: Token de sesión opaco o API key `bt_live_…` (limitada a sus scopes y a un tenant; no sirve para acciones que exigen MFA/reautenticación).
+  parameters:
+    TenantIdHeader:
+      name: X-Tenant-Id
+      in: header
+      required: true
+      description: UUID del tenant seleccionado; el servidor siempre revalida membresía activa (SEC-001).
+      schema:
+        type: string
+        format: uuid
+    BranchIdHeader:
+      name: X-Branch-Id
+      in: header
+      required: false
+      description: UUID opcional de sucursal activa.
+      schema:
+        type: string
+        format: uuid
+    RequestIdHeader:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: Identificador de correlación aceptado o generado por el servidor.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    AcceptLanguageHeader:
+      name: Accept-Language
+      in: header
+      required: false
+      description: Idioma preferido para mensajes legibles (`es` o `en`). Los códigos de error no se traducen.
+      schema:
+        type: string
+        default: es
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Clave obligatoria para operaciones mutables con efectos (reservas, pagos, caja, inventario, comisiones).
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    IfMatchHeader:
+      name: If-Match
+      in: header
+      required: false
+      description: Versión/ETag para control de concurrencia optimista.
+      schema:
+        type: string
+  headers:
+    RequestIdResponseHeader:
+      description: Identificador de correlación devuelto en cada respuesta.
+      schema:
+        type: string
+  schemas:
+    MvpCashOpen:
+      type: object
+      additionalProperties: false
+      required: [openingFloatMinor]
+      properties:
+        openingFloatMinor: { type: integer, minimum: 0, maximum: 1000000000000 }
+    MvpCashClose:
+      type: object
+      additionalProperties: false
+      required: [sessionId, expectedVersion, countedCashMinor]
+      properties:
+        sessionId: { type: string, format: uuid }
+        expectedVersion: { type: integer, minimum: 1 }
+        countedCashMinor: { type: integer, minimum: 0, maximum: 1000000000000 }
+        reason: { type: string, maxLength: 240 }
+    MvpCheckout:
+      type: object
+      additionalProperties: false
+      required: [appointmentId, expectedAppointmentVersion, cashSessionId, expectedTotalMinor, method, tipMinor, emailReceipt]
+      properties:
+        appointmentId: { type: string, format: uuid }
+        expectedAppointmentVersion: { type: integer, minimum: 1 }
+        cashSessionId: { type: string, format: uuid }
+        expectedTotalMinor: { type: integer, minimum: 0, maximum: 1000000000000 }
+        method: { type: string, enum: [cash, card, transfer] }
+        tipMinor: { type: integer, minimum: 0, maximum: 1000000000000 }
+        emailReceipt: { type: boolean }
+    MvpCommissionRate:
+      type: object
+      additionalProperties: false
+      required: [resourceId, rateBps, expectedVersion]
+      properties:
+        resourceId: { type: string, format: uuid }
+        rateBps: { type: integer, minimum: 0, maximum: 10000 }
+        expectedVersion: { type: integer, minimum: 0 }
+    MvpCustomerContact:
+      type: object
+      additionalProperties: false
+      required: [fullName, email, phone, preferredResourceId]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 120 }
+        email: { type: [string, 'null'], format: email, maxLength: 254 }
+        phone: { type: [string, 'null'], maxLength: 25 }
+        preferredResourceId: { type: [string, 'null'], format: uuid }
+      anyOf:
+        - properties:
+            email: { type: string }
+        - properties:
+            phone: { type: string }
+    ApiMeta:
+      type: object
+      required: [requestId]
+      properties:
+        requestId:
+          type: string
+    CursorPage:
+      type: object
+      required: [nextCursor, hasMore]
+      properties:
+        nextCursor:
+          type: [string, 'null']
+        hasMore:
+          type: boolean
+    Money:
+      type: object
+      description: Importe en unidades menores enteras + código ISO 4217 (ADR-004).
+      required: [amount, currency]
+      properties:
+        amount:
+          type: integer
+          format: int64
+          examples: [12500]
+        currency:
+          type: string
+          enum: [MXN, USD]
+    AdapterHealthCheck:
+      type: object
+      required: [adapter, state, authority, detail]
+      properties:
+        adapter:
+          type: string
+          enum: [postgres, redis, payments, messaging]
+        state:
+          type: string
+          enum: [ready, degraded, unconfigured]
+        authority:
+          type: boolean
+        detail:
+          type: string
+    ErrorDetail:
+      type: object
+      required: [issue]
+      properties:
+        field:
+          type: string
+        issue:
+          type: string
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details, requestId]
+          properties:
+            code:
+              type: string
+              examples: [VALIDATION_ERROR, SERVICE_UNAVAILABLE]
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                $ref: '#/components/schemas/ErrorDetail'
+            requestId:
+              type: string
+    VerifiedActor:
+      type: object
+      required:
+        [sessionId, userId, tenantId, branchId, role, permissions, mfaVerified, reauthenticatedAt]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        branchId:
+          type: [string, 'null']
+        role:
+          type: string
+        permissions:
+          type: array
+          items:
+            type: string
+        mfaVerified:
+          type: boolean
+        reauthenticatedAt:
+          type: [string, 'null']
+    Membership:
+      type: object
+      required: [id, tenantId, userId, roleId, roleCode, roleName, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        roleId:
+          type: string
+          format: uuid
+        roleCode:
+          type: string
+        roleName:
+          type: string
+        status:
+          type: string
+          enum: [invited, active, suspended, revoked]
+        createdAt:
+          type: string
+          format: date-time
+    AuditEvent:
+      type: object
+      required:
+        [
+          id,
+          tenantId,
+          branchId,
+          actorUserId,
+          action,
+          targetType,
+          targetId,
+          outcome,
+          requestId,
+          truncatedIp,
+          metadata,
+          occurredAt,
+        ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        branchId:
+          type: [string, 'null']
+        actorUserId:
+          type: string
+          format: uuid
+        action:
+          type: string
+        targetType:
+          type: string
+        targetId:
+          type: string
+        outcome:
+          type: string
+          enum: [success, denied, failure]
+        requestId:
+          type: string
+        truncatedIp:
+          type: [string, 'null']
+        metadata:
+          type: object
+        occurredAt:
+          type: string
+          format: date-time
+ }
+      responses:
+        '200':
+          description: Totales por moneda y barbero autorizado
+    put:
+      operationId: setMvpCommissionRate
+      summary: Versionar tasa porcentual por barbero, solo dueño
+      tags: [MVP]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MvpCommissionRate'
+      responses:
+        '200':
+          description: Nueva versión de tasa
+        '409':
+          description: Versión o clave incompatible
   /mvp/customers:
     post:
       operationId: createMvpCustomer

@@ -153,3 +153,17 @@ export function allocateMoney(money: Money, weights: readonly number[]): readonl
 
   return finalAmounts.map((amount) => createMoney(Number(amount * sign), money.currency));
 }
+
+/** Parse a nonnegative decimal UI amount exactly; a bounded minor-unit result or null. */
+export function parseMinorDecimal(value:string):number|null {
+  if(!/^\d{1,10}(\.\d{1,2})?$/.test(value.trim()))return null;
+  const [major,fraction='']=value.trim().split('.');
+  const minor=BigInt(major??'0')*100n+BigInt(fraction.padEnd(2,'0'));
+  return minor<=1_000_000_000_000n?Number(minor):null;
+}
+
+/** Format persisted minor units without converting aggregate integers to binary floats. */
+export function formatMinorExact(value:string|number,currency:CurrencyCode):string {
+  const minor=BigInt(value);const abs=minor<0n?-minor:minor;
+  return (minor<0n?'-':'')+(abs/100n).toLocaleString('es-MX')+'.'+String(abs%100n).padStart(2,'0')+' '+currency;
+}

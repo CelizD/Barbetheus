@@ -6,6 +6,8 @@ import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { readMvpSettings, writeMvpSettings, upsertTenantSubscription } from '@/modules/core';
 import { saveMvpService, listMvpCatalog } from '@/modules/catalog';
 import { createMvpCustomer, updateMvpCustomer, readMvpCustomer, searchMvpCustomers, listMvpPreferredBarbers, addMvpCustomerNote, resolveBookingCustomer } from '@/modules/crm';
+import { openMvpCash, closeMvpCash, checkoutMvpAppointment, readMvpCash } from '@/modules/sales';
+import { setMvpCommissionRate, readMvpCommissions } from '@/modules/commission';
 import { searchAvailability, publicAvailability, reserveGuest, readMvpAgenda, transitionAppointmentStatus } from '@/modules/booking';
 import { FixedClock } from '@/shared/kernel/time';
 import { parseBranchId } from '@/shared/kernel/ids';
@@ -51,6 +53,9 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
       await client.query('BEGIN');
       await client.query('ALTER TABLE audit.events DISABLE TRIGGER trg_audit_events_immutable');
       await client.query('ALTER TABLE catalog.service_versions DISABLE TRIGGER trg_catalog_service_versions_immutable');
+      await client.query('ALTER TABLE sales.cash_movements DISABLE TRIGGER trg_sales_cash_movements_immutable');
+      await client.query('ALTER TABLE finance.journal_lines DISABLE TRIGGER trg_finance_journal_lines_immutable');
+      await client.query('ALTER TABLE finance.journal_entries DISABLE TRIGGER trg_finance_journal_entries_immutable');
       for (const t of created) {
         for (const table of [
           'iam.auth_action_tokens',
@@ -60,6 +65,16 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
           'messaging.templates',
           'audit.outbox_events',
           'audit.idempotency_keys',
+          'commission.calculations',
+          'commission.plan_versions',
+          'commission.plans',
+          'finance.journal_lines',
+          'finance.journal_entries',
+          'sales.cash_movements',
+          'sales.payments',
+          'sales.sale_lines',
+          'sales.sales',
+          'sales.cash_sessions',
           'booking.resource_allocations',
           'booking.appointment_items',
           'booking.appointments',
@@ -89,6 +104,9 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
       }
       for (const id of staffIds) await client.query('DELETE FROM iam.users_profile WHERE id = $1', [id]);
       await client.query('ALTER TABLE catalog.service_versions ENABLE TRIGGER trg_catalog_service_versions_immutable');
+      await client.query('ALTER TABLE sales.cash_movements ENABLE TRIGGER trg_sales_cash_movements_immutable');
+      await client.query('ALTER TABLE finance.journal_lines ENABLE TRIGGER trg_finance_journal_lines_immutable');
+      await client.query('ALTER TABLE finance.journal_entries ENABLE TRIGGER trg_finance_journal_entries_immutable');
       await client.query('ALTER TABLE audit.events ENABLE TRIGGER trg_audit_events_immutable');
       await client.query('COMMIT');
     } catch (error) {
@@ -373,6 +391,76 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
       const guestProfile=await readMvpCustomer(pool,crmOwner,guestId);
       await updateMvpCustomer(pool,crmOwner,guestId,{fullName:guestProfile.fullName,email:`new-guest-${suffix}@example.test`,phone:guestProfile.phone,preferredResourceId:null,expectedVersion:guestProfile.version},crmMeta());
       expect((await pool.query("SELECT id FROM messaging.messages WHERE tenant_id=$1 AND appointment_id=$2 AND status='queued'",[a.tenantId,appointmentId])).rowCount).toBe(0);
+
+      // MVP-07: exact money, one checkout per appointment, one cash session per day, personal estimates.
+      const financeOwner={...settingsOwner,permissions:new Set(['sales.read','sales.write','cash.operate','cash.close','commission.manage','commission.read'])};
+      const financeReception={...financeOwner,userId:parseUserId(reception.userId),role:'receptionist' as const,permissions:new Set(['sales.read','sales.write','cash.operate'])};
+      const financeBarber={...financeOwner,userId:parseUserId(first.userId),role:'barber' as const,permissions:new Set(['commission.read'])};
+      const otherFinanceOwner={...financeOwner,userId:parseUserId(b.ownerUserId),tenantId:parseTenantId(b.tenantId),branchId:parseBranchId(bBranch.id)};
+      const secondResource=(await pool.query<{resource_id:string}>('SELECT resource_id FROM iam.staff_credentials WHERE user_id=$1',[second.userId])).rows[0]!.resource_id;
+      const financialMeta=()=>({requestId:meta.requestId,idempotencyKey:randomUUID()});
+      const openMeta=financialMeta();
+      const opened=await Promise.all([openMvpCash(pool,financeReception,{openingFloatMinor:5000},openMeta),openMvpCash(pool,financeReception,{openingFloatMinor:5000},openMeta)]);
+      expect(opened[0].id).toBe(opened[1].id);
+      const cashSession=opened[0];
+      await expect(openMvpCash(pool,financeOwner,{openingFloatMinor:5000},financialMeta())).rejects.toThrow('CONFLICT');
+      await expect(openMvpCash(pool,financeBarber,{openingFloatMinor:5000},financialMeta())).rejects.toThrow('FORBIDDEN');
+      const rateMeta=financialMeta();
+      const rate=await setMvpCommissionRate(pool,financeOwner,{resourceId:resource,rateBps:3333,expectedVersion:0},rateMeta);
+      expect((await setMvpCommissionRate(pool,financeOwner,{resourceId:resource,rateBps:3333,expectedVersion:0},rateMeta)).version).toBe(rate.version);
+      await expect(setMvpCommissionRate(pool,financeReception,{resourceId:resource,rateBps:5000,expectedVersion:1},financialMeta())).rejects.toThrow('FORBIDDEN');
+      await expect(setMvpCommissionRate(pool,otherFinanceOwner,{resourceId:resource,rateBps:5000,expectedVersion:0},financialMeta())).rejects.toThrow('NOT_FOUND');
+      const completed=async(provider:string)=>{
+        const id=randomUUID();
+        await pool.query("INSERT INTO booking.appointments(id,tenant_id,branch_id,customer_id,customer_name,status,start_at,end_at) VALUES($1,$2,$3,$4,'Synthetic completed','completed',now()-interval '2 hours',now()-interval '1 hour')",[id,a.tenantId,branch.id,guestId]);
+        await pool.query("INSERT INTO booking.appointment_items(tenant_id,appointment_id,service_id,service_version_id,resource_id,service_name,duration_minutes,price_minor,currency) VALUES($1,$2,$3,$4,$5,'Synthetic service',30,10001,'MXN')",[a.tenantId,id,service,version,provider]);
+        return id;
+      };
+      const cashAppointment=await completed(resource);
+      const cashPayload={appointmentId:cashAppointment,expectedAppointmentVersion:1,cashSessionId:cashSession.id,expectedTotalMinor:10001,method:'cash' as const,tipMinor:500,emailReceipt:true};
+      await expect(checkoutMvpAppointment(pool,financeReception,{...cashPayload,expectedTotalMinor:1},financialMeta())).rejects.toThrow('RULE_VIOLATION');
+      const paymentMeta=financialMeta();
+      const paid=await Promise.all([checkoutMvpAppointment(pool,financeReception,cashPayload,paymentMeta),checkoutMvpAppointment(pool,financeReception,cashPayload,paymentMeta)]);
+      expect(paid[0].saleId).toBe(paid[1].saleId);
+      expect(paid[0].collectedMinor).toBe(10501);
+      await expect(checkoutMvpAppointment(pool,financeOwner,cashPayload,financialMeta())).rejects.toThrow('CONFLICT');
+      await expect(checkoutMvpAppointment(pool,otherFinanceOwner,cashPayload,financialMeta())).rejects.toThrow('NOT_FOUND');
+      expect((await pool.query("SELECT id FROM messaging.messages WHERE tenant_id=$1 AND dedup_key=$2 AND status='queued'",[a.tenantId,'mvp-receipt:'+paid[0].saleId])).rowCount).toBe(1);
+      const commission=(await pool.query<{commission_minor:string}>('SELECT commission_minor::text FROM commission.calculations WHERE tenant_id=$1 AND sale_id=$2',[a.tenantId,paid[0].saleId])).rows[0]?.commission_minor;
+      expect(commission).toBe('3333');
+      const revised=await setMvpCommissionRate(pool,financeOwner,{resourceId:resource,rateBps:5000,expectedVersion:1},financialMeta());
+      expect(revised.version).toBe(2);
+      const cardAppointment=await completed(resource);
+      await checkoutMvpAppointment(pool,financeReception,{...cashPayload,appointmentId:cardAppointment,method:'card',tipMinor:100,emailReceipt:false},financialMeta());
+      const transferAppointment=await completed(secondResource);
+      await expect(checkoutMvpAppointment(pool,financeReception,{...cashPayload,appointmentId:transferAppointment,method:'transfer',tipMinor:0,emailReceipt:false},financialMeta())).rejects.toThrow('RULE_VIOLATION');
+      expect((await pool.query('SELECT id FROM sales.sales WHERE tenant_id=$1 AND appointment_id=$2',[a.tenantId,transferAppointment])).rowCount).toBe(0);
+      await setMvpCommissionRate(pool,financeOwner,{resourceId:secondResource,rateBps:2500,expectedVersion:0},financialMeta());
+      await checkoutMvpAppointment(pool,financeReception,{...cashPayload,appointmentId:transferAppointment,method:'transfer',tipMinor:0,emailReceipt:false},financialMeta());
+      const cashMoves=await pool.query<{total:string}>('SELECT sum(amount_minor)::text AS total FROM sales.cash_movements WHERE tenant_id=$1 AND cash_session_id=$2',[a.tenantId,cashSession.id]);
+      expect(cashMoves.rows[0]?.total).toBe('10501');
+      const entries=await pool.query<{balance:string}>("SELECT sum(CASE WHEN l.side='debit' THEN l.amount_minor ELSE -l.amount_minor END)::text AS balance FROM finance.journal_lines l JOIN finance.journal_entries e ON e.tenant_id=l.tenant_id AND e.id=l.journal_entry_id WHERE l.tenant_id=$1 AND e.source_type='sale.paid' GROUP BY e.id",[a.tenantId]);
+      expect(entries.rows.map(row=>row.balance)).toEqual(['0','0','0']);
+      const my=await readMvpCommissions(pool,financeBarber,undefined);
+      expect(my.totals).toHaveLength(1);
+      expect(my.totals[0]?.resourceId).toBe(resource);
+      expect(my.totals[0]?.commissionMinor).toBe('8334');
+      expect(my.totals[0]?.tipMinor).toBe('600');
+      expect((await readMvpCommissions(pool,financeOwner,undefined)).totals).toHaveLength(2);
+      expect((await readMvpCommissions(pool,otherFinanceOwner,undefined)).totals).toEqual([]);
+      await expect(readMvpCash(pool,financeBarber)).rejects.toThrow('FORBIDDEN');
+      expect((await withTenantTransaction(pool,{tenantId:parseTenantId(a.tenantId),userId:parseUserId(first.userId)},client=>client.query('SELECT id FROM sales.sales'))).rowCount).toBe(0);
+      expect((await withTenantTransaction(pool,{tenantId:parseTenantId(a.tenantId),userId:parseUserId(first.userId)},client=>client.query('SELECT id FROM commission.calculations'))).rowCount).toBe(2);
+      await expect(closeMvpCash(pool,financeReception,{sessionId:cashSession.id,expectedVersion:cashSession.version,countedCashMinor:15501},financialMeta())).rejects.toThrow('FORBIDDEN');
+      await expect(closeMvpCash(pool,financeOwner,{sessionId:cashSession.id,expectedVersion:cashSession.version,countedCashMinor:15000},financialMeta())).rejects.toThrow('VALIDATION_ERROR');
+      const closeMeta=financialMeta();
+      const closed=await closeMvpCash(pool,financeOwner,{sessionId:cashSession.id,expectedVersion:cashSession.version,countedCashMinor:15500,reason:'Synthetic one cent difference'},closeMeta);
+      expect(closed.expectedCashMinor).toBe('15501');expect(closed.differenceMinor).toBe('-1');
+      expect((await closeMvpCash(pool,financeOwner,{sessionId:cashSession.id,expectedVersion:cashSession.version,countedCashMinor:15500,reason:'Synthetic one cent difference'},closeMeta)).id).toBe(closed.id);
+      await expect(openMvpCash(pool,financeOwner,{openingFloatMinor:0},financialMeta())).rejects.toThrow('CONFLICT');
+      const laterAppointment=await completed(resource);
+      await expect(checkoutMvpAppointment(pool,financeReception,{...cashPayload,appointmentId:laterAppointment,emailReceipt:false},financialMeta())).rejects.toThrow('CONFLICT');
+      expect((await readMvpCash(pool,financeOwner,cashAppointment)).selected?.paid).toBe(true);
       await writeMvpSettings(pool,settingsOwner,{action:'public_booking',enabled:false},meta.requestId);
       await expect(publicAvailability(pool,slug,{serviceId:service,date:day},null)).rejects.toThrow('NOT_FOUND');
 

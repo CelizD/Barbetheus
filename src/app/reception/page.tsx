@@ -11,6 +11,6 @@ export const metadata: Metadata = {
 
 export const dynamic='force-dynamic';
 export default function ReceptionPage() {
-  if(resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE)==='mvp')return <><nav aria-label="Recepción"><Link href="/clientes">Clientes</Link></nav><MvpAgenda expectedRole="receptionist"/></>;
+  if(resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE)==='mvp')return <><nav aria-label="Recepción"><Link href="/clientes">Clientes</Link> · <Link href="/caja">Caja</Link></nav><MvpAgenda expectedRole="receptionist"/></>;
   return <ReceptionDesk initialLocale="es" />;
 }

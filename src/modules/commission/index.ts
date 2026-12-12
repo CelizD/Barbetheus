@@ -33,3 +33,5 @@ export {
   type CreateCommissionBatchInput,
   type CreateCommissionPlanInput,
 } from './application/commission-service';
+
+export { recordMvpCommission, setMvpCommissionRate, readMvpCommissions, mvpCommissionRateSchema, mvpCommissionMonthSchema } from './application/mvp-commission-service';

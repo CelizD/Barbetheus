@@ -14,6 +14,6 @@ export const dynamic = 'force-dynamic';
 
 export default function AdminPage() {
   const mvpMode = resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
-  if(mvpMode)return <><nav aria-label="Administración"><Link href="/admin/equipo">Equipo</Link> · <Link href="/admin/configuracion">Configuración</Link> · <Link href="/clientes">Clientes</Link></nav><MvpAgenda expectedRole="owner"/></>;
+  if(mvpMode)return <><nav aria-label="Administración"><Link href="/admin/equipo">Equipo</Link> · <Link href="/admin/configuracion">Configuración</Link> · <Link href="/clientes">Clientes</Link> · <Link href="/caja">Caja</Link> · <Link href="/comisiones">Comisiones</Link></nav><MvpAgenda expectedRole="owner"/></>;
   return <AdminConsole initialLocale="es"/>;
 }

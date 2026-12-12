@@ -155,7 +155,7 @@ export async function updateMvpCustomer(pool: Pool, actor: Actor, id:string, inp
       // A reservation consent is tied to its original address. Do not redirect queued mail.
       if(normalizeEmail(existing.email)!==contact.email){
         await client.query('UPDATE booking.appointments SET notify_email=false WHERE tenant_id=$1 AND customer_id=$2 AND notify_email',[actor.tenantId,id]);
-        await client.query("UPDATE messaging.messages SET status='invalidated' WHERE tenant_id=$1 AND customer_id=$2 AND status='queued' AND dedup_key LIKE 'mvp-booking:%'",[actor.tenantId,id]);
+        await client.query("UPDATE messaging.messages SET status='invalidated' WHERE tenant_id=$1 AND customer_id=$2 AND status='queued' AND (dedup_key LIKE 'mvp-booking:%' OR dedup_key LIKE 'mvp-receipt:%')",[actor.tenantId,id]);
       }
       await recordAuditEvent(client,{tenantId:actor.tenantId,actorUserId:actor.userId,action:'crm.customer.updated',targetType:'customer',targetId:id,outcome:'success',requestId:meta.requestId,metadata:{contactChanged:normalizeEmail(existing.email)!==contact.email||normalizePhone(existing.phone)!==contact.phone}});
       return id;

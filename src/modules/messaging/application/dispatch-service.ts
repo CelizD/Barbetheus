@@ -7,6 +7,7 @@ import type { SendEmailInput, SendEmailResult } from '@/adapters/resend/client';
 import type { SendWhatsAppResult, SendWhatsAppTemplateInput } from '@/adapters/whatsapp/client';
 import { getLogger } from '@/shared/observability';
 import { parseTenantId, parseUserId, type RequestId } from '@/shared/kernel/ids';
+import { receiptRecipientHash } from './mvp-receipt';
 import { fanOutWebhookDeliveries } from './webhook-delivery-service';
 import { applyDeliveryOutcome, type DispatchAttemptInput } from './messaging-service';
 
@@ -117,10 +118,11 @@ export async function dispatchDueOutbox(
           appointment_status: string | null;
           appointment_start: Date | null;
           notify_email: boolean | null;
+          receipt_recipient_hash: string | null;
         }>(
           `SELECT m.id, m.status, m.channel, m.purpose, m.customer_id, m.rendered_subject,
                   m.rendered_body, m.attempts, t.code AS template_code, t.locale,
-                  c.email, c.phone, c.status AS customer_status, a.status AS appointment_status, a.start_at AS appointment_start, a.notify_email
+                  c.email, c.phone, c.status AS customer_status, a.status AS appointment_status, a.start_at AS appointment_start, a.notify_email, m.receipt_recipient_hash
            FROM messaging.messages m
            JOIN messaging.templates t ON t.tenant_id = m.tenant_id AND t.id = m.template_id
            LEFT JOIN crm.customers c ON c.tenant_id = m.tenant_id AND c.id = m.customer_id
@@ -139,6 +141,10 @@ export async function dispatchDueOutbox(
             await client.query("UPDATE messaging.messages SET status='invalidated' WHERE tenant_id=$1 AND id=$2 AND status='queued'",[tenantId,m.id]);
             return {kind:'skip'};
           }
+        }
+        if(m.template_code==='mvp-receipt'&&(!m.email||m.customer_status!=='active'||m.receipt_recipient_hash!==receiptRecipientHash(tenantId,m.email))){
+          await client.query("UPDATE messaging.messages SET status='invalidated' WHERE tenant_id=$1 AND id=$2 AND status='queued'",[tenantId,m.id]);
+          return {kind:'skip'};
         }
         if (m.purpose === 'marketing') {
           const consent = await client.query<{ granted: boolean }>(
@@ -193,7 +199,7 @@ export async function dispatchDueOutbox(
           to: plan.to,
           subject: plan.subject,
           textBody: plan.body,
-          idempotencyKey: plan.templateCode.startsWith('mvp-booking-') ? `msg-${plan.messageId}` : `msg-${plan.messageId}-${plan.attempt}`,
+          idempotencyKey: (plan.templateCode.startsWith('mvp-booking-')||plan.templateCode==='mvp-receipt') ? `msg-${plan.messageId}` : `msg-${plan.messageId}-${plan.attempt}`,
         });
         outcome = {
           messageId: plan.messageId,

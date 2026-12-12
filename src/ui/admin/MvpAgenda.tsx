@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {mvpApi} from '@/ui/auth/mvp-api';
 type Appointment={id:string;customerName:string;startAt:string;endAt:string;status:string;version:number;resourceId:string;resourceName:string;serviceId:string;serviceName:string};
@@ -57,6 +58,7 @@ export function MvpAgenda({expectedRole}:{expectedRole:'owner'|'receptionist'|'b
     {agenda.appointments.filter(a=>localDate(a.startAt,agenda.timeZone)===day).length===0?<p>Sin citas.</p>:<ul>{agenda.appointments.filter(a=>localDate(a.startAt,agenda.timeZone)===day).map(a=><li key={a.id}><strong>{fmt(a.startAt)} – {fmt(a.endAt)} · {a.customerName}</strong><p>{a.serviceName} · {a.resourceName} · {statusLabel[a.status]??a.status}</p>
       {expectedRole!=='barber'&&<div className="bt-row">
         {(nextStates[a.status]??[]).map(status=><button type="button" key={status} disabled={busy} onClick={()=>void mutate('appointments/'+a.id+'/status',{status,expectedVersion:a.version})}>{statusLabel[status]}</button>)}
+        {a.status==='completed'&&<Link href={'/caja?appointmentId='+a.id}>Consultar / cobrar cita</Link>}
         {a.status==='confirmed'&&<button type="button" disabled={busy} onClick={()=>startNew(a)}>Reprogramar</button>}
         {['pending','confirmed','checked_in'].includes(a.status)&&<button type="button" disabled={busy} onClick={()=>setCancelId(a.id)}>Cancelar cita</button>}
       </div>}

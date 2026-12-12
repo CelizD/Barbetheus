@@ -1117,7 +1117,8 @@ interface RefundResponseBody {
  *
  * Rules: idempotent replay; sale must be `paid`/`partially_refunded`; refunds per payment are capped
  * at the payment amount (tips are not refundable here); cash refunds need an open same-branch
- * session; gift-card and credit payments cannot be refunded yet (RULE_VIOLATION, see ADR-011).
+ * session; gift-card refunds restore the balance (compensating `refund` ledger row) and credit
+ * refunds (full payment only) restore one membership credit (ADR-011, migration 0030).
  */
 export async function refundSale(
   pool: Pool,
@@ -1198,12 +1199,20 @@ export async function refundSale(
           details: [{ field: 'paymentId', issue: 'Only captured payments can be refunded.' }],
         });
       }
-      if (payment.method === 'gift_card' || payment.method === 'credit') {
+      const paymentInstruments = await client.query<{
+        gift_card_id: string | null;
+        client_membership_id: string | null;
+      }>(`SELECT gift_card_id, client_membership_id FROM sales.payments WHERE id = $1`, [
+        input.paymentId,
+      ]);
+      const instrument = paymentInstruments.rows[0];
+      // Membership credits are consumed one per payment, so they are restored all-or-nothing.
+      if (payment.method === 'credit' && input.amountMinor !== Number(payment.amount_minor)) {
         throw new AppError('RULE_VIOLATION', {
           details: [
             {
-              field: 'paymentId',
-              issue: 'Refunds of gift card or membership credit payments are not supported yet.',
+              field: 'amountMinor',
+              issue: 'Membership credit payments are refunded in full (BR-058).',
             },
           ],
         });
@@ -1288,6 +1297,60 @@ export async function refundSale(
             `cash-out-${refundId}`,
             actor.userId,
           ],
+        );
+      }
+
+      if (payment.method === 'gift_card' && instrument?.gift_card_id) {
+        const gcRes = await client.query<{ balance_minor: string; status: string }>(
+          `SELECT balance_minor::text, status FROM sales.gift_cards
+           WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+          [actor.tenantId, instrument.gift_card_id],
+        );
+        const gc = gcRes.rows[0];
+        if (!gc || (gc.status !== 'active' && gc.status !== 'redeemed')) {
+          throw new AppError('RULE_VIOLATION', {
+            details: [
+              {
+                field: 'paymentId',
+                issue: 'Gift card is void or expired; cannot restore balance.',
+              },
+            ],
+          });
+        }
+        await client.query(
+          `UPDATE sales.gift_cards
+           SET balance_minor = balance_minor + $3::bigint, status = 'active'
+           WHERE tenant_id = $1 AND id = $2`,
+          [actor.tenantId, instrument.gift_card_id, input.amountMinor],
+        );
+        await client.query(
+          `INSERT INTO sales.gift_card_transactions (
+             tenant_id, gift_card_id, tx_type, amount_minor, currency, idempotency_key, reference_sale_id
+           )
+           VALUES ($1, $2, 'refund', $3, $4, $5, $6)`,
+          [
+            actor.tenantId,
+            instrument.gift_card_id,
+            input.amountMinor,
+            sale.currency,
+            `refund-${refundId}`,
+            saleId,
+          ],
+        );
+      }
+
+      if (payment.method === 'credit' && instrument?.client_membership_id) {
+        await client.query(
+          `UPDATE crm.client_memberships
+           SET remaining_credits = LEAST(remaining_credits + 1, monthly_credits)
+           WHERE tenant_id = $1 AND id = $2`,
+          [actor.tenantId, instrument.client_membership_id],
+        );
+        await client.query(
+          `INSERT INTO crm.client_membership_credit_restorations
+             (tenant_id, membership_id, payment_id, refund_id, credits_restored)
+           VALUES ($1, $2, $3, $4, 1)`,
+          [actor.tenantId, instrument.client_membership_id, input.paymentId, refundId],
         );
       }
 

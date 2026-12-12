@@ -15,7 +15,7 @@ Una revisión del POS encontró que el cliente controlaba precios, descuentos e 
 3. **Idempotencia.** `POST /sales`, pagos y reembolsos exigen `Idempotency-Key` (8–128). Se toma un `pg_advisory_xact_lock` por (tenant, actor, endpoint, clave) antes de consultar `audit.idempotency_keys`, de modo que solicitudes concurrentes con la misma clave se serializan y las repeticiones devuelven la respuesta original (HTTP 200 + `X-Idempotent-Replayed`). La clave persistida en `payments`/`refunds` es `sha256(actor, endpoint, clave)` y la del movimiento de caja deriva del id del pago/reembolso, evitando colisiones entre actores.
 4. **Caja.** Un `cashSessionId` debe estar `open`, ser de la misma sucursal y moneda (`FOR SHARE` evita cerrar la caja durante el cobro). Pagos y reembolsos en efectivo exigen caja abierta.
 5. **Prepago.** `gift_card` requiere `giftCardId`: se bloquea la tarjeta, se valida (`assertGiftCardRedeemable`, misma moneda), se descuenta el saldo, pasa a `redeemed` en 0 y se registra una transacción `redeem`. `credit` requiere `membershipId`: la membresía debe estar activa, vigente, con crédito, en la misma moneda y pertenecer al cliente de la venta; consume **exactamente 1 crédito** por pago y registra su uso. Los créditos solo cubren líneas de servicio (suma de pagos `credit` ≤ suma de líneas de servicio). Sin propinas con prepago. `payments.gift_card_id` / `client_membership_id` enlazan el instrumento (CHECK `NOT VALID` para tolerar histórico).
-6. **Reembolsos.** Solo ventas `paid`/`partially_refunded`; suma de reembolsos por pago ≤ monto del pago; pagos `gift_card`/`credit` no son reembolsables todavía (`RULE_VIOLATION`). La propina no se reembolsa por este flujo.
+6. **Reembolsos.** Solo ventas `paid`/`partially_refunded`; suma de reembolsos por pago ≤ monto del pago; los pagos prepagados se reembolsan restituyendo el instrumento (enmienda, migración `0030`): `gift_card` re-abona el saldo (cualquier monto ≤ pago), registra una transacción compensatoria `refund` y reactiva la tarjeta si estaba `redeemed`; si está `void`/`expired` el reembolso se rechaza y nada se persiste. `credit` solo se reembolsa completo (consume 1 crédito por pago) y restituye 1 crédito (tope `monthly_credits`) con una fila inmutable en `crm.client_membership_credit_restorations`, única por pago y por reembolso. La propina no se reembolsa por este flujo.
 
 ## Alternativas consideradas
 
@@ -25,8 +25,8 @@ Una revisión del POS encontró que el cliente controlaba precios, descuentos e 
 
 ## Consecuencias
 
-- **Decisión de producto pendiente:** valor del crédito de membresía (hoy el pago `credit` cubre el importe de servicio indicado, consumiendo 1 crédito) y su reversión al reembolsar. Hasta definirlo, esos reembolsos se rechazan.
-- Reembolso de gift card (re-abono del saldo con transacción compensatoria) queda para una fase posterior.
+- **Decisión de producto pendiente:** valor monetario del crédito de membresía (hoy 1 crédito por pago `credit`); por eso su reembolso es todo-o-nada.
+- Una gift card anulada o expirada bloquea el reembolso de sus pagos; el negocio debe resolverlo por otra vía (p. ej. reembolso manual autorizado).
 - Los clientes deben enviar `Idempotency-Key` en `POST /sales` (cambio incompatible con clientes antiguos; la UI ya lo hace).
 - `GET /services` admite `sales.write` además de `catalog.manage`.
 - Migración `0024` es aditiva (columnas nulas, CHECK `NOT VALID`, permiso `sales.discount` para roles existentes).

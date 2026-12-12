@@ -188,6 +188,7 @@ describe.skipIf(!hasDb)(
         'sales.cash_movements',
         'sales.gift_card_transactions',
         'crm.client_membership_usages',
+        'crm.client_membership_credit_restorations',
       ];
       for (const t of immutable) await pool.query(`ALTER TABLE ${t} DISABLE TRIGGER USER`);
       try {
@@ -203,6 +204,7 @@ describe.skipIf(!hasDb)(
           'sales.sales',
           'sales.cash_sessions',
           'sales.gift_cards',
+          'crm.client_membership_credit_restorations',
           'crm.client_membership_usages',
           'crm.client_memberships',
           'crm.customers',
@@ -845,7 +847,7 @@ describe.skipIf(!hasDb)(
         );
       });
 
-      it('requires a paid sale, an open session for cash and refuses prepaid payments', async () => {
+      it('requires a paid sale and an open session for cash', async () => {
         const open = await createSale(pool, a.actor, serviceSale(a), meta(key('open')));
         const fakePayment = randomUUID();
         await expectAppError(
@@ -875,7 +877,9 @@ describe.skipIf(!hasDb)(
           ),
           'RULE_VIOLATION',
         );
+      });
 
+      it('restores gift card balance with a compensating ledger row (BR-056)', async () => {
         const card = await newGiftCard(a, { balance: 35_000 });
         const gcSale = await createSale(pool, a.actor, serviceSale(a), meta(key('gcr')));
         const gcPay = await captureSalePayment(
@@ -891,16 +895,129 @@ describe.skipIf(!hasDb)(
           },
           meta(key('p')),
         );
+        const gc = () =>
+          row<{ balance_minor: string; status: string }>(
+            `SELECT balance_minor::text, status FROM sales.gift_cards WHERE id = $1`,
+            [card],
+          );
+        expect(await gc()).toEqual({ balance_minor: '0', status: 'redeemed' });
+        const k = key('gcref');
+        const input = { paymentId: gcPay.paymentId, amountMinor: 10_000, reason: 'tarjeta regalo' };
+        const first = await refundSale(pool, a.actor, gcSale.id, input, meta(k));
+        const replay = await refundSale(pool, a.actor, gcSale.id, input, meta(k));
+        expect(replay.replayed).toBe(true);
+        expect(replay.refundId).toBe(first.refundId);
+        expect(await gc()).toEqual({ balance_minor: '10000', status: 'active' });
+        const tx = await row<{ n: string; amount: string }>(
+          `SELECT count(*)::text AS n, sum(amount_minor)::text AS amount
+           FROM sales.gift_card_transactions WHERE gift_card_id = $1 AND tx_type = 'refund'`,
+          [card],
+        );
+        expect(tx).toEqual({ n: '1', amount: '10000' });
         await expectAppError(
           refundSale(
             pool,
             a.actor,
             gcSale.id,
-            { paymentId: gcPay.paymentId, amountMinor: 100, reason: 'tarjeta regalo' },
-            meta(key('r3')),
+            { ...input, amountMinor: 25_001 },
+            meta(key('gcover')),
           ),
           'RULE_VIOLATION',
         );
+        expect((await gc())?.balance_minor).toBe('10000');
+      });
+
+      it('refuses to restore a void gift card and rolls back the refund', async () => {
+        const card = await newGiftCard(a, { balance: 35_000 });
+        const sale = await createSale(pool, a.actor, serviceSale(a), meta(key('gcv')));
+        const pay = await captureSalePayment(
+          pool,
+          a.actor,
+          sale.id,
+          {
+            method: 'gift_card',
+            amountMinor: 35_000,
+            tipMinor: 0,
+            currency: 'MXN',
+            giftCardId: card,
+          },
+          meta(key('gcvp')),
+        );
+        await pool.query(`UPDATE sales.gift_cards SET status = 'void' WHERE id = $1`, [card]);
+        await expectAppError(
+          refundSale(
+            pool,
+            a.actor,
+            sale.id,
+            { paymentId: pay.paymentId, amountMinor: 100, reason: 'tarjeta anulada' },
+            meta(key('gcvr')),
+          ),
+          'RULE_VIOLATION',
+        );
+        const n = await row<{ n: string }>(
+          `SELECT count(*)::text AS n FROM sales.refunds WHERE sale_id = $1`,
+          [sale.id],
+        );
+        expect(n?.n).toBe('0');
+      });
+
+      it('restores exactly one membership credit, only for a full refund (BR-058)', async () => {
+        const customer = await newCustomer(a);
+        const membership = await newMembership(a, customer, 2);
+        const sale = await createSale(
+          pool,
+          a.actor,
+          serviceSale(a, { customerId: customer }),
+          meta(key('crr')),
+        );
+        const pay = await captureSalePayment(
+          pool,
+          a.actor,
+          sale.id,
+          {
+            method: 'credit',
+            amountMinor: 35_000,
+            tipMinor: 0,
+            currency: 'MXN',
+            membershipId: membership,
+          },
+          meta(key('crrp')),
+        );
+        const credits = async () =>
+          (
+            await row<{ remaining_credits: number }>(
+              `SELECT remaining_credits FROM crm.client_memberships WHERE id = $1`,
+              [membership],
+            )
+          )?.remaining_credits;
+        expect(await credits()).toBe(1);
+        await expectAppError(
+          refundSale(
+            pool,
+            a.actor,
+            sale.id,
+            { paymentId: pay.paymentId, amountMinor: 1_000, reason: 'parcial' },
+            meta(key('crpart')),
+          ),
+          'RULE_VIOLATION',
+        );
+        expect(await credits()).toBe(1);
+        const k = key('crfull');
+        const input = {
+          paymentId: pay.paymentId,
+          amountMinor: 35_000,
+          reason: 'servicio no prestado',
+        };
+        const first = await refundSale(pool, a.actor, sale.id, input, meta(k));
+        const replay = await refundSale(pool, a.actor, sale.id, input, meta(k));
+        expect(first.saleStatus).toBe('refunded');
+        expect(replay.replayed).toBe(true);
+        expect(await credits()).toBe(2);
+        const r = await row<{ n: string }>(
+          `SELECT count(*)::text AS n FROM crm.client_membership_credit_restorations WHERE membership_id = $1`,
+          [membership],
+        );
+        expect(r?.n).toBe('1');
       });
 
       it('does not let tenant B refund a tenant A sale', async () => {

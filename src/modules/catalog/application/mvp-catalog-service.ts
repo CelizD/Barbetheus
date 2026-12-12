@@ -39,8 +39,8 @@ export async function saveMvpService(pool:Pool,actor:VerifiedActorContext,input:
       `SELECT r.id FROM core.resources r JOIN iam.staff_credentials sc ON sc.tenant_id=r.tenant_id AND sc.resource_id=r.id AND sc.branch_id=r.branch_id
        WHERE r.tenant_id=$1 AND r.branch_id=$2 AND r.id=ANY($3::uuid[]) AND r.resource_type='barber' AND r.active AND r.deleted_at IS NULL AND sc.active AND sc.role_code='barber'`,[actor.tenantId,branch.id,input.resourceIds]);
     if (valid.rowCount !== input.resourceIds.length) throw new AppError('NOT_FOUND');
-    const current=await client.query<{id:string;version_number:number;duration_minutes:number;price_minor:string;currency:string;valid_from:Date}>(
-      `SELECT v.id,v.version_number,v.duration_minutes,v.price_minor::text,v.currency,v.valid_from
+    const current=await client.query<{id:string;version_number:number;duration_minutes:number;buffer_before_minutes:number;buffer_after_minutes:number;price_minor:string;currency:string;valid_from:Date}>(
+      `SELECT v.id,v.version_number,v.duration_minutes,v.buffer_before_minutes,v.buffer_after_minutes,v.price_minor::text,v.currency,v.valid_from
        FROM catalog.services s JOIN catalog.service_versions v ON v.tenant_id=s.tenant_id AND v.service_id=s.id AND v.valid_to IS NULL
        WHERE s.tenant_id=$1 AND s.id=$2 AND s.deleted_at IS NULL FOR UPDATE OF s,v`,[actor.tenantId,input.id]);
     const previous=current.rows[0];
@@ -53,8 +53,8 @@ export async function saveMvpService(pool:Pool,actor:VerifiedActorContext,input:
       const effective = new Date(Math.max(Date.now(),previous ? previous.valid_from.getTime()+1 : 0)).toISOString();
       if(previous) await client.query('UPDATE catalog.service_versions SET valid_to=$3 WHERE tenant_id=$1 AND id=$2',[actor.tenantId,previous.id,effective]);
       await client.query(
-        'INSERT INTO catalog.service_versions(tenant_id,service_id,version_number,duration_minutes,price_minor,currency,valid_from) VALUES($1,$2,$3,$4,$5,$6,$7)',
-        [actor.tenantId,input.id,(previous?.version_number??0)+1,input.durationMinutes,input.priceMinor,branch.currency,effective]);
+        'INSERT INTO catalog.service_versions(tenant_id,service_id,version_number,duration_minutes,price_minor,currency,valid_from,buffer_before_minutes,buffer_after_minutes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        [actor.tenantId,input.id,(previous?.version_number??0)+1,input.durationMinutes,input.priceMinor,branch.currency,effective,previous?.buffer_before_minutes??0,previous?.buffer_after_minutes??0]);
     }
     await client.query('INSERT INTO catalog.service_branches(tenant_id,service_id,branch_id,enabled) VALUES($1,$2,$3,$4) ON CONFLICT (tenant_id,service_id,branch_id) DO UPDATE SET enabled=EXCLUDED.enabled',[actor.tenantId,input.id,branch.id,input.active]);
     await client.query('DELETE FROM catalog.resource_skills WHERE tenant_id=$1 AND service_id=$2',[actor.tenantId,input.id]);

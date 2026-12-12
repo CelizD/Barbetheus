@@ -20,7 +20,10 @@ import {
 export const availabilityQuerySchema = z.object({
   branchId: z.string().uuid(),
   serviceId: z.string().uuid(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD').refine(value => {
+    const ms = Date.parse(value+'T00:00:00Z');
+    return Number.isFinite(ms) && new Date(ms).toISOString().slice(0,10)===value;
+  }),
   resourceId: z.string().uuid().optional(),
   slotIncrementMinutes: z.number().int().min(5).max(60).default(15),
 });
@@ -422,15 +425,15 @@ export async function confirmAppointment(
 
         // 2. Validate hold if provided (BR-013)
         if (input.holdId) {
-          const holdRes = await client.query<{ status: string; expires_at: Date }>(
-            `SELECT status, expires_at FROM booking.holds WHERE id = $1 FOR UPDATE`,
+          const holdRes = await client.query<{ status: string; expires_at: Date; branch_id: string; resource_id: string; start_at: Date; end_at: Date }>(
+            `SELECT status, expires_at, branch_id,resource_id,start_at,end_at FROM booking.holds WHERE id = $1 FOR UPDATE`,
             [input.holdId],
           );
           const hold = holdRes.rows[0];
           if (
             !hold ||
             hold.status !== 'active' ||
-            hold.expires_at.getTime() <= clock.now().getTime()
+            hold.expires_at.getTime() <= clock.now().getTime() || (mvpEnabled() && (hold.branch_id !== input.branchId || hold.resource_id !== input.resourceId || hold.start_at.getTime() !== Date.parse(input.startAt) || hold.end_at.getTime() !== Date.parse(input.endAt)))
           ) {
             throw new AppError('SLOT_UNAVAILABLE');
           }

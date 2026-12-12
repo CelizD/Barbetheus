@@ -29,19 +29,19 @@ no elimina la arquitectura multiempresa ni los controles de seguridad.
 
 ## Matriz de alcance
 
-| Dominio | MVP | Diferido |
-| --- | --- | --- |
-| IAM | Correo/contraseña, recuperación, MFA, personal, RBAC | Roles comerciales personalizados |
-| Core | Empresa, una ubicación, marca y horarios | Multisucursal, marketplace |
-| Catalog | Servicios y asignación al barbero | Ranking, perfiles promocionales avanzados |
-| Booking | Disponibilidad, citas, cancelación, reprogramación, bloqueos | Anticipos, lista de espera avanzada, predicción |
-| CRM | Contacto, notas, historial, privacidad | Puntos, referidos, logros |
-| Sales | Servicios, cobro manual, caja, recibo, anulación auditada | Pasarelas online, CFDI, VIP, regalos, promociones |
-| Finance/commission | Reportes básicos y comisión simple | Asistente IA, contabilidad comercial avanzada |
-| Messaging | Confirmación, recordatorio, invitación y recuperación por correo | Chat, WhatsApp, campañas, push |
-| Inventory | Ninguna operación comercial nueva | Inventario, órdenes, transferencias |
-| Audit | Auditoría y controles de integridad | Sincronización offline de escrituras |
-| Platform | Alta manual, activación/suspensión, vigencia | Cobro SaaS automático, API pública |
+| Dominio            | MVP                                                              | Diferido                                          |
+| ------------------ | ---------------------------------------------------------------- | ------------------------------------------------- |
+| IAM                | Correo/contraseña, recuperación, MFA, personal, RBAC             | Roles comerciales personalizados                  |
+| Core               | Empresa, una ubicación, marca y horarios                         | Multisucursal, marketplace                        |
+| Catalog            | Servicios y asignación al barbero                                | Ranking, perfiles promocionales avanzados         |
+| Booking            | Disponibilidad, citas, cancelación, reprogramación, bloqueos     | Anticipos, lista de espera avanzada, predicción   |
+| CRM                | Contacto, notas, historial, privacidad                           | Puntos, referidos, logros                         |
+| Sales              | Servicios, cobro manual, caja, recibo, anulación auditada        | Pasarelas online, CFDI, VIP, regalos, promociones |
+| Finance/commission | Reportes básicos y comisión simple                               | Asistente IA, contabilidad comercial avanzada     |
+| Messaging          | Confirmación, recordatorio, invitación y recuperación por correo | Chat, WhatsApp, campañas, push                    |
+| Inventory          | Ninguna operación comercial nueva                                | Inventario, órdenes, transferencias               |
+| Audit              | Auditoría y controles de integridad                              | Sincronización offline de escrituras              |
+| Platform           | Alta manual, activación/suspensión, vigencia                     | Cobro SaaS automático, API pública                |
 
 ## Implementación inicial (MVP-01)
 

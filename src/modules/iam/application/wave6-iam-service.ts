@@ -1,5 +1,8 @@
 import type { Pool } from 'pg';
-import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
+import {
+  withTenantTransaction,
+  withUnscopedAppTransaction,
+} from '@/adapters/postgres/tenant-context';
 import { recordAuditEvent } from '@/modules/audit';
 import {
   ROLE_PERMISSION_TEMPLATES,
@@ -335,34 +338,33 @@ export async function endImpersonationSession(
   meta: { readonly requestId: RequestId; readonly clientIp?: string | null },
 ): Promise<ImpersonationSessionRecord> {
   assertSupportActor(actor);
-  const { rows } = await pool.query<ImpersonationRow>(
-    `UPDATE iam.impersonation_sessions SET ended_at = now()
-     WHERE id = $1 AND actor_user_id = $2 AND ended_at IS NULL
-     RETURNING ${IMPERSONATION_COLUMNS}`,
-    [sessionId, actor.userId],
-  );
-  const r = rows[0];
-  if (!r) {
-    throw new AppError('NOT_FOUND', {
-      details: [{ issue: 'Open impersonation session not found.' }],
+  return withUnscopedAppTransaction(pool, async (c) => {
+    await c.query("SELECT set_config('app.current_user_id', $1, true)", [actor.userId]);
+    const { rows } = await c.query<ImpersonationRow>(
+      `UPDATE iam.impersonation_sessions SET ended_at = now()
+       WHERE id = $1 AND actor_user_id = $2 AND ended_at IS NULL
+       RETURNING ${IMPERSONATION_COLUMNS}`,
+      [sessionId, actor.userId],
+    );
+    const r = rows[0];
+    if (!r) {
+      throw new AppError('NOT_FOUND', {
+        details: [{ issue: 'Open impersonation session not found.' }],
+      });
+    }
+    await c.query("SELECT set_config('app.current_tenant_id', $1, true)", [r.target_tenant_id]);
+    await recordAuditEvent(c, {
+      tenantId: r.target_tenant_id as TenantId,
+      actorUserId: actor.userId,
+      action: 'iam.impersonation.ended',
+      targetType: 'impersonation_session',
+      targetId: r.id,
+      outcome: 'success',
+      requestId: meta.requestId,
+      clientIp: meta.clientIp ?? null,
     });
-  }
-  await withTenantTransaction(
-    pool,
-    { tenantId: r.target_tenant_id as TenantId, userId: actor.userId },
-    (c) =>
-      recordAuditEvent(c, {
-        tenantId: r.target_tenant_id as TenantId,
-        actorUserId: actor.userId,
-        action: 'iam.impersonation.ended',
-        targetType: 'impersonation_session',
-        targetId: r.id,
-        outcome: 'success',
-        requestId: meta.requestId,
-        clientIp: meta.clientIp ?? null,
-      }),
-  );
-  return toImpersonationRecord(r);
+    return toImpersonationRecord(r);
+  });
 }
 
 export async function listImpersonationSessions(
@@ -370,13 +372,16 @@ export async function listImpersonationSessions(
   actor: VerifiedActorContext,
 ): Promise<readonly ImpersonationSessionRecord[]> {
   assertSupportActor(actor);
-  const { rows } = await pool.query<ImpersonationRow>(
-    `SELECT ${IMPERSONATION_COLUMNS}
-     FROM iam.impersonation_sessions
-     WHERE actor_user_id = $1
-     ORDER BY created_at DESC
-     LIMIT 50`,
-    [actor.userId],
-  );
-  return rows.map(toImpersonationRecord);
+  return withUnscopedAppTransaction(pool, async (c) => {
+    await c.query("SELECT set_config('app.current_user_id', $1, true)", [actor.userId]);
+    const { rows } = await c.query<ImpersonationRow>(
+      `SELECT ${IMPERSONATION_COLUMNS}
+       FROM iam.impersonation_sessions
+       WHERE actor_user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [actor.userId],
+    );
+    return rows.map(toImpersonationRecord);
+  });
 }

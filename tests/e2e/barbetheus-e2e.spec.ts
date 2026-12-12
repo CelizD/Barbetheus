@@ -5,7 +5,11 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
     page,
     request,
   }) => {
-    await page.goto('/');
+    const home = await page.goto('/');
+    const csp = home?.headers()['content-security-policy'] ?? '';
+    expect(csp).toContain("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com");
+    expect(csp).toContain("font-src 'self' data: https://fonts.gstatic.com");
+    expect(csp).toContain("script-src 'self' 'unsafe-inline'");
     await expect(
       page.getByRole('heading', { level: 1, name: /operar y hacer crecer tu barbería/i }),
     ).toBeVisible();

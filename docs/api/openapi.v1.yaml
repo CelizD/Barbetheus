@@ -148,6 +148,8 @@ paths:
                     $ref: '#/components/schemas/ApiMeta'
         '401':
           description: Credenciales inválidas
+        '429':
+          description: Límite por IP (30/15 min) o correo (10/15 min) superado, o cuenta bloqueada 15 min tras 5 fallos; ver `Retry-After`
           content:
             application/json:
               schema:
@@ -1414,6 +1416,8 @@ paths:
           description: Tenant, propietario, sucursal y primer servicio creados atómicamente
         '409':
           description: Slug ya registrado
+        '429':
+          description: Límite por IP (5/h) o global (300/h) superado; ver `Retry-After`
   /cron/dispatch-outbox:
     get:
       operationId: dispatchOutboxCron

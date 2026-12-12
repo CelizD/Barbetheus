@@ -38,9 +38,7 @@ describe('LoginFlow (WCAG 2.2 AA email+password role login & real TOTP MFA)', ()
     render(<LoginFlow initialLocale="es" />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Entrar a mi estación' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Ingresa tu correo y una contraseña de al menos 6 caracteres.',
-    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Ingresa tu correo y tu contraseña.');
 
     fireEvent.change(screen.getByLabelText('Correo electrónico'), {
       target: { value: 'luis@barberianorte.com' },

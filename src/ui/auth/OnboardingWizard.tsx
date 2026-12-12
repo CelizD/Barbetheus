@@ -113,7 +113,7 @@ export function OnboardingWizard({
           slug,
           ownerName,
           ...(ownerEmail.trim() ? { ownerEmail: ownerEmail.trim() } : {}),
-          ...(ownerPassword.length >= 6 ? { ownerPassword } : {}),
+          ...(ownerPassword.length >= 10 ? { ownerPassword } : {}),
           branchName,
           branchCode,
           timeZone,
@@ -273,7 +273,9 @@ export function OnboardingWizard({
                 </div>
                 <div className="bt-field">
                   <label htmlFor="ob-password" className="bt-label">
-                    {locale === 'es' ? 'Contraseña (mín. 6 caracteres)' : 'Password (min 6 chars)'}
+                    {locale === 'es'
+                      ? 'Contraseña (mín. 10 caracteres)'
+                      : 'Password (min 10 chars)'}
                   </label>
                   <input
                     id="ob-password"

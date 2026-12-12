@@ -1,4 +1,17 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+
+const scryptAsync = promisify(scrypt) as (
+  password: string,
+  salt: string,
+  keylen: number,
+) => Promise<Buffer>;
+
+/** Minimum length for NEW passwords (login accepts older, shorter ones until changed). */
+export const MIN_NEW_PASSWORD_LENGTH = 10;
+
+/** Valid-shaped hash used to spend equal time when the email is unknown (anti-enumeration). */
+export const DUMMY_PASSWORD_HASH = `scrypt$${'0'.repeat(32)}$${'0'.repeat(128)}`;
 
 const KEY_LENGTH = 64;
 
@@ -30,6 +43,24 @@ export function verifyStaffPassword(plainPassword: string, storedHash: string): 
     const actual = scryptSync(plainPassword, salt, expected.length);
     if (actual.length !== expected.length) return false;
     return timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+
+/** Non-blocking variant for request handlers (scrypt would otherwise stall the event loop). */
+export async function verifyStaffPasswordAsync(
+  plainPassword: string,
+  storedHash: string,
+): Promise<boolean> {
+  const parts = storedHash.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, keyHex] = parts;
+  if (!salt || !keyHex) return false;
+  try {
+    const expected = Buffer.from(keyHex, 'hex');
+    const actual = await scryptAsync(plainPassword, salt, expected.length);
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
   } catch {
     return false;
   }

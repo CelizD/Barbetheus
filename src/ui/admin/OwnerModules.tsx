@@ -795,12 +795,12 @@ export function OwnerModules({
               if (
                 !newStaffName.trim() ||
                 !newStaffEmail.trim().includes('@') ||
-                newStaffPassword.length < 6
+                newStaffPassword.length < 10
               ) {
                 setStaffFeedback(
                   isEs
-                    ? 'Completa nombre, correo válido y contraseña (mínimo 6 caracteres).'
-                    : 'Enter full name, valid email, and a password (min 6 characters).',
+                    ? 'Completa nombre, correo válido y contraseña (mínimo 10 caracteres).'
+                    : 'Enter full name, valid email, and a password (min 10 characters).',
                 );
                 return;
               }

@@ -35,7 +35,7 @@ const COPY = {
     passwordPlaceholder: '••••••••',
     loginBtn: 'Entrar a mi estación',
     verifying: 'Verificando acceso…',
-    emailInvalid: 'Ingresa tu correo y una contraseña de al menos 6 caracteres.',
+    emailInvalid: 'Ingresa tu correo y tu contraseña.',
     authError: 'Credenciales incorrectas o cuenta inactiva.',
     successTitle: 'Sesión verificada',
     roleLabel: 'Rol',
@@ -56,7 +56,7 @@ const COPY = {
     passwordPlaceholder: '••••••••',
     loginBtn: 'Sign in to my workspace',
     verifying: 'Verifying session…',
-    emailInvalid: 'Enter your email and a password of at least 6 characters.',
+    emailInvalid: 'Enter your email and your password.',
     authError: 'Invalid credentials or inactive account.',
     successTitle: 'Session verified',
     roleLabel: 'Role',
@@ -82,7 +82,7 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
 
   async function handleEmailLogin(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!email.trim().includes('@') || password.length < 6) {
+    if (!email.trim().includes('@') || password.length < 1) {
       setErrorMessage(t.emailInvalid);
       return;
     }

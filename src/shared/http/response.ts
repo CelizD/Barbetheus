@@ -105,6 +105,20 @@ export function jsonError(
 
   const localizedMessage = catalog[appError.code];
 
+  if (!(error instanceof AppError)) {
+    // Never log the message (may embed SQL values / PII): only the error class and SQLSTATE.
+    const pgCode = (error as { code?: unknown } | null)?.code;
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        event: 'http.unhandled_error',
+        requestId: options.requestId,
+        errorName: error instanceof Error ? error.name : typeof error,
+        ...(typeof pgCode === 'string' ? { code: pgCode } : {}),
+      }),
+    );
+  }
+
   return NextResponse.json(
     {
       error: {
@@ -119,6 +133,9 @@ export function jsonError(
       headers: {
         'X-Request-Id': options.requestId,
         'Cache-Control': 'no-store',
+        ...(appError.retryAfterSeconds
+          ? { 'Retry-After': String(appError.retryAfterSeconds) }
+          : {}),
         ...options.headers,
       },
     },

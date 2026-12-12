@@ -5,7 +5,7 @@ import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
 import { isValidIanaTimeZone } from '@/shared/kernel/time';
 import { ROLE_PERMISSION_TEMPLATES, SYSTEM_ROLES } from '../domain/rbac';
-import { hashStaffPassword } from '../domain/password';
+import { MIN_NEW_PASSWORD_LENGTH, hashStaffPassword } from '../domain/password';
 import { generateOpaqueSessionToken, hashSessionToken } from '../domain/session';
 
 export const onboardingSchema = z.object({
@@ -13,7 +13,7 @@ export const onboardingSchema = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]{2,48}[a-z0-9]$/),
   ownerName: z.string().trim().min(2).max(120),
   ownerEmail: z.string().trim().email().max(254).optional(),
-  ownerPassword: z.string().min(6).max(128).optional(),
+  ownerPassword: z.string().min(MIN_NEW_PASSWORD_LENGTH).max(128).optional(),
   branchName: z.string().trim().min(2).max(120),
   branchCode: z.string().regex(/^[a-z0-9][a-z0-9-]{1,31}$/),
   timeZone: z.string().trim().min(2).max(64).default('America/Mexico_City'),

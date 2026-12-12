@@ -26,15 +26,22 @@ export class AppError extends Error {
   readonly code: ErrorCodeKey;
   readonly statusCode: number;
   readonly details: readonly ErrorDetail[];
+  /** Seconds the client should wait (sent as `Retry-After` on 429). */
+  readonly retryAfterSeconds: number | undefined;
 
   constructor(
     code: ErrorCodeKey,
-    options?: { message?: string; details?: readonly ErrorDetail[] },
+    options?: {
+      message?: string;
+      details?: readonly ErrorDetail[];
+      retryAfterSeconds?: number;
+    },
   ) {
     super(options?.message ?? code);
     this.name = 'AppError';
     this.code = code;
     this.statusCode = ERROR_HTTP_STATUS[code];
     this.details = options?.details ?? [];
+    this.retryAfterSeconds = options?.retryAfterSeconds;
   }
 }

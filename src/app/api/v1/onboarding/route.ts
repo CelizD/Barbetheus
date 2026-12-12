@@ -1,5 +1,10 @@
 import { getAppPostgresPool } from '@/adapters/postgres/client';
 import { onboardingSchema, provisionTenantOnboarding } from '@/modules/iam';
+import {
+  ONBOARDING_LIMITS,
+  clientIpFromHeaders,
+  enforceRateLimit,
+} from '@/modules/iam/application/rate-limit';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
 
@@ -9,6 +14,21 @@ export async function POST(request: Request) {
   const { requestId, locale } = extractRequestContext(request);
   try {
     const pool = getAppPostgresPool();
+
+    // Public endpoint: throttle tenant creation per IP and globally (anti-spam, SEC-010).
+    const clientIp = clientIpFromHeaders(request.headers);
+    if (clientIp) {
+      await enforceRateLimit(pool, {
+        scope: 'onboarding:ip',
+        subject: clientIp,
+        ...ONBOARDING_LIMITS.perIp,
+      });
+    }
+    await enforceRateLimit(pool, {
+      scope: 'onboarding:global',
+      subject: 'all',
+      ...ONBOARDING_LIMITS.global,
+    });
 
     let body: unknown;
     try {

@@ -1,5 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import { getAppPostgresPool } from '@/adapters/postgres/client';
+import { createResendMessagingAdapter } from '@/adapters/resend/client';
+import { createWhatsAppCloudAdapter } from '@/adapters/whatsapp/client';
+import { dispatchOutboxBatch } from '@/modules/messaging';
 import { getServerEnv } from '@/shared/config/env';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
@@ -32,43 +35,27 @@ async function handleCronDispatch(request: Request) {
     }
 
     const pool = getAppPostgresPool();
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const claimed = await client.query<{ id: string; event_type: string }>(
-        `WITH due AS (
-           SELECT id
-           FROM audit.outbox_events
-           WHERE status = 'pending'
-             AND available_at <= now()
-           ORDER BY created_at ASC
-           LIMIT 50
-           FOR UPDATE SKIP LOCKED
-         )
-         UPDATE audit.outbox_events o
-         SET status = 'published',
-             attempts = o.attempts + 1,
-             published_at = now()
-         FROM due
-         WHERE o.id = due.id
-         RETURNING o.id, o.event_type`,
-      );
-      await client.query('COMMIT');
+    const resend = createResendMessagingAdapter({
+      apiKey: env.RESEND_API_KEY,
+      fromEmail: env.RESEND_FROM_EMAIL,
+    });
+    const whatsapp = createWhatsAppCloudAdapter({
+      accessToken: env.WHATSAPP_ACCESS_TOKEN,
+      phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID,
+    });
 
-      return jsonSuccess(
-        {
-          processedCount: claimed.rows.length,
-          eventIds: claimed.rows.map((r) => r.id),
-          whatsappConfigured: Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID),
-        },
-        { requestId, status: 200 },
-      );
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    const summary = await dispatchOutboxBatch(pool, {
+      email: {
+        configured: Boolean(env.RESEND_API_KEY && env.RESEND_FROM_EMAIL),
+        sendEmail: (input) => resend.sendEmail(input),
+      },
+      whatsapp: {
+        configured: Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID),
+        sendTemplateMessage: (input) => whatsapp.sendTemplateMessage(input),
+      },
+    });
+
+    return jsonSuccess({ ...summary, processedCount: summary.claimed }, { requestId, status: 200 });
   } catch (error) {
     return jsonError(error, { requestId, locale });
   }

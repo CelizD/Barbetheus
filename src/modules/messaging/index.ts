@@ -18,6 +18,15 @@ export {
 } from './domain/webhook-signature';
 
 export {
+  dispatchOutboxBatch,
+  type DispatchOutcome,
+  type OutboxDispatchSummary,
+  type OutboxDispatcherDeps,
+  type OutboxEmailSender,
+  type OutboxWhatsAppSender,
+} from './application/outbox-dispatcher';
+
+export {
   createMessageTemplate,
   createTemplateSchema,
   dispatchAttemptSchema,

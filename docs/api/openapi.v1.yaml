@@ -1422,6 +1422,12 @@ paths:
     get:
       operationId: dispatchOutboxCron
       summary: Despachar eventos vencidos de audit.outbox_events protegido por CRON_SECRET
+      description: >
+        Reclama un lote (con arrendamiento de 5 min) y entrega `messaging.dispatch_requested` por
+        email (Resend) o WhatsApp (Meta Cloud API) usando el contacto actual del cliente, con
+        reintentos exponenciales (BR-062). Canal sin credenciales: el evento se pospone 15 min sin
+        consumir intentos. Otros eventos de dominio se confirman sin consumidor.
+        Respuesta: contadores `claimed, sent, retried, failed, skipped, noConsumer`.
       tags:
         - Messaging
       responses:

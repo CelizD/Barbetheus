@@ -71,3 +71,9 @@ export {
   type MfaLoginState,
   type MfaStatusView,
 } from './application/mfa-service';
+
+export {
+  clientIpFromHeaders,
+  enforceRateLimit,
+  type RateLimitRule,
+} from './application/rate-limit';

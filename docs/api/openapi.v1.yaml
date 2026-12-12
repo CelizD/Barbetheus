@@ -1202,6 +1202,93 @@ paths:
           description: Marca segura, sucursales activas y servicios publicados con Cache-Control público
         '404':
           description: Tenant no encontrado o portal público deshabilitado
+  /public/{slug}/availability:
+    get:
+      operationId: getPublicAvailability
+      summary: Slots públicos firmados (token de 10 min) sin autenticación; límite 60/min por IP (FR-015, SEC-004)
+      tags:
+        - PublicPortal
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$'
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: serviceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Slots con resourceName y slotToken firmado; no garantizan disponibilidad
+        '404':
+          description: Tenant no encontrado o portal público deshabilitado
+        '429':
+          description: Límite excedido (cabecera Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /public/{slug}/appointments:
+    post:
+      operationId: createPublicBooking
+      summary: Reservar un slot firmado como cliente anónimo con Idempotency-Key, consentimiento y límites (FR-015, BR-014, BR-022)
+      tags:
+        - PublicPortal
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublicBookingRequest'
+      responses:
+        '201':
+          description: Cita confirmada (source public); devuelve appointmentId, branchId, startAt, endAt
+        '200':
+          description: Repetición idempotente (cabecera X-Idempotent-Replayed)
+        '400':
+          description: VALIDATION_ERROR (consentimiento transaccional, contacto, E.164, Idempotency-Key)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Tenant no encontrado o portal público deshabilitado
+        '409':
+          description: SLOT_UNAVAILABLE (token inválido, expirado, de otro tenant, o horario ocupado)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '429':
+          description: 10 reservas/h por IP o 5/día por contacto (cabecera Retry-After)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /messages/templates:
     post:
       operationId: createMessageTemplate
@@ -1696,6 +1783,27 @@ components:
       schema:
         type: string
   schemas:
+    PublicBookingRequest:
+      type: object
+      required: [slotToken, customerName, transactionalConsent]
+      description: Requiere al menos email o phone.
+      properties:
+        slotToken:
+          type: string
+        customerName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+          pattern: '^\+[1-9][0-9]{7,14}$'
+        transactionalConsent:
+          type: boolean
+          enum: [true]
+        marketingConsent:
+          type: boolean
+          default: false
     CreateSaleRequest:
       type: object
       required: [branchId, lines]

@@ -34,6 +34,7 @@ export const confirmAppointmentSchema = z
     startAt: z.string().datetime({ offset: true }),
     endAt: z.string().datetime({ offset: true }),
     holdId: z.string().uuid().optional(),
+    customerId: z.string().uuid().optional(),
   })
   .refine((d) => new Date(d.endAt).getTime() > new Date(d.startAt).getTime(), {
     message: 'endAt must be strictly greater than startAt (DB-003).',
@@ -373,6 +374,18 @@ export async function confirmAppointment(
           ]);
         }
 
+        if (input.customerId) {
+          const cust = await client.query(
+            `SELECT 1 FROM crm.customers WHERE tenant_id = $1 AND id = $2 AND status = 'active'`,
+            [actor.tenantId, input.customerId],
+          );
+          if (cust.rowCount === 0) {
+            throw new AppError('VALIDATION_ERROR', {
+              details: [{ field: 'customerId', issue: 'Customer not found.' }],
+            });
+          }
+        }
+
         // 3. Validate active resource (BR-006)
         const resourceRes = await client.query<{ active: boolean }>(
           `SELECT active FROM core.resources WHERE id = $1 AND branch_id = $2 AND deleted_at IS NULL`,
@@ -413,9 +426,10 @@ export async function confirmAppointment(
         // 5. Insert appointment header
         const aptRes = await client.query<{ id: string; version: number }>(
           `INSERT INTO booking.appointments (
-             tenant_id, branch_id, customer_name, source, status, start_at, end_at, created_by_user_id
+             tenant_id, branch_id, customer_name, source, status, start_at, end_at, created_by_user_id,
+             customer_id
            )
-           VALUES ($1, $2, $3, $4, 'confirmed', $5::timestamptz, $6::timestamptz, $7)
+           VALUES ($1, $2, $3, $4, 'confirmed', $5::timestamptz, $6::timestamptz, $7, $8)
            RETURNING id, version`,
           [
             actor.tenantId,
@@ -425,6 +439,7 @@ export async function confirmAppointment(
             input.startAt,
             input.endAt,
             actor.userId,
+            input.customerId ?? null,
           ],
         );
         const apt = aptRes.rows[0];

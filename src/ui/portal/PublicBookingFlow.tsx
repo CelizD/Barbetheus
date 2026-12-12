@@ -1,17 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatMoney, type Locale } from '@/shared/i18n/messages';
 import type { CurrencyCode } from '@/shared/kernel/money';
 import { Badge } from '@/ui/components/Badge';
 import { BrandMark, CalendarIcon, CheckIcon } from '@/ui/components/Icons';
-import { BarberProfilesShowcase } from '@/ui/barbers/BarberProfilesShowcase';
 import {
   DEFAULT_DEPOSIT_POLICY,
   calculateDepositQuote,
   type DepositPolicy,
 } from '@/modules/booking/domain/deposits';
-import { VIP_MEMBERSHIP_PLANS } from '@/modules/sales/domain/vip-memberships';
 
 export interface PortalBranchOption {
   readonly id: string;
@@ -30,7 +28,18 @@ export interface PortalServiceOption {
   readonly branchIds: readonly string[];
 }
 
+export interface PortalSlot {
+  readonly resourceId: string;
+  readonly resourceName: string;
+  readonly startAt: string;
+  readonly endAt: string;
+  readonly slotToken: string;
+}
+
 export interface PublicBookingFlowProps {
+  /** Tenant slug used to call the public booking API. */
+  readonly slug: string;
+  readonly fetchImpl?: typeof fetch;
   readonly displayName: string;
   readonly tagline: string;
   readonly bookingPolicyText: string;
@@ -40,7 +49,7 @@ export interface PublicBookingFlowProps {
   readonly depositPolicy?: DepositPolicy;
 }
 
-type BookingStep = 'branch' | 'service' | 'details' | 'review' | 'confirmed';
+type BookingStep = 'branch' | 'service' | 'time' | 'details' | 'review' | 'confirmed';
 
 const STEP_LABELS: Record<
   Locale,
@@ -49,14 +58,16 @@ const STEP_LABELS: Record<
   es: [
     { key: 'branch', label: '1. Sucursal' },
     { key: 'service', label: '2. Servicio' },
-    { key: 'details', label: '3. Datos y consentimiento' },
-    { key: 'review', label: '4. Revisión y confirmación' },
+    { key: 'time', label: '3. Fecha y hora' },
+    { key: 'details', label: '4. Datos y consentimiento' },
+    { key: 'review', label: '5. Revisión y confirmación' },
   ],
   en: [
     { key: 'branch', label: '1. Branch' },
     { key: 'service', label: '2. Service' },
-    { key: 'details', label: '3. Details & consent' },
-    { key: 'review', label: '4. Review & confirm' },
+    { key: 'time', label: '3. Date & time' },
+    { key: 'details', label: '4. Details & consent' },
+    { key: 'review', label: '5. Review & confirm' },
   ],
 };
 
@@ -65,6 +76,8 @@ const STEP_LABELS: Record<
  * Never stores PII in URLs and clearly states availability is confirmed only by the server.
  */
 export function PublicBookingFlow({
+  slug,
+  fetchImpl,
   displayName,
   tagline,
   bookingPolicyText,
@@ -76,10 +89,22 @@ export function PublicBookingFlow({
   const [step, setStep] = useState<BookingStep>('branch');
   const [selectedBranchId, setSelectedBranchId] = useState<string>(branches[0]?.id ?? '');
   const [selectedServiceId, setSelectedServiceId] = useState<string>('');
-  const [selectedBarberName, setSelectedBarberName] = useState<string | null>(null);
-  const [selectedVipPlanId, setSelectedVipPlanId] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [selectedDate, setSelectedDate] = useState('');
+  const [slots, setSlots] = useState<readonly PortalSlot[]>([]);
+  const [slotsState, setSlotsState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [selectedSlot, setSelectedSlot] = useState<PortalSlot | null>(null);
+  const [barberFilter, setBarberFilter] = useState<string>('any');
+  const [submitting, setSubmitting] = useState(false);
+  const [bookingError, setBookingError] = useState<string | null>(null);
+  const [confirmedBooking, setConfirmedBooking] = useState<{
+    readonly appointmentId: string;
+    readonly startAt: string;
+  } | null>(null);
+  // One idempotency key per booking attempt: retries after network errors never double-book.
+  const idempotencyKeyRef = useRef<string>('');
   const [transactionalConsent, setTransactionalConsent] = useState(true);
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -96,11 +121,147 @@ export function PublicBookingFlow({
 
   const isEs = locale === 'es';
   const steps = STEP_LABELS[locale];
+  const branchTimeZone = selectedBranch?.timeZone ?? 'UTC';
+  const todayInBranch = new Intl.DateTimeFormat('en-CA', { timeZone: branchTimeZone }).format(
+    new Date(),
+  );
+  const formatSlotTime = (iso: string) =>
+    new Intl.DateTimeFormat(isEs ? 'es-MX' : 'en-US', {
+      timeZone: branchTimeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(iso));
+  const formatSlotDay = (iso: string) =>
+    new Intl.DateTimeFormat(isEs ? 'es-MX' : 'en-US', {
+      timeZone: branchTimeZone,
+      dateStyle: 'full',
+      timeStyle: 'short',
+    }).format(new Date(iso));
+
+  useEffect(() => {
+    if (step !== 'time' || !selectedBranchId || !selectedServiceId || !selectedDate) return;
+    let cancelled = false;
+    setSlotsState('loading');
+    const query = new URLSearchParams({
+      branchId: selectedBranchId,
+      serviceId: selectedServiceId,
+      date: selectedDate,
+    });
+    (fetchImpl ?? fetch)(`/api/v1/public/${slug}/availability?${query.toString()}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = (await res.json()) as { data: readonly PortalSlot[] };
+        if (!cancelled) {
+          setSlots(json.data);
+          setSlotsState('idle');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSlots([]);
+          setSlotsState('error');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [step, selectedBranchId, selectedServiceId, selectedDate, slug, fetchImpl]);
+
+  const barberOptions = [...new Map(slots.map((s) => [s.resourceId, s.resourceName])).entries()];
+  const visibleSlots = slots.filter((s) => barberFilter === 'any' || s.resourceId === barberFilter);
+  // "Any barber": show one slot per start time (the first barber who is free).
+  const dedupedSlots =
+    barberFilter === 'any'
+      ? [...new Map(visibleSlots.map((s) => [s.startAt, s])).values()]
+      : visibleSlots;
+
+  async function submitBooking() {
+    if (!selectedSlot || submitting) return;
+    setSubmitting(true);
+    setBookingError(null);
+    if (!idempotencyKeyRef.current) idempotencyKeyRef.current = crypto.randomUUID();
+    try {
+      const res = await (fetchImpl ?? fetch)(`/api/v1/public/${slug}/appointments`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKeyRef.current,
+        },
+        body: JSON.stringify({
+          slotToken: selectedSlot.slotToken,
+          customerName: customerName.trim(),
+          ...(customerEmail.trim() ? { email: customerEmail.trim() } : {}),
+          ...(customerPhone.trim() ? { phone: customerPhone.trim() } : {}),
+          transactionalConsent,
+          marketingConsent,
+        }),
+      });
+      const json = (await res.json()) as {
+        data?: { appointmentId: string; startAt: string };
+        error?: { code?: string };
+      };
+      if (res.ok && json.data) {
+        setConfirmedBooking({
+          appointmentId: json.data.appointmentId,
+          startAt: json.data.startAt,
+        });
+        setStep('confirmed');
+        return;
+      }
+      const code = json.error?.code;
+      if (code === 'SLOT_UNAVAILABLE' || res.status === 409) {
+        idempotencyKeyRef.current = '';
+        setSelectedSlot(null);
+        setBookingError(
+          isEs
+            ? 'Ese horario ya no está disponible. Elige otro, por favor.'
+            : 'That time is no longer available. Please pick another.',
+        );
+        setStep('time');
+      } else if (res.status === 429) {
+        setBookingError(
+          isEs
+            ? 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.'
+            : 'Too many attempts. Please wait a few minutes and try again.',
+        );
+      } else {
+        setBookingError(
+          isEs
+            ? 'No pudimos confirmar tu cita. Revisa tus datos e inténtalo de nuevo.'
+            : 'We could not confirm your booking. Check your details and try again.',
+        );
+      }
+    } catch {
+      setBookingError(
+        isEs
+          ? 'Sin conexión. Tu reservación no se envió; inténtalo de nuevo.'
+          : 'Network error. Your booking was not sent; please try again.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   const handleContinueFromDetails = () => {
     if (customerName.trim().length < 2) {
       setValidationError(
         isEs ? 'Ingresa tu nombre completo para continuar.' : 'Enter your full name to continue.',
+      );
+      return;
+    }
+    if (!customerEmail.trim().includes('@') && customerPhone.trim().length < 8) {
+      setValidationError(
+        isEs
+          ? 'Ingresa un correo o un teléfono (con lada, ej. +5215512345678) para confirmar.'
+          : 'Enter an email or a phone number (e.g. +5215512345678) to confirm.',
+      );
+      return;
+    }
+    if (!transactionalConsent) {
+      setValidationError(
+        isEs
+          ? 'Debes aceptar las confirmaciones de esta cita para continuar.'
+          : 'You must accept booking confirmations to continue.',
       );
       return;
     }
@@ -209,7 +370,10 @@ export function PublicBookingFlow({
                       className="bt-booking-option"
                       onClick={() => {
                         setSelectedServiceId(service.id);
-                        setStep('details');
+                        setSelectedSlot(null);
+                        setSelectedDate((d) => d || todayInBranch);
+                        setBarberFilter('any');
+                        setStep('time');
                       }}
                     >
                       <div>
@@ -240,6 +404,127 @@ export function PublicBookingFlow({
               </section>
             ) : null}
 
+            {step === 'time' ? (
+              <section aria-labelledby="step-time-title" className="bt-stack">
+                <div className="bt-row" style={{ justifyContent: 'space-between' }}>
+                  <div>
+                    <h2 id="step-time-title" className="bt-page-title">
+                      {isEs ? 'Elige fecha y hora' : 'Choose a date and time'}
+                    </h2>
+                    <p className="bt-section-desc" style={{ marginBottom: 0 }}>
+                      {selectedService?.name} · {branchTimeZone}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="bt-btn bt-btn-ghost"
+                    onClick={() => setStep('service')}
+                  >
+                    {isEs ? 'Cambiar servicio' : 'Change service'}
+                  </button>
+                </div>
+
+                {bookingError ? (
+                  <div role="alert" className="bt-alert">
+                    {bookingError}
+                  </div>
+                ) : null}
+
+                <div className="bt-card bt-stack">
+                  <div className="bt-field">
+                    <label htmlFor="bt-date" className="bt-label">
+                      {isEs ? 'Fecha' : 'Date'}
+                    </label>
+                    <input
+                      id="bt-date"
+                      type="date"
+                      className="bt-input"
+                      min={todayInBranch}
+                      value={selectedDate}
+                      onChange={(e) => {
+                        setSelectedDate(e.target.value);
+                        setSelectedSlot(null);
+                      }}
+                    />
+                  </div>
+                  <div className="bt-field">
+                    <label htmlFor="bt-barber" className="bt-label">
+                      {isEs ? 'Barbero' : 'Barber'}
+                    </label>
+                    <select
+                      id="bt-barber"
+                      className="bt-input"
+                      value={barberFilter}
+                      onChange={(e) => {
+                        setBarberFilter(e.target.value);
+                        setSelectedSlot(null);
+                      }}
+                    >
+                      <option value="any">
+                        {isEs ? 'Cualquiera disponible' : 'Any available'}
+                      </option>
+                      {barberOptions.map(([id, name]) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div aria-live="polite">
+                  {slotsState === 'loading' ? (
+                    <p className="bt-tagline">{isEs ? 'Buscando horarios…' : 'Finding times…'}</p>
+                  ) : null}
+                  {slotsState === 'error' ? (
+                    <p role="alert" className="bt-alert">
+                      {isEs
+                        ? 'No pudimos cargar los horarios. Inténtalo de nuevo.'
+                        : 'We could not load times. Please try again.'}
+                    </p>
+                  ) : null}
+                  {slotsState === 'idle' && dedupedSlots.length === 0 ? (
+                    <p className="bt-tagline">
+                      {isEs
+                        ? 'No hay horarios disponibles ese día. Prueba otra fecha.'
+                        : 'No times available that day. Try another date.'}
+                    </p>
+                  ) : null}
+                </div>
+
+                <ul className="bt-row" style={{ flexWrap: 'wrap', listStyle: 'none', padding: 0 }}>
+                  {dedupedSlots.map((slot) => {
+                    const isSelected = selectedSlot?.slotToken === slot.slotToken;
+                    return (
+                      <li key={`${slot.resourceId}-${slot.startAt}`}>
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          className={isSelected ? 'bt-btn bt-btn-primary' : 'bt-btn'}
+                          onClick={() => {
+                            setSelectedSlot(slot);
+                            setBookingError(null);
+                          }}
+                        >
+                          {formatSlotTime(slot.startAt)}
+                          {barberFilter === 'any' ? '' : ` · ${slot.resourceName}`}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                <button
+                  type="button"
+                  className="bt-btn bt-btn-primary"
+                  disabled={!selectedSlot}
+                  onClick={() => setStep('details')}
+                >
+                  {isEs ? 'Continuar' : 'Continue'}
+                </button>
+              </section>
+            ) : null}
+
             {step === 'details' ? (
               <section aria-labelledby="step-details-title" className="bt-stack">
                 <div className="bt-row" style={{ justifyContent: 'space-between' }}>
@@ -256,7 +541,7 @@ export function PublicBookingFlow({
                   <button
                     type="button"
                     className="bt-btn bt-btn-ghost"
-                    onClick={() => setStep('service')}
+                    onClick={() => setStep('time')}
                   >
                     {isEs ? 'Volver' : 'Back'}
                   </button>
@@ -296,6 +581,23 @@ export function PublicBookingFlow({
                       value={customerEmail}
                       onChange={(e) => setCustomerEmail(e.target.value)}
                       placeholder="correo@ejemplo.com"
+                      className="bt-input"
+                    />
+                  </div>
+
+                  <div className="bt-field">
+                    <label htmlFor="bt-customer-phone" className="bt-label">
+                      {isEs
+                        ? 'Teléfono (con lada, opcional si das correo)'
+                        : 'Phone (with country code, optional if email given)'}
+                    </label>
+                    <input
+                      id="bt-customer-phone"
+                      name="customerPhone"
+                      type="tel"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      placeholder="+5215512345678"
                       className="bt-input"
                     />
                   </div>
@@ -360,6 +662,16 @@ export function PublicBookingFlow({
                       {selectedService.name} ({selectedService.durationMinutes} min)
                     </strong>
                   </div>
+                  {selectedSlot ? (
+                    <div className="bt-summary-row">
+                      <span className="bt-tagline" style={{ margin: 0 }}>
+                        {isEs ? 'Fecha y hora' : 'Date & time'}
+                      </span>
+                      <strong>
+                        {formatSlotDay(selectedSlot.startAt)} · {selectedSlot.resourceName}
+                      </strong>
+                    </div>
+                  ) : null}
                   <div className="bt-summary-row">
                     <span className="bt-tagline" style={{ margin: 0 }}>
                       {isEs ? 'Cliente' : 'Customer'}
@@ -380,6 +692,11 @@ export function PublicBookingFlow({
                       ? 'La disponibilidad solo queda confirmada tras respuesta del servidor.'
                       : 'Availability is confirmed only upon server verification.'}
                   </p>
+                  {bookingError ? (
+                    <div role="alert" className="bt-alert">
+                      {bookingError}
+                    </div>
+                  ) : null}
                   <div className="bt-row" style={{ justifyContent: 'space-between' }}>
                     <button
                       type="button"
@@ -391,9 +708,16 @@ export function PublicBookingFlow({
                     <button
                       type="button"
                       className="bt-btn bt-btn-primary"
-                      onClick={() => setStep('confirmed')}
+                      disabled={submitting}
+                      onClick={() => void submitBooking()}
                     >
-                      {isEs ? 'Solicitar confirmación' : 'Request confirmation'}
+                      {submitting
+                        ? isEs
+                          ? 'Confirmando…'
+                          : 'Confirming…'
+                        : isEs
+                          ? 'Solicitar confirmación'
+                          : 'Request confirmation'}
                     </button>
                   </div>
                 </div>
@@ -411,13 +735,17 @@ export function PublicBookingFlow({
                   </span>
                   <div>
                     <h2 className="bt-section-title" style={{ margin: 0 }}>
-                      {isEs
-                        ? 'Solicitud preparada para confirmación del servidor'
-                        : 'Booking request ready'}
+                      {isEs ? '¡Cita confirmada!' : 'Booking confirmed!'}
                     </h2>
                     <p className="bt-tagline" style={{ margin: 0 }}>
                       {selectedBranch?.name} · {selectedService?.name}
+                      {confirmedBooking ? ` · ${formatSlotDay(confirmedBooking.startAt)}` : ''}
                     </p>
+                    {confirmedBooking ? (
+                      <p className="bt-citation" style={{ margin: 0 }}>
+                        {isEs ? 'Folio' : 'Reference'}: {confirmedBooking.appointmentId}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
               </section>
@@ -469,7 +797,7 @@ export function PublicBookingFlow({
                 {isEs ? 'Barbero' : 'Barber'}
               </span>
               <strong style={{ fontSize: '0.875rem' }}>
-                {selectedBarberName ?? (isEs ? 'Cualquiera disponible' : 'Any available')}
+                {selectedSlot?.resourceName ?? (isEs ? 'Cualquiera disponible' : 'Any available')}
               </strong>
             </div>
 
@@ -517,96 +845,6 @@ export function PublicBookingFlow({
             </p>
           </aside>
         </div>
-
-        <BarberProfilesShowcase
-          locale={locale}
-          selectedBarberName={selectedBarberName}
-          onSelectBarber={(name) => setSelectedBarberName(name)}
-        />
-
-        <section
-          aria-labelledby="vip-club-heading"
-          className="bt-stack"
-          style={{ marginTop: '40px' }}
-        >
-          <div className="bt-panel-header">
-            <div>
-              <h2 id="vip-club-heading" className="bt-page-title" style={{ margin: 0 }}>
-                {isEs ? 'Club VIP — Membresías mensuales' : 'VIP Club — Monthly memberships'}
-              </h2>
-              <p className="bt-section-desc" style={{ margin: '4px 0 0' }}>
-                {isEs
-                  ? 'Ahorra en tus cortes del mes, evita anticipos y canjea visitas directo en recepción.'
-                  : 'Save on monthly cuts, skip deposits, and redeem visits at the front desk.'}
-              </p>
-            </div>
-          </div>
-
-          <div className="bt-vip-grid">
-            {VIP_MEMBERSHIP_PLANS.map((plan) => {
-              const isSelected = selectedVipPlanId === plan.id;
-              return (
-                <article
-                  key={plan.id}
-                  className={`bt-barber-card ${isSelected || plan.featured ? 'bt-barber-card-selected' : ''}`}
-                >
-                  <div className="bt-row" style={{ justifyContent: 'space-between' }}>
-                    <strong style={{ fontSize: '1.05rem' }}>{plan.name}</strong>
-                    {plan.featured ? (
-                      <Badge tone="success">{isEs ? 'Más popular' : 'Most popular'}</Badge>
-                    ) : null}
-                  </div>
-                  <div className="bt-kpi-value" style={{ fontSize: '1.45rem' }}>
-                    {formatMoney({ amount: plan.priceMinor, currency: plan.currency }, locale)}{' '}
-                    <span className="bt-tagline" style={{ fontWeight: 500 }}>
-                      / {isEs ? 'mes' : 'mo'}
-                    </span>
-                  </div>
-                  <ul
-                    style={{
-                      margin: 0,
-                      paddingLeft: '18px',
-                      fontSize: '0.88rem',
-                      color: 'var(--bt-muted)',
-                    }}
-                  >
-                    {plan.perks.map((perk) => (
-                      <li key={perk} style={{ marginBottom: '4px' }}>
-                        {perk}
-                      </li>
-                    ))}
-                  </ul>
-                  <button
-                    type="button"
-                    className={isSelected ? 'bt-btn bt-btn-primary' : 'bt-btn'}
-                    style={{ marginTop: 'auto' }}
-                    onClick={() => setSelectedVipPlanId(plan.id)}
-                  >
-                    {isSelected
-                      ? isEs
-                        ? 'Membresía elegida ✓'
-                        : 'Plan selected ✓'
-                      : isEs
-                        ? 'Suscribirme al Club'
-                        : 'Join VIP Club'}
-                  </button>
-                </article>
-              );
-            })}
-          </div>
-
-          {selectedVipPlanId ? (
-            <p
-              role="status"
-              className="bt-tagline"
-              style={{ color: 'var(--bt-success)', fontWeight: 600, margin: 0 }}
-            >
-              {isEs
-                ? 'Tu membresía VIP quedó seleccionada para activarse en recepción o en tu próxima cita.'
-                : 'Your VIP plan is selected and ready to activate at checkout.'}
-            </p>
-          ) : null}
-        </section>
       </div>
     </div>
   );

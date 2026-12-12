@@ -19,6 +19,16 @@ export {
 } from './domain/availability';
 
 export {
+  PUBLIC_PORTAL_USER_ID,
+  createPublicBooking,
+  listPublicAvailability,
+  publicAvailabilityQuerySchema,
+  publicBookingSchema,
+  type PublicBookingInput,
+  type PublicBookingResult,
+} from './application/public-booking-service';
+
+export {
   availabilityQuerySchema,
   cancelAppointmentSchema,
   confirmAppointment,

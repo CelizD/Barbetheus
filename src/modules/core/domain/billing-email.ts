@@ -5,7 +5,8 @@ export type BillingNotificationKind =
   | 'suspended'
   | 'canceled'
   | 'reactivated'
-  | 'trial_ending';
+  | 'trial_ending'
+  | 'purge_warning';
 
 export interface BillingEmailContext {
   readonly tenantName: string;
@@ -130,6 +131,24 @@ function copyFor(kind: BillingNotificationKind, ctx: BillingEmailContext, l: 'es
         : {
             subject: 'Your BARBETHEUS account is active again',
             body: ['We received your payment and your account is active again. Thank you!'],
+          };
+    case 'purge_warning':
+      return es
+        ? {
+            subject: 'Aviso: tus datos personales se eliminarán pronto',
+            body: [
+              `Tu cuenta sigue inactiva. El ${keep} eliminaremos de forma definitiva los datos personales de tu negocio (clientes, personal, mensajes y credenciales).`,
+              'Antes de esa fecha puedes exportar tu información, o reactivar tu cuenta eligiendo un plan.',
+              'Los registros financieros y fiscales se conservan sin datos personales legibles.',
+            ],
+          }
+        : {
+            subject: 'Notice: your personal data will be erased soon',
+            body: [
+              `Your account is still inactive. On ${keep} we will permanently erase your business's personal data (customers, staff, messages and credentials).`,
+              'Before then you can export your information, or reactivate your account by choosing a plan.',
+              'Financial and tax records are kept without readable personal data.',
+            ],
           };
     case 'trial_ending':
       return es

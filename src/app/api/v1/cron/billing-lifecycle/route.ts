@@ -3,6 +3,7 @@ import { createResendMessagingAdapter } from '@/adapters/resend/client';
 import {
   dispatchBillingNotifications,
   enqueueBillingReminders,
+  purgeExpiredTenants,
   runBillingLifecycle,
 } from '@/modules/core';
 import { getServerEnv } from '@/shared/config/env';
@@ -34,8 +35,10 @@ async function handle(request: Request) {
           { appUrl: env.NEXT_PUBLIC_APP_URL },
         )
       : null;
+    // Last: the purge only touches tenants that were already warned and are past retention.
+    const purge = await purgeExpiredTenants(pool, { enabled: env.TENANT_PURGE_ENABLED === 'true' });
     return jsonSuccess(
-      { ...lifecycle, remindersQueued, emailConfigured, notifications },
+      { ...lifecycle, remindersQueued, emailConfigured, notifications, purge },
       { requestId, status: 200 },
     );
   } catch (error) {

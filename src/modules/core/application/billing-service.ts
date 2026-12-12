@@ -108,7 +108,12 @@ async function stripePost(
 async function readLink(
   pool: Pool,
   actor: VerifiedActorContext,
-): Promise<{ customerId: string | null; hasSubscription: boolean; status: string | null }> {
+): Promise<{
+  customerId: string | null;
+  hasSubscription: boolean;
+  status: string | null;
+  purged: boolean;
+}> {
   return withTenantTransaction(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
@@ -117,8 +122,9 @@ async function readLink(
         provider_customer_id: string | null;
         provider_subscription_id: string | null;
         status: string;
+        purged_at: Date | null;
       }>(
-        `SELECT provider_customer_id, provider_subscription_id, status
+        `SELECT provider_customer_id, provider_subscription_id, status, purged_at
          FROM core.saas_subscriptions WHERE tenant_id = $1`,
         [actor.tenantId],
       );
@@ -127,6 +133,7 @@ async function readLink(
         customerId: row?.provider_customer_id ?? null,
         hasSubscription: Boolean(row?.provider_subscription_id),
         status: row?.status ?? null,
+        purged: Boolean(row?.purged_at),
       };
     },
   );
@@ -152,6 +159,13 @@ export async function createCheckoutSession(
     });
   }
   const link = await readLink(pool, actor);
+  if (link.purged) {
+    throw new AppError('CONFLICT', {
+      details: [
+        { issue: 'This account was purged after its retention window and cannot be reactivated.' },
+      ],
+    });
+  }
   if (link.hasSubscription && link.status !== 'canceled') {
     throw new AppError('CONFLICT', {
       details: [{ issue: 'A billed subscription already exists; use the billing portal.' }],
@@ -239,11 +253,12 @@ export async function runBillingLifecycle(
 /** Queues time-based reminders (trial ending, past-due day 3 / final warning). Idempotent. */
 export async function enqueueBillingReminders(pool: Pool, now: Date = new Date()): Promise<number> {
   return withUnscopedAppTransaction(pool, async (client) => {
-    const res = await client.query<{ n: number }>(
-      `SELECT core.billing_enqueue_reminders($1::timestamptz) AS n`,
+    const res = await client.query<{ n: number; w: number }>(
+      `SELECT core.billing_enqueue_reminders($1::timestamptz) AS n,
+              core.billing_enqueue_purge_warnings($1::timestamptz) AS w`,
       [now.toISOString()],
     );
-    return res.rows[0]?.n ?? 0;
+    return (res.rows[0]?.n ?? 0) + (res.rows[0]?.w ?? 0);
   });
 }
 
@@ -336,4 +351,54 @@ export async function dispatchBillingNotifications(
     else failed += 1;
   }
   return { claimed: claimed.length, sent, retried, failed };
+}
+
+export interface TenantPurgeSummary {
+  readonly dryRun: boolean;
+  readonly candidates: number;
+  readonly purged: number;
+  readonly skipped: number;
+  readonly failed: number;
+}
+
+/**
+ * Erases personal data of tenants whose retention window elapsed. IRREVERSIBLE, so it only runs
+ * when explicitly enabled; otherwise it just reports how many tenants are due (dry run).
+ * Each tenant is purged in its own transaction; the SQL function re-checks every precondition.
+ */
+export async function purgeExpiredTenants(
+  pool: Pool,
+  options: { readonly enabled: boolean; readonly now?: Date; readonly limit?: number },
+): Promise<TenantPurgeSummary> {
+  const now = (options.now ?? new Date()).toISOString();
+  const candidates = await withUnscopedAppTransaction(pool, async (client) => {
+    const res = await client.query<{ tenant_id: string }>(
+      `SELECT tenant_id FROM core.billing_purge_candidates($1::timestamptz, $2)`,
+      [now, options.limit ?? 10],
+    );
+    return res.rows.map((r) => r.tenant_id);
+  });
+  if (!options.enabled) {
+    return { dryRun: true, candidates: candidates.length, purged: 0, skipped: 0, failed: 0 };
+  }
+  let purged = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const tenantId of candidates) {
+    try {
+      const result = await withUnscopedAppTransaction(pool, async (client) => {
+        const res = await client.query<{ r: { purged?: boolean } }>(
+          `SELECT core.purge_tenant_personal_data($1::uuid, $2::timestamptz) AS r`,
+          [tenantId, now],
+        );
+        return res.rows[0]?.r ?? {};
+      });
+      if (result.purged) purged += 1;
+      else skipped += 1;
+    } catch {
+      // One tenant failing (rolled back atomically) must not stop the batch; it is retried next run.
+      failed += 1;
+    }
+  }
+  return { dryRun: false, candidates: candidates.length, purged, skipped, failed };
 }

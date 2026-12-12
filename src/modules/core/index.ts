@@ -87,6 +87,8 @@ export {
   createPortalSession,
   dispatchBillingNotifications,
   enqueueBillingReminders,
+  purgeExpiredTenants,
+  type TenantPurgeSummary,
   type BillingDispatchSummary,
   type BillingEmailSender,
   ingestStripeWebhook,

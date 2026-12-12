@@ -142,3 +142,10 @@ Cada runbook sigue la estructura obligatoria: **Señal · Impacto · Contención
 - **Cron `/api/v1/cron/billing-lifecycle`:** responde `{suspended, canceled}`; programado diario (vercel.json). Falla recurrente → los trials vencidos igualmente bloquean escrituras (estado efectivo), pero no se persisten.
 - **Variables:** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_STARTER|GROWTH|ENTERPRISE`. Sin ellas checkout/portal responden 503; el resto del sistema funciona.
 - **Avisos de cobranza (ADR-012):** estado en `core.billing_notifications` (`pending|processing|sent|failed`, `last_error`). `no_owner_email` = el tenant no tiene credencial owner activa: corregir el dato y reponer con `UPDATE ... SET status='pending', attempts=0` bajo aprobación. Sin `RESEND_API_KEY/RESEND_FROM_EMAIL` el cron responde `emailConfigured:false` y los avisos quedan en cola. Los avisos se envían solo al owner del propio tenant.
+
+## Anexo · Purga de datos personales (ADR-013)
+
+- **Activar:** primero revisar el resumen del cron `purge: {dryRun:true, candidates:n}` en staging y producción; solo después poner `TENANT_PURGE_ENABLED=true`. Es irreversible: no hay restauración desde la aplicación (usar copia de seguridad solo con aprobación legal).
+- **Detener una purga concreta:** `UPDATE core.saas_subscriptions SET legal_hold=true, legal_hold_reason='<ticket>' WHERE tenant_id=...` (con aprobación). Una purga ya hecha figura en `core.tenant_purge_log` (solo conteos) y `core.saas_subscriptions.purged_at`.
+- **Tenant no se purga:** `skipped` = `no_warning` (aviso no enviado/correo sin configurar), `legal_hold`, `retention_not_elapsed` o `not_inactive`. `failed>0` en el resumen: revisar logs; la transacción del tenant se revierte y se reintenta en la siguiente ejecución.
+- **Solicitud de reactivación tras purga:** no es posible; el cliente debe crear una cuenta nueva.

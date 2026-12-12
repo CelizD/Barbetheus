@@ -242,7 +242,7 @@ describe.skipIf(!RUN_DB_TESTS)(
           body: JSON.stringify({
             name: 'Bad SSRF Hook',
             targetUrl: 'https://127.0.0.1/internal',
-            events: ['appointment.created'],
+            events: ['appointment.confirmed'],
           }),
         }),
       );
@@ -255,7 +255,7 @@ describe.skipIf(!RUN_DB_TESTS)(
           body: JSON.stringify({
             name: 'Zapier Appointments',
             targetUrl: 'https://hooks.zapier.com/hooks/catch/999/xyz',
-            events: ['appointment.created', 'sale.completed'],
+            events: ['appointment.confirmed', 'sale.paid'],
           }),
         }),
       );

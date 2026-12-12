@@ -4,15 +4,22 @@ import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { AppError } from '@/shared/http/errors';
 import type { TenantId, UserId } from '@/shared/kernel/ids';
 import { hashStaffPassword, newPasswordSchema } from '../domain/password';
+import { encryptTotpSecret } from '../domain/totp';
 import {
   generateActionToken,
   generateScopedApiKey,
   hashSecretToken,
   validateWebhookEndpointUrl,
 } from '../domain/security-tokens';
-import { assertAuthorized, type VerifiedActorContext } from '../index';
+import {
+  API_KEY_SCOPES,
+  assertAuthorized,
+  assertInteractiveSession,
+  type VerifiedActorContext,
+} from '../index';
 import {
   RECOVERY_POLICY,
+  getMfaEncryptionKey,
   assertNotThrottled,
   registerThrottleFailure,
   resetThrottle,
@@ -22,6 +29,15 @@ import {
   verifyUserTotp,
 } from './auth-security-service';
 import { issueStaffSession } from './staff-auth-service';
+
+/** Event types the platform really emits to audit.outbox_events (payloads carry ids/amounts, never PII). */
+export const OUTBOUND_WEBHOOK_EVENTS = [
+  'appointment.confirmed',
+  'appointment.rescheduled',
+  'booking.waitlist.slot_offered',
+  'sale.paid',
+  'sale.refunded',
+] as const;
 
 export const recoveryRequestSchema = z.discriminatedUnion('action', [
   z.object({
@@ -50,7 +66,11 @@ export const apiKeyActionSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('create'),
     name: z.string().trim().min(2).max(120),
-    scopes: z.array(z.string().trim().min(2).max(60)).min(1).max(20).default(['booking.read']),
+    scopes: z
+      .array(z.enum(API_KEY_SCOPES))
+      .min(1)
+      .max(API_KEY_SCOPES.length)
+      .default(['booking.read']),
   }),
   z.object({
     action: z.literal('revoke'),
@@ -62,13 +82,14 @@ export const outboundWebhookSchema = z.object({
   name: z.string().trim().min(2).max(120),
   targetUrl: z.string().trim().url().max(500),
   events: z
-    .array(z.string().trim().min(3).max(80))
+    .array(z.enum(OUTBOUND_WEBHOOK_EVENTS))
     .min(1)
-    .max(20)
-    .default(['appointment.created', 'sale.completed']),
+    .max(OUTBOUND_WEBHOOK_EVENTS.length)
+    .default(['sale.paid']),
 });
 
 export async function listActiveSessions(pool: Pool, actor: VerifiedActorContext) {
+  assertInteractiveSession(actor);
   return withTenantTransaction(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
@@ -103,6 +124,7 @@ export async function revokeSessionById(
   actor: VerifiedActorContext,
   sessionId: string,
 ) {
+  assertInteractiveSession(actor);
   return withTenantTransaction(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
@@ -381,6 +403,15 @@ export async function processApiKeyAction(
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
       if (input.action === 'create') {
+        // A key can never carry a permission its creator does not hold.
+        const excess = input.scopes.filter((scope) => !actor.permissions.has(scope));
+        if (excess.length > 0) {
+          throw new AppError('FORBIDDEN', {
+            details: [
+              { field: 'scopes', issue: `Scopes exceed your permissions: ${excess.join(', ')}` },
+            ],
+          });
+        }
         const { plaintextKey, keyPrefix, keyHash } = generateScopedApiKey();
         const res = await client.query<{ readonly id: string }>(
           `INSERT INTO iam.tenant_api_keys (tenant_id, name, key_prefix, key_hash, scopes, created_by)
@@ -448,6 +479,7 @@ export async function createOutboundWebhook(
   assertAuthorized(actor, { action: 'iam.manage', tenantId: actor.tenantId });
   const safeUrl = validateWebhookEndpointUrl(input.targetUrl);
   const { token: signingSecret, tokenHash: signingSecretHash } = generateActionToken();
+  const signingSecretEncrypted = encryptTotpSecret(signingSecret, getMfaEncryptionKey());
 
   return withTenantTransaction(
     pool,
@@ -455,11 +487,19 @@ export async function createOutboundWebhook(
     async (client) => {
       const res = await client.query<{ readonly id: string }>(
         `INSERT INTO messaging.outbound_webhooks (
-           tenant_id, name, target_url, events, signing_secret_hash, active, created_by
+           tenant_id, name, target_url, events, signing_secret_hash, signing_secret_encrypted, active, created_by
          )
-         VALUES ($1, $2, $3, $4, $5, true, $6)
+         VALUES ($1, $2, $3, $4, $5, $6, true, $7)
          RETURNING id`,
-        [actor.tenantId, input.name, safeUrl, input.events, signingSecretHash, actor.userId],
+        [
+          actor.tenantId,
+          input.name,
+          safeUrl,
+          input.events,
+          signingSecretHash,
+          signingSecretEncrypted,
+          actor.userId,
+        ],
       );
       return {
         id: res.rows[0]!.id,

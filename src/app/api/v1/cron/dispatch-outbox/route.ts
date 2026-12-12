@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { getAppPostgresPool } from '@/adapters/postgres/client';
 import { createResendMessagingAdapter } from '@/adapters/resend/client';
 import { createWhatsAppCloudAdapter } from '@/adapters/whatsapp/client';
-import { dispatchDueOutbox } from '@/modules/messaging';
+import { deliverDueWebhooks, dispatchDueOutbox } from '@/modules/messaging';
 import { getServerEnv } from '@/shared/config/env';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
@@ -50,9 +50,12 @@ async function handleCronDispatch(request: Request) {
       { requestId },
     );
 
+    const webhooks = await deliverDueWebhooks(pool, { requestId });
+
     return jsonSuccess(
       {
         ...summary,
+        webhooks,
         emailConfigured: Boolean(env.RESEND_API_KEY && env.RESEND_FROM_EMAIL),
         whatsappConfigured: Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID),
       },

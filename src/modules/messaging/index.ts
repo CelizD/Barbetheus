@@ -18,6 +18,15 @@ export {
 } from './domain/webhook-signature';
 
 export {
+  createPinnedHttpsPost,
+  deliverDueWebhooks,
+  fanOutWebhookDeliveries,
+  pinnedHttpsPost,
+  type WebhookDispatchSummary,
+  type WebhookPoster,
+} from './application/webhook-delivery-service';
+
+export {
   dispatchDueOutbox,
   type DispatchProviders,
   type DispatchSummary,

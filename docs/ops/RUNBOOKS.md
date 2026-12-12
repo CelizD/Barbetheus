@@ -126,3 +126,10 @@ Cada runbook sigue la estructura obligatoria: **Señal · Impacto · Contención
 - **Dueño perdió su autenticador:** verificar identidad por canal autorizado y revocar el factor (`UPDATE iam.user_mfa_factors SET status='revoked' ...`) con aprobación de seguridad; el dueño reinscribe desde `/security`. Queda auditado en la bitácora de la incidencia.
 - **Rotación de `MFA_ENCRYPTION_KEY`:** requiere descifrar/recifrar `secret_encrypted` (formato `v1.<iv>.<tag>.<ct>`); planificar ventana y probar en staging. Sin la clave los usuarios con TOTP no podrán iniciar sesión.
 - **Mensajes sin enviar:** el cron `/api/v1/cron/dispatch-outbox` responde `{claimed,sent,retried,failed,suppressed,settledNonMessage}`. Eventos atascados en `processing` se reclaman solos al vencer su _lease_ (5 min). Fallos `provider_not_configured` indican `RESEND_*`/`WHATSAPP_*` ausentes.
+
+## Anexo · API keys, webhooks salientes y roles (ADR-010)
+
+- **Webhook sin entregas:** revisar `messaging.webhook_deliveries` (`status`, `last_error`). `blocked_host`/`blocked_address` = destino privado (SSRF); 4xx permanentes no se reintentan. El cron `/api/v1/cron/dispatch-outbox` devuelve además el resumen `webhooks`.
+- **Webhooks anteriores a 0028:** sin `signing_secret_encrypted`; eliminarlos y recrearlos para obtener un secreto nuevo (se muestra una sola vez).
+- **API key comprometida:** revocar desde `/developer/api-keys` (DELETE); el efecto es inmediato porque se resuelve por hash en cada petición.
+- **Impersonación:** requiere grant activo y MFA/reauth del agente de soporte; cerrar con `DELETE /superadmin/impersonate`. Todo queda en `audit` como `iam.impersonation.started`.

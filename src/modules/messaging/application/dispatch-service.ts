@@ -7,6 +7,7 @@ import type { SendEmailInput, SendEmailResult } from '@/adapters/resend/client';
 import type { SendWhatsAppResult, SendWhatsAppTemplateInput } from '@/adapters/whatsapp/client';
 import { getLogger } from '@/shared/observability';
 import { parseTenantId, parseUserId, type RequestId } from '@/shared/kernel/ids';
+import { fanOutWebhookDeliveries } from './webhook-delivery-service';
 import { applyDeliveryOutcome, type DispatchAttemptInput } from './messaging-service';
 
 /** Stable system principal for audit rows written by the background dispatcher. */
@@ -30,6 +31,7 @@ export interface DispatchSummary {
 
 interface ClaimedEvent {
   readonly id: string;
+  readonly payload: unknown;
   readonly tenant_id: string;
   readonly event_type: string;
 }
@@ -81,7 +83,15 @@ export async function dispatchDueOutbox(
     const ctx = { tenantId, userId: SYSTEM_DISPATCHER_USER_ID };
     try {
       if (event.event_type !== MESSAGE_EVENT) {
-        // No downstream subscriber for this event type yet: settle so it is not retried forever.
+        // Fan out to the tenant's subscribed outbound webhooks, then settle the event.
+        await withTenantTransaction(pool, ctx, (client) =>
+          fanOutWebhookDeliveries(client, {
+            tenantId,
+            outboxEventId: event.id,
+            eventType: event.event_type,
+            payload: event.payload,
+          }),
+        );
         await withUnscopedAppTransaction(pool, async (client) => {
           await client.query('SELECT audit.settle_outbox_event($1, $2)', [event.id, 'published']);
         });

@@ -1239,7 +1239,7 @@ paths:
         - Messaging
       responses:
         '200':
-          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage}
+          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage, webhooks{claimed,delivered,retried,failed}}
         '401':
           description: CRON_SECRET ausente o inválido
     post:
@@ -1249,7 +1249,7 @@ paths:
         - Messaging
       responses:
         '200':
-          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage}
+          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage, webhooks{claimed,delivered,retried,failed}}
         '401':
           description: CRON_SECRET ausente o inválido
   /gift-cards:
@@ -1447,6 +1447,7 @@ components:
     BearerAuth:
       type: http
       scheme: bearer
+      description: Token de sesión opaco o API key `bt_live_…` (limitada a sus scopes y a un tenant; no sirve para acciones que exigen MFA/reautenticación).
   parameters:
     TenantIdHeader:
       name: X-Tenant-Id

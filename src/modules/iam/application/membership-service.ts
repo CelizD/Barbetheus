@@ -93,6 +93,21 @@ export async function assignMembership(
       ...(actor.branchId ? { branchId: actor.branchId } : {}),
     },
     async (client) => {
+      // No privilege escalation: you can only hand out a role whose permissions you already hold
+      // (an admin must not be able to make anyone, including themselves, an owner).
+      const rolePerms = await client.query<{ permission_code: string }>(
+        `SELECT permission_code FROM iam.role_permissions WHERE tenant_id = $1 AND role_id = $2`,
+        [actor.tenantId, input.roleId],
+      );
+      const missing = rolePerms.rows
+        .map((r) => r.permission_code)
+        .filter((code) => !actor.permissions.has(code));
+      if (missing.length > 0) {
+        throw new AppError('FORBIDDEN', {
+          details: [{ field: 'roleId', issue: 'Role grants permissions you do not hold.' }],
+        });
+      }
+
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO iam.memberships (tenant_id, user_id, role_id, status)
          VALUES ($1, $2, $3, 'active')

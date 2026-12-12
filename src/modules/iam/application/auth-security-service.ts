@@ -9,7 +9,11 @@ import { getServerEnv } from '@/shared/config/env';
 import { AppError } from '@/shared/http/errors';
 import { SystemClock, type Clock } from '@/shared/kernel/time';
 import { verifyStaffPassword } from '../domain/password';
-import { DEFAULT_REAUTH_WINDOW_MS, type VerifiedActorContext } from '../domain/rbac';
+import {
+  DEFAULT_REAUTH_WINDOW_MS,
+  assertInteractiveSession,
+  type VerifiedActorContext,
+} from '../domain/rbac';
 import {
   buildOtpAuthUri,
   decryptTotpSecret,
@@ -191,6 +195,7 @@ export async function getMfaStatus(
   pool: Pool,
   actor: VerifiedActorContext,
 ): Promise<{ readonly enrolled: boolean; readonly sessionMfaVerified: boolean }> {
+  assertInteractiveSession(actor);
   return withTenantTransaction(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
@@ -206,6 +211,7 @@ export async function beginTotpEnrollment(
   actor: VerifiedActorContext,
   clock: Clock = new SystemClock(),
 ): Promise<{ readonly secret: string; readonly otpauthUri: string }> {
+  assertInteractiveSession(actor);
   // A stolen session alone must not be able to bind an attacker-controlled authenticator.
   assertRecentReauth(actor, clock);
   return withTenantTransaction(
@@ -250,6 +256,7 @@ export async function confirmTotpEnrollment(
   code: string,
   clock: Clock = new SystemClock(),
 ): Promise<{ readonly verified: true }> {
+  assertInteractiveSession(actor);
   const throttle = throttleKey('mfa', actor.userId);
   await assertNotThrottled(pool, [throttle]);
 
@@ -296,6 +303,7 @@ export async function reauthenticateSession(
   input: z.infer<typeof reauthSchema>,
   clock: Clock = new SystemClock(),
 ): Promise<{ readonly reauthenticatedAt: string; readonly mfaVerified: boolean }> {
+  assertInteractiveSession(actor);
   const throttle = throttleKey('reauth', actor.userId);
   await assertNotThrottled(pool, [throttle]);
 

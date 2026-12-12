@@ -11,11 +11,57 @@ import {
   type TenantId,
 } from '@/shared/kernel/ids';
 import { SystemClock, type Clock } from '@/shared/kernel/time';
-import { SYSTEM_ROLES, type SystemRole, type VerifiedActorContext } from '../domain/rbac';
+import {
+  API_KEY_SCOPES,
+  SYSTEM_ROLES,
+  type SystemRole,
+  type VerifiedActorContext,
+} from '../domain/rbac';
 import { extractSessionToken, hashSessionToken, isValidCsrfOrigin } from '../domain/session';
+import { hashSecretToken } from '../domain/security-tokens';
 
 function isSystemRole(value: string): value is SystemRole {
   return (SYSTEM_ROLES as readonly string[]).includes(value);
+}
+
+const API_KEY_PREFIX = 'bt_live_';
+export const CUSTOM_ROLE_PREFIX = 'custom_';
+const API_KEY_ALLOWED: ReadonlySet<string> = new Set(API_KEY_SCOPES);
+
+/**
+ * Authenticates a scoped tenant API key (SEC-001). The key only works for the tenant it was issued
+ * in, can never carry MFA/reauth, and its effective permissions are the intersection of the stored
+ * scopes with the API-key allow-list (so a tampered row cannot grant `iam.manage`).
+ */
+async function resolveApiKeyActor(
+  pool: Pool,
+  rawKey: string,
+  tenantId: TenantId,
+  requestedBranchId: BranchId | undefined,
+): Promise<VerifiedActorContext> {
+  const row = await withUnscopedAppTransaction(pool, async (client) => {
+    const result = await client.query<{
+      key_id: string;
+      tenant_id: string;
+      scopes: string[];
+      created_by: string;
+    }>('SELECT * FROM iam.resolve_api_key($1, $2)', [hashSecretToken(rawKey), tenantId]);
+    return result.rows[0] ?? null;
+  });
+  if (!row) {
+    throw new AppError('UNAUTHORIZED');
+  }
+  return {
+    sessionId: row.key_id,
+    apiKeyId: row.key_id,
+    userId: parseUserId(row.created_by),
+    tenantId: parseTenantId(row.tenant_id),
+    ...(requestedBranchId ? { branchId: requestedBranchId } : {}),
+    role: 'admin',
+    permissions: new Set(row.scopes.filter((scope) => API_KEY_ALLOWED.has(scope))),
+    mfaVerifiedAt: null,
+    reauthenticatedAt: null,
+  };
 }
 
 /**
@@ -59,6 +105,10 @@ export async function resolveRequestActor(
     requestedBranchId = parseBranchId(rawBranchHeader);
   }
 
+  if (rawToken.startsWith(API_KEY_PREFIX)) {
+    return resolveApiKeyActor(pool, rawToken, tenantId, requestedBranchId);
+  }
+
   const tokenHash = hashSessionToken(rawToken);
   const nowIso = clock.now().toISOString();
 
@@ -77,9 +127,16 @@ export async function resolveRequestActor(
   });
 
   // Never reveal whether the tenant exists or the token belongs to another tenant (SEC-003)
-  if (!row || !isSystemRole(row.role_code)) {
+  if (!row) {
     throw new AppError('UNAUTHORIZED');
   }
+  // Tenant custom roles (`custom_*`) resolve to the most restrictive policy base: branch-scoped,
+  // no mandatory MFA by role. Their effective permissions still come ONLY from role_permissions.
+  const isCustomRole = !isSystemRole(row.role_code) && row.role_code.startsWith(CUSTOM_ROLE_PREFIX);
+  if (!isSystemRole(row.role_code) && !isCustomRole) {
+    throw new AppError('UNAUTHORIZED');
+  }
+  const policyRole: SystemRole = isSystemRole(row.role_code) ? row.role_code : 'receptionist';
 
   const resolvedBranchId = row.branch_id ? parseBranchId(row.branch_id) : requestedBranchId;
 
@@ -88,7 +145,8 @@ export async function resolveRequestActor(
     userId: parseUserId(row.user_id),
     tenantId: parseTenantId(row.tenant_id),
     ...(resolvedBranchId ? { branchId: resolvedBranchId } : {}),
-    role: row.role_code,
+    role: policyRole,
+    ...(isCustomRole ? { customRoleCode: row.role_code } : {}),
     permissions: new Set(row.permissions),
     mfaVerifiedAt: row.mfa_verified_at,
     reauthenticatedAt: row.reauthenticated_at,

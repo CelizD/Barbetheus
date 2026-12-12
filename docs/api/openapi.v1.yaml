@@ -322,7 +322,7 @@ paths:
   /branches:
     get:
       operationId: listBranches
-      summary: Listar sucursales activas del tenant (FR-001)
+      summary: Listar sucursales del tenant; los gerentes solo consultan su ubicación asignada (FR-001)
       tags:
         - Core
       security:
@@ -631,6 +631,24 @@ paths:
         '200':
           description: Lista determinista de slots sin promesa de disponibilidad
   /appointments:
+    get:
+      operationId: listAppointments
+      summary: Lista las citas de la empresa autenticada, opcionalmente de una sucursal
+      tags: [Booking]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: branchId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Citas de la empresa y sucursal solicitada
+        '403':
+          description: Acceso denegado
     post:
       operationId: confirmAppointment
       summary: Confirmar cita transaccionalmente con Idempotency-Key y exclusión GiST (BR-014)
@@ -1534,12 +1552,45 @@ paths:
           description: Respuesta consultiva con citas de fuente/periodo o rechazo explícito BR-071
         '403':
           description: Permiso report.read insuficiente
+  /owner/settings:
+    get:
+      operationId: getLegacyOwnerSettings
+      summary: Consulta el perfil y enlace de reservas del tenant del dueño autenticado (legacy)
+      tags: [Core]
+      responses:
+        '200':
+          description: Perfil comercial y configuración del portal
+        '403':
+          description: Sin permiso o verificación de dos pasos
+    put:
+      operationId: updateLegacyOwnerSettings
+      summary: Actualiza el perfil seguro del portal con MFA y reautenticación
+      tags: [Core]
+      responses:
+        '200':
+          description: Perfil guardado
+        '400':
+          description: Datos inválidos
+        '403':
+          description: Sin autorización, MFA o reautenticación reciente
   /onboarding:
     post:
       operationId: provisionTenantOnboarding
       summary: Alta autoservicio legacy de barbería (bloqueada en el perfil MVP)
       tags:
         - IAM
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                planCode:
+                  type: string
+                  enum: [starter, growth, enterprise]
+                  default: starter
+                  description: Plan elegido para prueba gratuita de 14 días; clientes antiguos sin campo conservan Starter
       responses:
         '201':
           description: Tenant, propietario, sucursal y primer servicio creados atómicamente; la sesión se entrega en la cookie HttpOnly `bt_session`

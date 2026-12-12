@@ -177,6 +177,27 @@ describe('LoginFlow (WCAG 2.2 AA Email+Password role login & Token+MFA)', () => 
   });
 });
 
+function fillOnboardingBusiness(locale: 'es' | 'en' = 'es') {
+  fireEvent.change(
+    screen.getByLabelText(locale === 'es' ? 'Nombre de la barbería' : 'Barbershop name'),
+    { target: { value: 'Barbería Norte' } },
+  );
+  fireEvent.change(
+    screen.getByLabelText(locale === 'es' ? 'Identificador público (slug)' : 'Public slug'),
+    { target: { value: 'barberia-norte' } },
+  );
+  fireEvent.change(
+    screen.getByLabelText(locale === 'es' ? 'Nombre del propietario' : 'Owner full name'),
+    { target: { value: 'Alex Dueño' } },
+  );
+}
+function fillOnboardingPlan(locale: 'es' | 'en' = 'es') {
+  fireEvent.change(screen.getByLabelText(locale === 'es' ? 'Primer servicio' : 'First service'), {
+    target: { value: 'Corte' },
+  });
+  fireEvent.click(screen.getByRole('radio', { name: /Growth/i }));
+}
+
 describe('OnboardingWizard (3-step self-service barbershop provisioning)', () => {
   it('navigates all 3 steps, submits to /api/v1/onboarding, and renders links to /admin and /book/{slug}', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
@@ -196,6 +217,7 @@ describe('OnboardingWizard (3-step self-service barbershop provisioning)', () =>
     );
 
     render(<OnboardingWizard initialLocale="es" />);
+    fillOnboardingBusiness();
 
     fireEvent.change(screen.getByLabelText('Nombre de la barbería'), {
       target: { value: 'Barbería Norte' },
@@ -212,6 +234,7 @@ describe('OnboardingWizard (3-step self-service barbershop provisioning)', () =>
 
     // Step 3 submit
     expect(screen.getByLabelText('Primer servicio')).toBeInTheDocument();
+    fillOnboardingPlan();
     fireEvent.click(screen.getByRole('button', { name: 'Crear barbería' }));
 
     await waitFor(() => {
@@ -222,11 +245,15 @@ describe('OnboardingWizard (3-step self-service barbershop provisioning)', () =>
       '/book/barberia-norte',
     );
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const sent = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
+    expect(sent.planCode).toBe('growth');
+    expect(sent.branchName).toBe('Sucursal principal');
   });
 
   it('rejects a short owner password before any network request', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     render(<OnboardingWizard initialLocale="es" />);
+    fillOnboardingBusiness();
     fireEvent.change(screen.getByLabelText('Correo de acceso (dueño)'), {
       target: { value: 'owner@example.test' },
     });
@@ -242,6 +269,7 @@ describe('OnboardingWizard (3-step self-service barbershop provisioning)', () =>
   it('does not silently drop an incomplete email/password pair', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     render(<OnboardingWizard initialLocale="es" />);
+    fillOnboardingBusiness();
     fireEvent.change(screen.getByLabelText('Correo de acceso (dueño)'), {
       target: { value: 'owner@example.test' },
     });
@@ -260,8 +288,10 @@ describe('OnboardingWizard (3-step self-service barbershop provisioning)', () =>
       ),
     );
     render(<OnboardingWizard initialLocale="es" />);
+    fillOnboardingBusiness();
     fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
     fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    fillOnboardingPlan();
     fireEvent.click(screen.getByRole('button', { name: 'Crear barbería' }));
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('Zona horaria (IANA)');
@@ -273,8 +303,10 @@ describe('OnboardingWizard (3-step self-service barbershop provisioning)', () =>
   it('explains that private onboarding is required when the endpoint is disabled', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 404 }));
     render(<OnboardingWizard initialLocale="es" />);
+    fillOnboardingBusiness();
     fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
     fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    fillOnboardingPlan();
     fireEvent.click(screen.getByRole('button', { name: 'Crear barbería' }));
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent('registro público está deshabilitado'),
@@ -285,8 +317,10 @@ describe('OnboardingWizard (3-step self-service barbershop provisioning)', () =>
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('Conflict', { status: 409 }));
 
     render(<OnboardingWizard initialLocale="en" />);
+    fillOnboardingBusiness('en');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fillOnboardingPlan('en');
     fireEvent.click(screen.getByRole('button', { name: 'Create barbershop' }));
 
     await waitFor(() => {

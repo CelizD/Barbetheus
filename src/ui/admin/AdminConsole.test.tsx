@@ -1,13 +1,17 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AdminConsole } from './AdminConsole';
+import { clearActiveSession, saveActiveSession } from '@/ui/auth/session-store';
 import { callBarbetheusApi, formatMinorMoney } from './api-client';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearActiveSession();
+});
 
 describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () => {
   it('navigates all 6 operational workspaces in demo mode, performs mutations, and switches locale', async () => {
-    render(<AdminConsole initialLocale="es" />);
+    render(<AdminConsole initialLocale="es" demoMode />);
 
     // Branch selector
     fireEvent.change(screen.getByLabelText('Sucursal activa'), {
@@ -125,107 +129,275 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
     });
   });
 
-  it('connects a live in-memory API session and handles live success and error responses across workspaces', async () => {
+  const tenant = '11111111-1111-4111-8111-111111111111';
+  const branch = {
+    id: '22222222-2222-4222-8222-222222222222',
+    tenantId: tenant,
+    name: 'Zeus Centro',
+    status: 'active',
+    timeZone: 'America/Tijuana',
+    currency: 'MXN',
+  };
+  const response = (data: unknown, status = 200) =>
+    new Response(JSON.stringify({ data }), { status });
+  const profile = {
+    displayName: 'Zeus',
+    slug: 'zeus',
+    tagline: '',
+    logoUrl: null,
+    accentHex: '#7D6234',
+    bookingPolicyText: 'Cancela con dos horas de anticipación.',
+    publicEnabled: true,
+  };
+  const subscription = {
+    planCode: 'growth',
+    effectiveStatus: 'trialing',
+    monthlyPriceMinor: 149900,
+    currency: 'MXN',
+    currentPeriodEnd: '2027-02-01T00:00:00Z',
+    usage: { activeBranches: 1, activeStaff: 1 },
+    maxBranches: 5,
+    maxStaff: 30,
+  };
+
+  it('renders only the verified single branch and actual plan, and persists settings only through the server', async () => {
+    saveActiveSession({
+      tenantId: tenant,
+      branchId: branch.id,
+      businessName: 'Zeus',
+      slug: 'zeus',
+      roleCode: 'owner',
+    });
+    const mockFetch = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path.endsWith('/iam/me'))
+        return response({ tenantId: tenant, role: 'owner', mfaVerified: true });
+      if (path.endsWith('/branches')) return response([branch]);
+      if (path.includes('/appointments')) return response({ appointments: [] });
+      if (path.endsWith('/subscriptions')) return response(subscription);
+      if (path.endsWith('/owner/settings') && init?.method === 'PUT')
+        return response({ tenantId: tenant, publicEnabled: true });
+      if (path.endsWith('/owner/settings')) return response(profile);
+      return response(null, 404);
+    });
+    render(<AdminConsole fetchImpl={mockFetch} />);
+    await screen.findByText('Aún no tienes citas');
+    expect(screen.getByText('Zeus Centro')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Sucursal activa' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Sucursal Roma Norte')).not.toBeInTheDocument();
+    expect(screen.queryByText(/PostgreSQL|Conectar API/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Configuración' }));
+    await screen.findByRole('heading', { name: 'Growth' });
+    expect(screen.getByText('$1,499.00')).toBeInTheDocument();
+    expect(screen.getByText('En prueba')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Gestionar mi plan' })).toHaveAttribute(
+      'href',
+      '/billing',
+    );
+    expect(screen.queryByText(/890|FORCE RLS|Plan Pro/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Nombre comercial'), {
+      target: { value: 'Zeus Barber' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await screen.findByText('Cambios guardados.');
+    expect(mockFetch).toHaveBeenCalledWith(
+      '/api/v1/owner/settings',
+      expect.objectContaining({ method: 'PUT', body: expect.stringContaining('Zeus Barber') }),
+    );
+  });
+
+  it('never falls back to demo data if the branch API fails', async () => {
+    saveActiveSession({ tenantId: tenant });
+    const mockFetch = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async (input) =>
+        String(input).endsWith('/iam/me')
+          ? response({ role: 'owner', tenantId: tenant, mfaVerified: true })
+          : response(null, 503),
+      );
+    render(<AdminConsole fetchImpl={mockFetch} />);
+    await screen.findByRole('heading', { name: 'No pudimos cargar tu barbería' });
+    expect(screen.queryByText(/Sucursal Roma|Diego Morales|PostgreSQL/)).not.toBeInTheDocument();
+  });
+
+  it('requires sign-in instead of loading a sample account', async () => {
+    render(<AdminConsole />);
+    await screen.findByRole('link', { name: 'Iniciar sesión' });
+    expect(
+      screen.queryByRole('navigation', { name: 'Navegación administrativa' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('lists only genuine active branches and queries the selected branch', async () => {
+    saveActiveSession({ tenantId: tenant });
+    const other = { ...branch, id: '33333333-3333-4333-8333-333333333333', name: 'Zeus Norte' };
     const mockFetch = vi.fn<typeof fetch>().mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.includes('/reports')) {
-        return new Response(
-          JSON.stringify({
-            data: {
+      const path = String(input);
+      if (path.endsWith('/iam/me'))
+        return response({ tenantId: tenant, role: 'owner', mfaVerified: true });
+      if (path.endsWith('/branches'))
+        return response([
+          branch,
+          other,
+          { ...branch, id: 'inactive', status: 'inactive', name: 'Cerrada' },
+        ]);
+      return response({ appointments: [] });
+    });
+    render(<AdminConsole fetchImpl={mockFetch} />);
+    const select = await screen.findByRole('combobox', { name: 'Sucursal activa' });
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    fireEvent.change(select, { target: { value: other.id } });
+    await waitFor(() =>
+      expect(mockFetch).toHaveBeenCalledWith(
+        '/api/v1/appointments?branchId=' + other.id,
+        expect.anything(),
+      ),
+    );
+  });
+
+  it('asks for owner MFA and never displays a demo account', async () => {
+    saveActiveSession({ tenantId: tenant });
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () =>
+        response({ tenantId: tenant, role: 'owner', mfaVerified: false }),
+      );
+    render(<AdminConsole initialLocale="en" fetchImpl={fetchImpl} />);
+    expect(await screen.findByRole('link', { name: 'Set up security' })).toHaveAttribute(
+      'href',
+      '/security',
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows an empty active location state without fake records', async () => {
+    saveActiveSession({ tenantId: tenant, bearerToken: 'test-token', displayName: 'Alex' });
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async (input) =>
+        String(input).endsWith('/iam/me')
+          ? response({ tenantId: tenant, role: 'owner', mfaVerified: true })
+          : response([]),
+      );
+    render(<AdminConsole initialLocale="en" fetchImpl={fetchImpl} />);
+    await screen.findByText('No active location');
+    await screen.findByText('No appointments yet');
+    expect(screen.getByText('Alex')).toBeInTheDocument();
+  });
+
+  it('retains actual appointment actions and rejects unsuccessful sync outcomes; fetches reports and signs out', async () => {
+    saveActiveSession({
+      tenantId: tenant,
+      displayName: 'Alex',
+      businessName: 'Zeus',
+      slug: 'zeus',
+    });
+    const appt = {
+      id: 'apt-1',
+      startAt: '2026-12-12T10:00:00Z',
+      customerName: 'Cliente real',
+      status: 'confirmed',
+      version: 1,
+    };
+    let syncOutcome = 'conflict';
+    let logoutOK = false;
+    let reportOK = true;
+    let cancelOK = false;
+    let assistantOK = true;
+    const fail = (code: string, status = 403) =>
+      new Response(JSON.stringify({ error: { code, message: 'Denied' } }), { status });
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const path = String(input);
+      if (path.endsWith('/iam/me'))
+        return response({ tenantId: tenant, role: 'owner', mfaVerified: true });
+      if (path.endsWith('/branches')) return response([branch]);
+      if (path.includes('/appointments?'))
+        return response({
+          appointments: [
+            appt,
+            { ...appt, id: 'apt-2', customerName: 'Otro cliente', status: 'completed' },
+          ],
+        });
+      if (path.endsWith('/sync/push'))
+        return response({ results: [{ outcome: syncOutcome, serverVersion: 2 }] });
+      if (path.endsWith('/cancel'))
+        return cancelOK ? response({ status: 'cancelled', version: 3 }) : fail('CONFLICT', 409);
+      if (path.includes('/reports?'))
+        return reportOK
+          ? response({
               meta: {
-                timeZone: 'America/Mexico_City',
                 currency: 'MXN',
+                timeZone: 'America/Tijuana',
                 status: 'final',
-                asOfUtc: '2026-12-09T12:00:00.000Z',
-                accountingSource: 'finance.journal_lines',
+                asOfUtc: '2026-12-12T10:00:00Z',
+                accountingSource: 'journal',
               },
               summary: {
-                grossSalesMinor: 90_000,
+                grossSalesMinor: 90000,
+                netSalesMinor: 90000,
                 refundsMinor: 0,
-                netSalesMinor: 90_000,
-                commissionMinor: 18_000,
-                estimatedOperatingMarginMinor: 72_000,
+                commissionMinor: 18000,
+                estimatedOperatingMarginMinor: 72000,
                 ledgerReconciled: true,
               },
-            },
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      if (url.includes('/assistant/query')) {
-        return new Response(
-          JSON.stringify({
-            data: {
-              refused: false,
-              answer: 'Live net sales: 900.00 MXN.',
-              citations: [
-                {
-                  source: 'finance.journal_lines',
-                  timeZone: 'America/Mexico_City',
-                  status: 'final',
-                },
-              ],
-            },
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      if (url.includes('/exports')) {
-        return new Response(
-          JSON.stringify({
-            error: { code: 'MFA_REQUIRED', message: 'MFA required', requestId: 'req-mfa' },
-          }),
-          { status: 403, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      return new Response(JSON.stringify({ data: { ok: true } }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+            })
+          : fail('SERVICE_UNAVAILABLE', 503);
+      if (path.endsWith('/exports')) return fail('MFA_REQUIRED');
+      if (path.endsWith('/assistant/query'))
+        return assistantOK
+          ? response({ refused: false, answer: 'Ventas consultadas', citations: [] })
+          : fail('SERVICE_UNAVAILABLE', 503);
+      if (path.endsWith('/iam/logout'))
+        return logoutOK ? response({ revoked: true }) : fail('SERVICE_UNAVAILABLE', 503);
+      return response(null, 404);
     });
-
-    render(<AdminConsole initialLocale="es" fetchImpl={mockFetch} />);
-
-    // Open live connection form & connect
-    fireEvent.click(screen.getByRole('button', { name: 'Conectar API' }));
-    fireEvent.change(screen.getByLabelText('Tenant ID (UUID)'), {
-      target: { value: '11111111-1111-4111-8111-111111111111' },
-    });
-    fireEvent.change(screen.getByLabelText('Bearer Token (solo memoria)'), {
-      target: { value: 'live_test_token_123456' },
-    });
-    const connectSubmitButtons = screen.getAllByRole('button', { name: 'Conectar API' });
-    fireEvent.click(connectSubmitButtons[1]!);
-    expect(screen.getAllByText('Conectado en vivo · PostgreSQL').length).toBeGreaterThanOrEqual(1);
-
-    // Live check-in & cancel
-    fireEvent.click(screen.getAllByRole('button', { name: 'Registrar llegada' })[0]!);
-    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
-    fireEvent.click(screen.getAllByRole('button', { name: 'Cancelar' })[1]!);
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
-
-    // Live POS capture
-    fireEvent.click(screen.getByRole('button', { name: 'POS y caja' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Capturar pago idempotente' }));
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(3));
-
-    // Live reports refresh + MFA error on export
+    render(<AdminConsole fetchImpl={fetchImpl} />);
+    await screen.findByText('Cliente real');
+    expect(screen.getByText('Completada')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar llegada' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo registrar');
+    syncOutcome = 'accepted';
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar llegada' }));
+    await screen.findByText('Llegó');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('CONFLICT'));
+    cancelOK = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await screen.findByText('Cancelada');
     fireEvent.click(screen.getByRole('button', { name: 'Reportes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar KPIs' }));
-    await waitFor(() => expect(screen.getAllByText('$900.00').length).toBeGreaterThanOrEqual(1));
+    await waitFor(() => expect(screen.getAllByText('$900.00').length).toBeGreaterThan(0));
+    reportOK = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar KPIs' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('SERVICE_UNAVAILABLE'));
     fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV seguro (MFA)' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('MFA_REQUIRED'));
-
-    // Live assistant query
     fireEvent.click(screen.getByRole('button', { name: 'Asistente consultivo' }));
     fireEvent.click(screen.getByRole('button', { name: '¿Cómo van las ventas y rentabilidad?' }));
-    await waitFor(() =>
-      expect(screen.getByText('Live net sales: 900.00 MXN.')).toBeInTheDocument(),
-    );
-
-    // Sign out clears live session
+    await screen.findByText('Ventas consultadas');
+    assistantOK = false;
+    fireEvent.click(screen.getByRole('button', { name: '¿Cómo van las ventas y rentabilidad?' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('SERVICE_UNAVAILABLE'));
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
-    expect(screen.getByText('Sin sesión · Crea tu barbería')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No se pudo cerrar'));
+    logoutOK = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+    await screen.findByRole('link', { name: 'Iniciar sesión' });
+  });
+
+  it('shows an agenda error rather than an empty list when its request fails', async () => {
+    saveActiveSession({ tenantId: tenant });
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const path = String(input);
+      if (path.endsWith('/iam/me'))
+        return response({ tenantId: tenant, role: 'manager', mfaVerified: false });
+      if (path.endsWith('/branches')) return response([branch]);
+      return response(null, 503);
+    });
+    render(<AdminConsole initialLocale="en" fetchImpl={fetchImpl} />);
+    await screen.findByText('Could not load appointments.');
+    expect(screen.queryByText('No appointments yet')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
   });
 
   it('calls /api/v1 endpoints with headers and handles HTTP and network errors cleanly', async () => {

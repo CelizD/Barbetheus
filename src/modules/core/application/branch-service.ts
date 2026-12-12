@@ -100,7 +100,15 @@ export async function listBranches(
   pool: Pool,
   actor: VerifiedActorContext,
 ): Promise<readonly BranchRecord[]> {
-  assertAuthorized(actor, { action: 'branch.manage', tenantId: actor.tenantId });
+  // Managers can read only the location assigned to their verified session.
+  const assignedBranch = actor.role === 'manager' ? actor.branchId : undefined;
+  if (actor.role === 'manager' && !assignedBranch) throw new AppError('FORBIDDEN');
+  assertAuthorized(
+    actor,
+    assignedBranch
+      ? { action: 'booking.read', tenantId: actor.tenantId, branchId: assignedBranch }
+      : { action: 'branch.manage', tenantId: actor.tenantId },
+  );
 
   return withTenantTransaction(
     pool,
@@ -118,8 +126,13 @@ export async function listBranches(
       }>(
         `SELECT id, tenant_id, code, name, time_zone, currency, status, created_at
        FROM core.branches
-       WHERE deleted_at IS NULL
+       WHERE deleted_at IS NULL AND ($1::uuid IS NULL OR (id = $1 AND EXISTS (
+         SELECT 1 FROM iam.staff_credentials sc
+         WHERE sc.tenant_id = core.branches.tenant_id AND sc.branch_id = core.branches.id
+           AND sc.user_id = $2 AND sc.role_code = 'manager' AND sc.active
+       )))
        ORDER BY created_at ASC, id ASC`,
+        [assignedBranch ?? null, actor.userId],
       );
 
       return res.rows.map((r) => ({

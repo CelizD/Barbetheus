@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SAAS_PLAN_CATALOG } from '@/modules/core/domain/subscription';
 import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { Badge } from '@/ui/components/Badge';
 import {
@@ -47,47 +48,29 @@ const FEATURES = [
   },
 ] as const;
 
-const PLANS = [
-  {
-    name: 'Starter',
-    price: '$790 MXN',
-    period: '/ mes',
-    desc: 'Para barberías independientes que buscan ordenar agenda y caja.',
-    featured: false,
-    items: [
-      '1 sucursal y hasta 5 barberos',
-      'Agenda online y portal público',
-      'POS, cierre de caja y tickets',
-      'Recordatorios por correo',
-    ],
-  },
-  {
-    name: 'Growth',
-    price: '$1,590 MXN',
-    period: '/ mes',
-    desc: 'Para negocios en crecimiento con varias sillas, inventario y WhatsApp.',
-    featured: true,
-    items: [
-      'Hasta 5 sucursales y 25 barberos',
-      'Comisiones automáticas y reportes',
-      'Inventario, traspasos y tarjetas de regalo',
-      'Recordatorios WhatsApp + PWA offline',
-    ],
-  },
-  {
-    name: 'Enterprise',
-    price: 'A medida',
-    period: '',
-    desc: 'Para cadenas de barberías con múltiples plazas y control corporativo.',
-    featured: false,
-    items: [
-      'Sucursales y personal ilimitados',
-      'Facturación CFDI 4.0 y exportación contable',
-      'Soporte dedicado y auditoría avanzada',
-      'Panel corporativo multiempresa',
-    ],
-  },
-] as const;
+const PLANS = Object.values(SAAS_PLAN_CATALOG).map((plan) => ({
+  code: plan.code,
+  name: plan.code.charAt(0).toUpperCase() + plan.code.slice(1),
+  price:
+    new Intl.NumberFormat('es-MX', {
+      style: 'currency',
+      currency: plan.currency,
+      maximumFractionDigits: 0,
+    }).format(plan.monthlyPriceMinor / 100) +
+    ' ' +
+    plan.currency,
+  period: '/ mes',
+  desc: {
+    starter: 'Para una barbería independiente.',
+    growth: 'Para negocios en crecimiento.',
+    enterprise: 'Para equipos y cadenas de mayor tamaño.',
+  }[plan.code],
+  items: [
+    `Hasta ${plan.maxBranches} ${plan.maxBranches === 1 ? 'sucursal' : 'sucursales'}`,
+    `Hasta ${plan.maxStaff} personas en el equipo`,
+    '14 días de prueba gratuita',
+  ],
+}));
 
 const PREVIEW_APPOINTMENTS = [
   {
@@ -326,16 +309,12 @@ export default function HomePage() {
             </p>
             <div className="bt-pricing-grid">
               {PLANS.map((plan) => (
-                <article
-                  key={plan.name}
-                  className={plan.featured ? 'bt-plan-card bt-plan-card-featured' : 'bt-plan-card'}
-                >
+                <article key={plan.name} className="bt-plan-card">
                   <div>
                     <div className="bt-row" style={{ justifyContent: 'space-between' }}>
                       <h3 className="bt-section-title" style={{ margin: 0 }}>
                         {plan.name}
                       </h3>
-                      {plan.featured ? <Badge tone="success">Más elegido</Badge> : null}
                     </div>
                     <p className="bt-plan-price">
                       {plan.price}{' '}
@@ -362,7 +341,7 @@ export default function HomePage() {
                     </ul>
                   </div>
                   <Link
-                    href="/onboarding"
+                    href={`/onboarding?plan=${plan.code}`}
                     className="bt-btn bt-btn-primary"
                     style={{ width: '100%' }}
                   >

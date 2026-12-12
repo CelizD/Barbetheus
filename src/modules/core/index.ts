@@ -44,6 +44,8 @@ export {
 
 export {
   getPublicPortalCatalog,
+  getOwnerPortalSettings,
+  type OwnerPortalSettings,
   upsertPortalBranding,
   type PublicPortalCatalog,
 } from './application/public-portal-service';

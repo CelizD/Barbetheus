@@ -1,6 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { OwnerSettings } from './OwnerSettings';
+import type { BranchRecord } from '@/modules/core/application/branch-service';
 import { Badge } from '@/ui/components/Badge';
 import { clearActiveSession, loadActiveSession, saveActiveSession } from '@/ui/auth/session-store';
 import {
@@ -37,7 +40,7 @@ interface DemoAppointment {
   readonly customerName: string;
   readonly serviceName: string;
   readonly resourceName: string;
-  readonly status: 'confirmed' | 'checked_in' | 'cancelled';
+  readonly status: string;
   readonly version: number;
 }
 
@@ -182,6 +185,8 @@ const PROHIBITED_ASSISTANT_REGEX =
 
 export interface AdminConsoleProps {
   readonly mvpMode?: boolean;
+  /** Synthetic workspace used only by explicit demos and component tests. */
+  readonly demoMode?: boolean;
   readonly initialLocale?: 'es' | 'en';
   readonly fetchImpl?: typeof fetch;
 }
@@ -190,16 +195,25 @@ export function AdminConsole({
   initialLocale = 'es',
   fetchImpl,
   mvpMode = false,
+  demoMode = false,
 }: AdminConsoleProps) {
   const [locale, setLocale] = useState<'es' | 'en'>(initialLocale);
   const [activeSection, setActiveSection] = useState<AdminSectionId>('agenda');
-  const [branchName, setBranchName] = useState('Sucursal Roma Norte');
-  const [timeZone] = useState('America/Mexico_City');
+  const [branchName, setBranchName] = useState(demoMode ? 'Sucursal Roma Norte' : '');
+  const [timeZone, setTimeZone] = useState('America/Mexico_City');
+  const [branches, setBranches] = useState<readonly BranchRecord[]>([]);
+  const [branchId, setBranchId] = useState('');
+  const [access, setAccess] = useState<'loading' | 'signed-out' | 'security' | 'error' | 'ready'>(
+    demoMode ? 'ready' : 'loading',
+  );
+  const [retry, setRetry] = useState(0);
+  const [agendaLoading, setAgendaLoading] = useState(!demoMode);
+  const [agendaError, setAgendaError] = useState(false);
+  const [accountName, setAccountName] = useState('');
+  const [accountRole, setAccountRole] = useState('owner');
+  const [loggingOut, setLoggingOut] = useState(false);
 
   // Optional live API session kept strictly in React memory (never persisted)
-  const [showConnect, setShowConnect] = useState(false);
-  const [tenantInput, setTenantInput] = useState('');
-  const [tokenInput, setTokenInput] = useState('');
   const [liveSession, setLiveSession] = useState<AdminSessionCredentials | null>(null);
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'warning' | 'danger';
@@ -207,26 +221,50 @@ export function AdminConsole({
   } | null>(null);
 
   // Domain states
-  const [appointments, setAppointments] =
-    useState<readonly DemoAppointment[]>(INITIAL_APPOINTMENTS);
-  const [cart, setCart] = useState<readonly PosCartLine[]>([
-    {
-      id: 'line-1',
-      description: 'Corte Clásico + Navaja',
-      unitPriceMinor: 35_000,
-      taxRateBps: 1_600,
-    },
-  ]);
+  const [appointments, setAppointments] = useState<readonly DemoAppointment[]>(
+    demoMode ? INITIAL_APPOINTMENTS : [],
+  );
+  const [cart, setCart] = useState<readonly PosCartLine[]>(
+    demoMode
+      ? [
+          {
+            id: 'line-1',
+            description: 'Corte Clásico + Navaja',
+            unitPriceMinor: 35_000,
+            taxRateBps: 1_600,
+          },
+        ]
+      : [],
+  );
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card_tokenized' | 'transfer'>(
     'card_tokenized',
   );
-  const [cashOpen, setCashOpen] = useState(true);
+  const [cashOpen, setCashOpen] = useState(demoMode);
   const [submittingPos, setSubmittingPos] = useState(false);
 
-  const [commissions, setCommissions] = useState<readonly CommissionRow[]>(INITIAL_COMMISSIONS);
-  const [inventory, setInventory] = useState<readonly InventoryRow[]>(INITIAL_INVENTORY);
-  const [report, setReport] = useState<ReportSnapshot>(INITIAL_REPORT);
+  const [commissions, setCommissions] = useState<readonly CommissionRow[]>(
+    demoMode ? INITIAL_COMMISSIONS : [],
+  );
+  const [inventory, setInventory] = useState<readonly InventoryRow[]>(
+    demoMode ? INITIAL_INVENTORY : [],
+  );
+  const [report, setReport] = useState<ReportSnapshot>(
+    demoMode
+      ? INITIAL_REPORT
+      : {
+          ...INITIAL_REPORT,
+          accountingSource: '',
+          grossSalesMinor: 0,
+          refundsMinor: 0,
+          netSalesMinor: 0,
+          commissionMinor: 0,
+          marginMinor: 0,
+          ledgerReconciled: false,
+          occupancyPercent: '—',
+        },
+  );
 
+  const [reportLoaded, setReportLoaded] = useState(demoMode);
   const [prompt, setPrompt] = useState('');
   const [assistantReply, setAssistantReply] = useState<AssistantReply | null>(null);
 
@@ -244,7 +282,7 @@ export function AdminConsole({
   const [timeBlocks, setTimeBlocks] = useState<
     readonly { readonly id: string; readonly barber: string; readonly label: string }[]
   >([]);
-  const [blockBarber, setBlockBarber] = useState('Mateo R.');
+  const [blockBarber, setBlockBarber] = useState(demoMode ? 'Mateo R.' : '');
   const [blockReason, setBlockReason] = useState('');
 
   const [purchaseOrders, setPurchaseOrders] = useState<
@@ -255,22 +293,40 @@ export function AdminConsole({
       readonly totalMinor: number;
       readonly status: 'ordered' | 'received';
     }[]
-  >([
-    {
-      id: 'po-1',
-      supplier: 'Distribuidora Barber Pro MX',
-      items: '20x Pomada Mate + 50x Navajas Doble Filo',
-      totalMinor: 420_000,
-      status: 'ordered',
-    },
-  ]);
+  >(
+    demoMode
+      ? [
+          {
+            id: 'po-1',
+            supplier: 'Distribuidora Barber Pro MX',
+            items: '20x Pomada Mate + 50x Navajas Doble Filo',
+            totalMinor: 420_000,
+            status: 'ordered',
+          },
+        ]
+      : [],
+  );
   const [poSupplier, setPoSupplier] = useState('');
   const [poItems, setPoItems] = useState('');
 
-  const [operatingExpenses, setOperatingExpenses] = useState<readonly OperatingExpenseItem[]>([
-    { id: 'exp-1', category: 'rent', description: 'Renta mensual sucursal', amountMinor: 85_000 },
-    { id: 'exp-2', category: 'supplies', description: 'Insumos y toallas', amountMinor: 25_000 },
-  ]);
+  const [operatingExpenses, setOperatingExpenses] = useState<readonly OperatingExpenseItem[]>(
+    demoMode
+      ? [
+          {
+            id: 'exp-1',
+            category: 'rent',
+            description: 'Renta mensual sucursal',
+            amountMinor: 85_000,
+          },
+          {
+            id: 'exp-2',
+            category: 'supplies',
+            description: 'Insumos y toallas',
+            amountMinor: 25_000,
+          },
+        ]
+      : [],
+  );
   const [expDesc, setExpDesc] = useState('');
   const [expAmount, setExpAmount] = useState('');
 
@@ -280,97 +336,147 @@ export function AdminConsole({
   }>({});
 
   useEffect(() => {
+    if (demoMode) return;
     const stored = loadActiveSession();
-    if (!stored) return;
+    if (!stored) {
+      setAccess('signed-out');
+      return;
+    }
+    let canceled = false;
+    setAccess('loading');
+    setLiveSession(null);
     const creds: AdminSessionCredentials = {
       tenantId: stored.tenantId,
       ...(stored.bearerToken ? { bearerToken: stored.bearerToken } : {}),
     };
-    setLiveSession(creds);
-    setActiveShopMeta({
-      ...(stored.businessName ? { businessName: stored.businessName } : {}),
-      ...(stored.slug ? { slug: stored.slug } : {}),
-    });
-    if (stored.branchName) {
-      setBranchName(stored.branchName);
-    }
-    // Start brand-new real barbershops cleanly at 0 (never leak synthetic demo numbers)
-    setAppointments([]);
-    setCommissions([]);
-    setInventory([]);
-    setPurchaseOrders([]);
-    setOperatingExpenses([]);
-    setCart([]);
-    setReport({
-      currency: 'MXN',
-      timeZone: 'America/Mexico_City',
-      status: 'final',
-      accountingSource: 'PostgreSQL · live',
-      asOfUtc: new Date().toISOString(),
-      grossSalesMinor: 0,
-      refundsMinor: 0,
-      netSalesMinor: 0,
-      commissionMinor: 0,
-      marginMinor: 0,
-      ledgerReconciled: true,
-      occupancyPercent: '0.00%',
-    });
-
-    void callBarbetheusApi<{
-      readonly appointments?: readonly {
-        readonly id: string;
-        readonly startAt?: string;
-        readonly customerName?: string;
-        readonly serviceName?: string;
-        readonly resourceName?: string;
-        readonly status?: string;
-        readonly version?: number;
-      }[];
-    }>({
-      path: '/appointments',
-      method: 'GET',
+    const options = {
+      method: 'GET' as const,
       session: creds,
       locale,
       ...(fetchImpl ? { fetchImpl } : {}),
+    };
+    void (async () => {
+      const me = await callBarbetheusApi<{ role: string; tenantId: string; mfaVerified: boolean }>({
+        ...options,
+        path: '/iam/me',
+      });
+      if (canceled) return;
+      if (
+        !me.ok ||
+        me.data?.tenantId !== stored.tenantId ||
+        !['owner', 'admin', 'manager'].includes(me.data?.role ?? '')
+      ) {
+        setAccess(me.status === 401 || me.status === 403 || me.ok ? 'signed-out' : 'error');
+        return;
+      }
+      if (me.data.role === 'owner' && !me.data.mfaVerified) {
+        setAccess('security');
+        return;
+      }
+      const result = await callBarbetheusApi<readonly BranchRecord[]>({
+        ...options,
+        path: '/branches',
+      });
+      if (canceled) return;
+      if (!result.ok || !Array.isArray(result.data)) {
+        setAccess(result.errorCode === 'MFA_REQUIRED' ? 'security' : 'error');
+        return;
+      }
+      const active = result.data.filter(
+        (b) => b.status === 'active' && b.tenantId === stored.tenantId,
+      );
+      const selected = active.find((b) => b.id === stored.branchId) ?? active[0];
+      setBranches(active);
+      setBranchId(selected?.id ?? '');
+      setBranchName(selected?.name ?? '');
+      setTimeZone(selected?.timeZone ?? 'UTC');
+      setActiveShopMeta({
+        ...(stored.businessName ? { businessName: stored.businessName } : {}),
+        ...(stored.slug ? { slug: stored.slug } : {}),
+      });
+      setAccountName(stored.displayName ?? '');
+      setAccountRole(me.data.role);
+      setLiveSession({ ...creds, ...(selected ? { branchId: selected.id } : {}) });
+      setAccess('ready');
+    })();
+    return () => {
+      canceled = true;
+    };
+  }, [demoMode, fetchImpl, locale, retry]);
+
+  useEffect(() => {
+    if (demoMode || !liveSession) return;
+    if (!branchId) {
+      setAppointments([]);
+      setAgendaLoading(false);
+      setAgendaError(false);
+      return;
+    }
+    let canceled = false;
+    setAgendaLoading(true);
+    setAgendaError(false);
+    setAppointments([]);
+    void callBarbetheusApi<{
+      appointments: readonly {
+        id: string;
+        startAt: string;
+        customerName: string;
+        serviceName?: string;
+        resourceName?: string;
+        status: string;
+        version: number;
+      }[];
+    }>({
+      path: `/appointments?branchId=${encodeURIComponent(branchId)}`,
+      method: 'GET',
+      session: liveSession,
+      locale,
+      ...(fetchImpl ? { fetchImpl } : {}),
     }).then((res) => {
+      if (canceled) return;
       if (res.ok && Array.isArray(res.data?.appointments)) {
         setAppointments(
           res.data.appointments.map((a) => ({
             id: a.id,
-            timeLabel: a.startAt ? a.startAt.slice(11, 16) : '10:00',
-            customerName: a.customerName ?? 'Cliente',
-            serviceName: a.serviceName ?? 'Servicio',
-            resourceName: a.resourceName ?? 'Barbero',
-            status:
-              a.status === 'checked_in'
-                ? 'checked_in'
-                : a.status === 'cancelled'
-                  ? 'cancelled'
-                  : 'confirmed',
-            version: a.version ?? 1,
+            timeLabel: new Intl.DateTimeFormat(locale === 'es' ? 'es-MX' : 'en-US', {
+              timeZone,
+              dateStyle: 'short',
+              timeStyle: 'short',
+            }).format(new Date(a.startAt)),
+            customerName: a.customerName,
+            serviceName: a.serviceName ?? '—',
+            resourceName: a.resourceName ?? '—',
+            status: a.status,
+            version: a.version,
           })),
         );
-      }
+      } else setAgendaError(true);
+      setAgendaLoading(false);
     });
-  }, [fetchImpl, locale]);
+    return () => {
+      canceled = true;
+    };
+  }, [demoMode, liveSession, branchId, fetchImpl, locale, timeZone]);
 
-  function handleConnectSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (tenantInput.trim().length >= 8 && tokenInput.trim().length >= 8) {
-      const creds = {
-        tenantId: tenantInput.trim(),
-        bearerToken: tokenInput.trim(),
-      };
-      saveActiveSession(creds);
-      setLiveSession(creds);
-      setShowConnect(false);
-      setFeedback({ tone: 'success', text: t.modeLive });
-    }
+  function selectBranch(id: string) {
+    const branch = branches.find((item) => item.id === id);
+    if (!branch || !liveSession) return;
+    setAgendaLoading(true);
+    setAppointments([]);
+    setReportLoaded(false);
+    setBranchId(branch.id);
+    setBranchName(branch.name);
+    setTimeZone(branch.timeZone);
+    setLiveSession({ ...liveSession, branchId: branch.id });
+    const stored = loadActiveSession();
+    if (stored) saveActiveSession({ ...stored, branchId: branch.id, branchName: branch.name });
   }
 
   async function handleCheckIn(appt: DemoAppointment) {
     if (liveSession) {
-      const res = await callBarbetheusApi({
+      const res = await callBarbetheusApi<{
+        results: readonly { outcome: string; serverVersion: number | null }[];
+      }>({
         path: '/sync/push',
         method: 'POST',
         session: liveSession,
@@ -390,8 +496,15 @@ export function AdminConsole({
           ],
         },
       });
-      if (!res.ok) {
-        setFeedback({ tone: 'danger', text: `${res.errorCode}: ${res.errorMessage}` });
+      const outcome = res.data?.results?.[0];
+      if (!res.ok || !outcome || !['accepted', 'already_applied'].includes(outcome.outcome)) {
+        setFeedback({
+          tone: 'danger',
+          text:
+            locale === 'es'
+              ? 'No se pudo registrar la llegada. Actualiza la agenda.'
+              : 'Could not check in. Refresh the agenda.',
+        });
         return;
       }
     }
@@ -411,7 +524,7 @@ export function AdminConsole({
         session: liveSession,
         locale,
         ...(fetchImpl ? { fetchImpl } : {}),
-        body: { reason: 'admin_console_cancel' },
+        body: { reason: 'admin_console_cancel', expectedVersion: appt.version },
       });
       if (!res.ok) {
         setFeedback({ tone: 'danger', text: `${res.errorCode}: ${res.errorMessage}` });
@@ -419,7 +532,9 @@ export function AdminConsole({
       }
     }
     setAppointments((prev) =>
-      prev.map((a) => (a.id === appt.id ? { ...a, status: 'cancelled' } : a)),
+      prev.map((a) =>
+        a.id === appt.id ? { ...a, status: 'cancelled', version: a.version + 1 } : a,
+      ),
     );
     setFeedback({ tone: 'warning', text: t.agenda.cancelledMsg });
   }
@@ -499,13 +614,14 @@ export function AdminConsole({
           ledgerReconciled: boolean;
         };
       }>({
-        path: `/reports?type=sales_and_profitability&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&timeZone=${encodeURIComponent(timeZone)}&currency=MXN`,
+        path: `/reports?type=sales_and_profitability&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&timeZone=${encodeURIComponent(timeZone)}&currency=${branches.find((branch) => branch.id === branchId)?.currency ?? 'MXN'}${branchId ? '&branchId=' + encodeURIComponent(branchId) : ''}`,
         method: 'GET',
         session: liveSession,
         locale,
         ...(fetchImpl ? { fetchImpl } : {}),
       });
       if (res.ok && res.data) {
+        setReportLoaded(true);
         setReport({
           currency: res.data.meta.currency,
           timeZone: res.data.meta.timeZone,
@@ -640,8 +756,75 @@ export function AdminConsole({
 
   const barberColumns = ['Mateo R.', 'Carlos V.', 'Sofía G.'] as const;
 
+  if (!demoMode && access !== 'ready') {
+    const es = locale === 'es';
+    return (
+      <main id="main-content" className="bt-owner-access">
+        <div className="bt-card bt-stack">
+          <div className="bt-brand-wrap">
+            <BrandMark width={28} height={28} />
+            <strong>BARBETHEUS</strong>
+          </div>
+          <h1>
+            {access === 'loading'
+              ? es
+                ? 'Preparando tu espacio…'
+                : 'Preparing your workspace…'
+              : access === 'security'
+                ? es
+                  ? 'Protege tu cuenta'
+                  : 'Protect your account'
+                : access === 'signed-out'
+                  ? es
+                    ? 'Accede a tu barbería'
+                    : 'Access your barbershop'
+                  : es
+                    ? 'No pudimos cargar tu barbería'
+                    : 'Could not load your barbershop'}
+          </h1>
+          <p>
+            {access === 'loading'
+              ? es
+                ? 'Estamos recuperando tus datos.'
+                : 'Retrieving your data.'
+              : access === 'security'
+                ? es
+                  ? 'Activa la verificación en dos pasos para acceder al panel del dueño.'
+                  : 'Enable two-step verification to access your owner workspace.'
+                : access === 'signed-out'
+                  ? es
+                    ? 'Inicia sesión con tu cuenta de propietario.'
+                    : 'Sign in with your owner account.'
+                  : es
+                    ? 'Inténtalo de nuevo en unos momentos.'
+                    : 'Try again in a moment.'}
+          </p>
+          {access === 'security' && (
+            <Link href="/security" className="bt-btn bt-btn-primary">
+              {es ? 'Configurar seguridad' : 'Set up security'}
+            </Link>
+          )}
+          {access === 'signed-out' && (
+            <Link href="/login" className="bt-btn bt-btn-primary">
+              {es ? 'Iniciar sesión' : 'Sign in'}
+            </Link>
+          )}
+          {access === 'error' && (
+            <button
+              className="bt-btn bt-btn-primary"
+              type="button"
+              onClick={() => setRetry((v) => v + 1)}
+            >
+              {es ? 'Reintentar' : 'Retry'}
+            </button>
+          )}
+        </div>
+      </main>
+    );
+  }
+
   return (
-    <div className="bt-admin-layout">
+    <div className="bt-admin-layout bt-owner-layout">
       <aside className="bt-sidebar" aria-label={t.navLabel}>
         <div>
           <div className="bt-brand-wrap" style={{ padding: '0 10px' }}>
@@ -651,31 +834,44 @@ export function AdminConsole({
             </p>
           </div>
           <p className="bt-sidebar-sub">{locale === 'es' ? 'Panel del dueño' : 'Owner console'}</p>
+          {!demoMode && (
+            <div className="bt-owner-sidebar-shop">
+              <span className="bt-owner-avatar">
+                {(activeShopMeta.businessName || branchName || 'B').slice(0, 1).toUpperCase()}
+              </span>
+              <div>
+                <strong>{activeShopMeta.businessName || branchName || 'Barbetheus'}</strong>
+                <small>{locale === 'es' ? 'Mi barbería' : 'My barbershop'}</small>
+              </div>
+            </div>
+          )}
         </div>
 
         <nav aria-label={t.navLabel}>
           <ul className="bt-nav-list">
-            {sections.map((sectionId) => {
-              const NavIcon = sectionIcons[sectionId];
-              return (
-                <li key={sectionId}>
-                  <button
-                    type="button"
-                    className="bt-nav-btn"
-                    aria-current={activeSection === sectionId ? 'page' : undefined}
-                    onClick={() => {
-                      setActiveSection(sectionId);
-                      setFeedback(null);
-                    }}
-                  >
-                    <span className="bt-row" style={{ gap: '10px' }}>
-                      <NavIcon width={16} height={16} />
-                      <span>{t.nav[sectionId]}</span>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
+            {sections
+              .filter((id) => demoMode || accountRole === 'owner' || id !== 'settings')
+              .map((sectionId) => {
+                const NavIcon = sectionIcons[sectionId];
+                return (
+                  <li key={sectionId}>
+                    <button
+                      type="button"
+                      className="bt-nav-btn"
+                      aria-current={activeSection === sectionId ? 'page' : undefined}
+                      onClick={() => {
+                        setActiveSection(sectionId);
+                        setFeedback(null);
+                      }}
+                    >
+                      <span className="bt-row" style={{ gap: '10px' }}>
+                        <NavIcon width={16} height={16} />
+                        <span>{t.nav[sectionId]}</span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
           </ul>
         </nav>
       </aside>
@@ -683,25 +879,46 @@ export function AdminConsole({
       <div className="bt-admin-main">
         <header className="bt-context-bar">
           <div className="bt-context-group">
-            <label className="bt-field">
-              <span className="bt-label">{t.branchLabel}</span>
-              <select
-                className="bt-select"
-                value={branchName}
-                onChange={(e) => setBranchName(e.target.value)}
-                aria-label={t.branchLabel}
-              >
-                <option value="Sucursal Roma Norte">Sucursal Roma Norte</option>
-                <option value="Sucursal Condesa">Sucursal Condesa</option>
-                <option value="Sucursal Polanco">Sucursal Polanco</option>
-              </select>
-            </label>
-            <Badge tone="neutral">
-              {t.tzLabel}: {timeZone}
-            </Badge>
-            <Badge tone={liveSession ? 'success' : 'warning'}>
-              {liveSession ? t.modeLive : t.modeDemo}
-            </Badge>
+            {demoMode ? (
+              <>
+                <label className="bt-field">
+                  <span className="bt-label">{t.branchLabel}</span>
+                  <select
+                    className="bt-select"
+                    value={branchName}
+                    onChange={(e) => setBranchName(e.target.value)}
+                    aria-label={t.branchLabel}
+                  >
+                    <option value="Sucursal Roma Norte">Sucursal Roma Norte</option>
+                    <option value="Sucursal Condesa">Sucursal Condesa</option>
+                    <option value="Sucursal Polanco">Sucursal Polanco</option>
+                  </select>
+                </label>
+                <Badge tone="warning">{locale === 'es' ? 'Demostración' : 'Demo'}</Badge>
+              </>
+            ) : branches.length > 1 ? (
+              <label className="bt-field bt-owner-location">
+                <span className="bt-label">{t.branchLabel}</span>
+                <select
+                  className="bt-select"
+                  value={branchId}
+                  onChange={(e) => selectBranch(e.target.value)}
+                >
+                  {branches.map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <div className="bt-owner-location">
+                <span>{locale === 'es' ? 'Tu barbería' : 'Your barbershop'}</span>
+                <strong>
+                  {branchName || (locale === 'es' ? 'Sin ubicación activa' : 'No active location')}
+                </strong>
+              </div>
+            )}
           </div>
 
           <div className="bt-context-group">
@@ -712,78 +929,44 @@ export function AdminConsole({
             >
               {locale === 'es' ? 'EN' : 'ES'}
             </button>
+            {!demoMode && accountName && <span className="bt-owner-account">{accountName}</span>}
             {liveSession ? (
               <button
                 type="button"
                 className="bt-btn"
-                onClick={() => {
-                  void fetch('/api/v1/iam/logout', {
+                disabled={loggingOut}
+                onClick={async () => {
+                  setLoggingOut(true);
+                  const result = await callBarbetheusApi({
+                    path: '/iam/logout',
                     method: 'POST',
-                    headers: {
-                      'X-Tenant-Id': liveSession.tenantId,
-                      ...(liveSession.bearerToken
-                        ? { Authorization: `Bearer ${liveSession.bearerToken}` }
-                        : {}),
-                    },
-                    credentials: 'same-origin',
-                  }).catch(() => undefined);
+                    session: liveSession,
+                    locale,
+                    ...(fetchImpl ? { fetchImpl } : {}),
+                  });
+                  setLoggingOut(false);
+                  if (!result.ok && result.status !== 401) {
+                    setFeedback({
+                      tone: 'danger',
+                      text:
+                        locale === 'es'
+                          ? 'No se pudo cerrar la sesión. Intenta de nuevo.'
+                          : 'Could not sign out. Try again.',
+                    });
+                    return;
+                  }
                   clearActiveSession();
                   setLiveSession(null);
-                  setTokenInput('');
+                  setAccess('signed-out');
                 }}
               >
                 {t.disconnectBtn}
               </button>
-            ) : (
-              <button
-                type="button"
-                className="bt-btn bt-btn-primary"
-                onClick={() => setShowConnect((v) => !v)}
-              >
-                {t.connectBtn}
-              </button>
-            )}
+            ) : null}
           </div>
         </header>
 
         <main id="main-content" className="bt-admin-content">
-          {showConnect && !liveSession && (
-            <form
-              className="bt-card bt-stack"
-              style={{ marginBottom: '24px' }}
-              onSubmit={handleConnectSubmit}
-            >
-              <div className="bt-row">
-                <label className="bt-field" style={{ flex: 1 }}>
-                  <span className="bt-label">{t.tenantLabel}</span>
-                  <input
-                    className="bt-input"
-                    value={tenantInput}
-                    onChange={(e) => setTenantInput(e.target.value)}
-                    placeholder="00000000-0000-0000-0000-000000000000"
-                    required
-                  />
-                </label>
-                <label className="bt-field" style={{ flex: 1 }}>
-                  <span className="bt-label">{t.tokenLabel}</span>
-                  <input
-                    className="bt-input"
-                    type="password"
-                    value={tokenInput}
-                    onChange={(e) => setTokenInput(e.target.value)}
-                    required
-                  />
-                </label>
-              </div>
-              <p className="bt-panel-subtitle">{t.tokenNotice}</p>
-              <div className="bt-row">
-                <button type="submit" className="bt-btn bt-btn-primary">
-                  {t.connectBtn}
-                </button>
-              </div>
-            </form>
-          )}
-
           {feedback && (
             <div
               role={feedback.tone === 'danger' ? 'alert' : 'status'}
@@ -801,7 +984,134 @@ export function AdminConsole({
             </div>
           )}
 
-          {activeSection === 'agenda' && (
+          {activeSection === 'agenda' && !demoMode && (
+            <section aria-labelledby="live-agenda-heading" className="bt-stack">
+              <header className="bt-owner-page-heading">
+                <h1 id="live-agenda-heading">{t.agenda.title}</h1>
+                <p>
+                  {locale === 'es'
+                    ? 'Consulta las citas de tu ubicación.'
+                    : 'View appointments at your location.'}
+                </p>
+              </header>
+              {agendaLoading && (
+                <p role="status">{locale === 'es' ? 'Cargando citas…' : 'Loading appointments…'}</p>
+              )}
+              {agendaError && (
+                <p role="alert">
+                  {locale === 'es'
+                    ? 'No pudimos consultar las citas.'
+                    : 'Could not load appointments.'}
+                </p>
+              )}
+              {!agendaLoading && !agendaError && (
+                <div className="bt-card bt-stack">
+                  <div className="bt-owner-card-head">
+                    <span className="bt-owner-icon">
+                      <CalendarIcon />
+                    </span>
+                    <div>
+                      <h2>{locale === 'es' ? 'Reservaciones' : 'Bookings'}</h2>
+                      <p>
+                        {appointments.length}{' '}
+                        {locale === 'es' ? 'citas registradas' : 'recorded appointments'}
+                      </p>
+                    </div>
+                  </div>
+                  {appointments.length === 0 ? (
+                    <div className="bt-owner-empty">
+                      <CalendarIcon width={36} height={36} />
+                      <h3>{locale === 'es' ? 'Aún no tienes citas' : 'No appointments yet'}</h3>
+                      <p>
+                        {locale === 'es'
+                          ? 'Las reservaciones de tu barbería aparecerán aquí.'
+                          : 'Bookings at your barbershop will appear here.'}
+                      </p>
+                      {activeShopMeta.slug && (
+                        <Link
+                          className="bt-btn bt-btn-primary"
+                          href={`/book/${activeShopMeta.slug}`}
+                        >
+                          {locale === 'es' ? 'Abrir portal de reservas' : 'Open booking portal'}
+                        </Link>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="bt-table-wrap">
+                      <table className="bt-table">
+                        <thead>
+                          <tr>
+                            <th>{t.agenda.colTime}</th>
+                            <th>{t.agenda.colClient}</th>
+                            <th>{t.agenda.colStatus}</th>
+                            <th>{t.agenda.colAction}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {appointments.map((appt) => (
+                            <tr key={appt.id}>
+                              <td>{appt.timeLabel}</td>
+                              <td>{appt.customerName}</td>
+                              <td>
+                                {(locale === 'es'
+                                  ? {
+                                      hold: 'Apartada',
+                                      pending: 'Pendiente',
+                                      confirmed: 'Confirmada',
+                                      checked_in: 'Llegó',
+                                      in_service: 'En servicio',
+                                      completed: 'Completada',
+                                      cancelled: 'Cancelada',
+                                      no_show: 'No asistió',
+                                      expired: 'Vencida',
+                                    }
+                                  : ({
+                                      hold: 'Held',
+                                      pending: 'Pending',
+                                      confirmed: 'Confirmed',
+                                      checked_in: 'Checked in',
+                                      in_service: 'In service',
+                                      completed: 'Completed',
+                                      cancelled: 'Canceled',
+                                      no_show: 'No show',
+                                      expired: 'Expired',
+                                    } as Record<string, string>))[appt.status] ?? appt.status}
+                              </td>
+                              <td>
+                                <div className="bt-row">
+                                  {appt.status === 'confirmed' && (
+                                    <button
+                                      className="bt-btn"
+                                      type="button"
+                                      onClick={() => void handleCheckIn(appt)}
+                                    >
+                                      {t.agenda.checkIn}
+                                    </button>
+                                  )}
+                                  {['hold', 'pending', 'confirmed', 'checked_in'].includes(
+                                    appt.status,
+                                  ) && (
+                                    <button
+                                      className="bt-btn"
+                                      type="button"
+                                      onClick={() => void handleCancelAppointment(appt)}
+                                    >
+                                      {t.agenda.cancel}
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+          {activeSection === 'agenda' && demoMode && (
             <section aria-labelledby="agenda-heading">
               <div className="bt-panel-header">
                 <div>
@@ -1546,173 +1856,194 @@ export function AdminConsole({
                 </div>
               </div>
 
-              <div className="bt-row" style={{ marginBottom: '16px' }}>
-                <Badge tone={report.ledgerReconciled ? 'success' : 'warning'}>
-                  {report.ledgerReconciled ? t.reports.reconciledOk : t.reports.reconciledWarn}
-                </Badge>
-                <Badge tone="neutral">
-                  {t.reports.statusLabel}: {report.status}
-                </Badge>
-                <Badge tone="neutral">
-                  {t.reports.sourceLabel}: {report.accountingSource}
-                </Badge>
-              </div>
-
-              <div className="bt-table-wrap">
-                <table className="bt-table">
-                  <tbody>
-                    <tr>
-                      <td>{t.reports.grossSales}</td>
-                      <td className="bt-num">
-                        {formatMinorMoney(report.grossSalesMinor, report.currency, locale)}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>{t.reports.refunds}</td>
-                      <td className="bt-num">
-                        {formatMinorMoney(report.refundsMinor, report.currency, locale)}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>
-                        <strong>{t.reports.netSales}</strong>
-                      </td>
-                      <td className="bt-num">
-                        <strong>
-                          {formatMinorMoney(report.netSalesMinor, report.currency, locale)}
-                        </strong>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>{t.reports.commissions}</td>
-                      <td className="bt-num">
-                        {formatMinorMoney(report.commissionMinor, report.currency, locale)}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>{t.reports.margin}</td>
-                      <td className="bt-num">
-                        {formatMinorMoney(report.marginMinor, report.currency, locale)}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>{t.reports.occupancy}</td>
-                      <td className="bt-num">{report.occupancyPercent}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              {(() => {
-                const pnl = summarizeOperatingPnL({
-                  grossRevenueMinor: report.netSalesMinor,
-                  expenses: operatingExpenses,
-                  averageTicketMinor: 35_000,
-                });
-                return (
-                  <div className="bt-card bt-stack" style={{ marginTop: '20px' }}>
-                    <div className="bt-row" style={{ justifyContent: 'space-between' }}>
-                      <h2 className="bt-section-title">
-                        {locale === 'es'
-                          ? 'Gastos operativos e Ingresos vs. Gastos'
-                          : 'Operating expenses & Revenue vs. Expenses'}
-                      </h2>
-                      <Badge tone={pnl.isProfitable ? 'success' : 'warning'}>
-                        {locale === 'es'
-                          ? `Punto de equilibrio: ${pnl.breakEvenCutsNeeded} cortes`
-                          : `Break-even: ${pnl.breakEvenCutsNeeded} cuts`}
-                      </Badge>
-                    </div>
-
-                    <div className="bt-kpi-grid">
-                      <article className="bt-kpi-card">
-                        <span className="bt-tagline">
-                          {locale === 'es' ? 'Gastos registrados' : 'Recorded expenses'}
-                        </span>
-                        <p className="bt-kpi-value">
-                          {formatMinorMoney(pnl.totalExpensesMinor, report.currency, locale)}
-                        </p>
-                      </article>
-                      <article className="bt-kpi-card">
-                        <span className="bt-tagline">
-                          {locale === 'es' ? 'Utilidad operativa' : 'Operating profit'}
-                        </span>
-                        <p className="bt-kpi-value">
-                          {formatMinorMoney(pnl.netProfitMinor, report.currency, locale)}
-                        </p>
-                      </article>
-                    </div>
-
-                    <form
-                      className="bt-row"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const parsedPesos = Number.parseInt(expAmount, 10);
-                        if (!expDesc.trim() || !Number.isFinite(parsedPesos) || parsedPesos <= 0) {
-                          return;
-                        }
-                        setOperatingExpenses((prev) => [
-                          {
-                            id: `exp-${Date.now()}`,
-                            category: 'supplies',
-                            description: expDesc.trim(),
-                            amountMinor: parsedPesos * 100,
-                          },
-                          ...prev,
-                        ]);
-                        setExpDesc('');
-                        setExpAmount('');
-                        setFeedback({
-                          tone: 'success',
-                          text:
-                            locale === 'es'
-                              ? 'Gasto operativo registrado.'
-                              : 'Operating expense recorded.',
-                        });
-                      }}
-                    >
-                      <label className="bt-field" style={{ flex: 1.4 }}>
-                        <span className="bt-label">
-                          {locale === 'es' ? 'Concepto del gasto' : 'Expense description'}
-                        </span>
-                        <input
-                          className="bt-input"
-                          value={expDesc}
-                          onChange={(e) => setExpDesc(e.target.value)}
-                          placeholder={locale === 'es' ? 'Ej. Recibo de luz' : 'e.g. Electric bill'}
-                        />
-                      </label>
-                      <label className="bt-field" style={{ flex: 0.8 }}>
-                        <span className="bt-label">
-                          {locale === 'es' ? 'Monto (MXN)' : 'Amount (MXN)'}
-                        </span>
-                        <input
-                          className="bt-input"
-                          type="number"
-                          min="1"
-                          value={expAmount}
-                          onChange={(e) => setExpAmount(e.target.value)}
-                          placeholder="500"
-                        />
-                      </label>
-                      <button
-                        type="submit"
-                        className="bt-btn bt-btn-primary"
-                        style={{ alignSelf: 'flex-end' }}
-                      >
-                        {locale === 'es' ? 'Registrar gasto' : 'Add expense'}
-                      </button>
-                    </form>
+              {!reportLoaded ? (
+                <div className="bt-card bt-owner-empty">
+                  <ChartIcon width={32} height={32} />
+                  <p>
+                    {locale === 'es'
+                      ? 'Consulta los datos del periodo con Actualizar KPIs.'
+                      : 'Load the period’s data with Refresh KPIs.'}
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  {' '}
+                  <div className="bt-row" style={{ marginBottom: '16px' }}>
+                    <Badge tone={report.ledgerReconciled ? 'success' : 'warning'}>
+                      {report.ledgerReconciled ? t.reports.reconciledOk : t.reports.reconciledWarn}
+                    </Badge>
+                    <Badge tone="neutral">
+                      {t.reports.statusLabel}: {report.status}
+                    </Badge>
+                    <Badge tone="neutral">
+                      {t.reports.sourceLabel}: {report.accountingSource}
+                    </Badge>
                   </div>
-                );
-              })()}
+                  <div className="bt-table-wrap">
+                    <table className="bt-table">
+                      <tbody>
+                        <tr>
+                          <td>{t.reports.grossSales}</td>
+                          <td className="bt-num">
+                            {formatMinorMoney(report.grossSalesMinor, report.currency, locale)}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td>{t.reports.refunds}</td>
+                          <td className="bt-num">
+                            {formatMinorMoney(report.refundsMinor, report.currency, locale)}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <strong>{t.reports.netSales}</strong>
+                          </td>
+                          <td className="bt-num">
+                            <strong>
+                              {formatMinorMoney(report.netSalesMinor, report.currency, locale)}
+                            </strong>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td>{t.reports.commissions}</td>
+                          <td className="bt-num">
+                            {formatMinorMoney(report.commissionMinor, report.currency, locale)}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td>{t.reports.margin}</td>
+                          <td className="bt-num">
+                            {formatMinorMoney(report.marginMinor, report.currency, locale)}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td>{t.reports.occupancy}</td>
+                          <td className="bt-num">{report.occupancyPercent}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+              {demoMode &&
+                (() => {
+                  const pnl = summarizeOperatingPnL({
+                    grossRevenueMinor: report.netSalesMinor,
+                    expenses: operatingExpenses,
+                    averageTicketMinor: 35_000,
+                  });
+                  return (
+                    <div className="bt-card bt-stack" style={{ marginTop: '20px' }}>
+                      <div className="bt-row" style={{ justifyContent: 'space-between' }}>
+                        <h2 className="bt-section-title">
+                          {locale === 'es'
+                            ? 'Gastos operativos e Ingresos vs. Gastos'
+                            : 'Operating expenses & Revenue vs. Expenses'}
+                        </h2>
+                        <Badge tone={pnl.isProfitable ? 'success' : 'warning'}>
+                          {locale === 'es'
+                            ? `Punto de equilibrio: ${pnl.breakEvenCutsNeeded} cortes`
+                            : `Break-even: ${pnl.breakEvenCutsNeeded} cuts`}
+                        </Badge>
+                      </div>
 
-              <AnalyticsCharts
-                locale={locale}
-                currency={report.currency}
-                isLive={Boolean(liveSession)}
-                activeBranchName={branchName}
-              />
+                      <div className="bt-kpi-grid">
+                        <article className="bt-kpi-card">
+                          <span className="bt-tagline">
+                            {locale === 'es' ? 'Gastos registrados' : 'Recorded expenses'}
+                          </span>
+                          <p className="bt-kpi-value">
+                            {formatMinorMoney(pnl.totalExpensesMinor, report.currency, locale)}
+                          </p>
+                        </article>
+                        <article className="bt-kpi-card">
+                          <span className="bt-tagline">
+                            {locale === 'es' ? 'Utilidad operativa' : 'Operating profit'}
+                          </span>
+                          <p className="bt-kpi-value">
+                            {formatMinorMoney(pnl.netProfitMinor, report.currency, locale)}
+                          </p>
+                        </article>
+                      </div>
+
+                      <form
+                        className="bt-row"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const parsedPesos = Number.parseInt(expAmount, 10);
+                          if (
+                            !expDesc.trim() ||
+                            !Number.isFinite(parsedPesos) ||
+                            parsedPesos <= 0
+                          ) {
+                            return;
+                          }
+                          setOperatingExpenses((prev) => [
+                            {
+                              id: `exp-${Date.now()}`,
+                              category: 'supplies',
+                              description: expDesc.trim(),
+                              amountMinor: parsedPesos * 100,
+                            },
+                            ...prev,
+                          ]);
+                          setExpDesc('');
+                          setExpAmount('');
+                          setFeedback({
+                            tone: 'success',
+                            text:
+                              locale === 'es'
+                                ? 'Gasto operativo registrado.'
+                                : 'Operating expense recorded.',
+                          });
+                        }}
+                      >
+                        <label className="bt-field" style={{ flex: 1.4 }}>
+                          <span className="bt-label">
+                            {locale === 'es' ? 'Concepto del gasto' : 'Expense description'}
+                          </span>
+                          <input
+                            className="bt-input"
+                            value={expDesc}
+                            onChange={(e) => setExpDesc(e.target.value)}
+                            placeholder={
+                              locale === 'es' ? 'Ej. Recibo de luz' : 'e.g. Electric bill'
+                            }
+                          />
+                        </label>
+                        <label className="bt-field" style={{ flex: 0.8 }}>
+                          <span className="bt-label">
+                            {locale === 'es' ? 'Monto (MXN)' : 'Amount (MXN)'}
+                          </span>
+                          <input
+                            className="bt-input"
+                            type="number"
+                            min="1"
+                            value={expAmount}
+                            onChange={(e) => setExpAmount(e.target.value)}
+                            placeholder="500"
+                          />
+                        </label>
+                        <button
+                          type="submit"
+                          className="bt-btn bt-btn-primary"
+                          style={{ alignSelf: 'flex-end' }}
+                        >
+                          {locale === 'es' ? 'Registrar gasto' : 'Add expense'}
+                        </button>
+                      </form>
+                    </div>
+                  );
+                })()}
+
+              {demoMode && (
+                <AnalyticsCharts
+                  locale={locale}
+                  currency={report.currency}
+                  isLive={Boolean(liveSession)}
+                  activeBranchName={branchName}
+                />
+              )}
             </section>
           )}
 
@@ -1804,11 +2135,23 @@ export function AdminConsole({
             </section>
           )}
 
+          {activeSection === 'settings' && !demoMode && accountRole === 'owner' && liveSession && (
+            <OwnerSettings
+              onSaved={(profile) => {
+                setActiveShopMeta({ businessName: profile.displayName, slug: profile.slug });
+                const stored = loadActiveSession();
+                if (stored) saveActiveSession({ ...stored, businessName: profile.displayName });
+              }}
+              session={liveSession}
+              locale={locale}
+              {...(fetchImpl ? { fetchImpl } : {})}
+            />
+          )}
           {(activeSection === 'crm' ||
             activeSection === 'catalog' ||
             activeSection === 'marketing' ||
             activeSection === 'messaging' ||
-            activeSection === 'settings') && (
+            (activeSection === 'settings' && demoMode)) && (
             <OwnerModules
               mvpMode={mvpMode}
               section={activeSection}

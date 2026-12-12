@@ -41,10 +41,15 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: /Alta rápida de Barbería/i }),
     ).toBeVisible();
+    await page.getByLabel('Nombre de la barbería').fill('Barbería Norte');
+    await page.getByLabel('Identificador público (slug)').fill('barberia-norte');
+    await page.getByLabel('Nombre del propietario').fill('Alex');
     await page.getByRole('button', { name: 'Siguiente' }).click();
     await expect(page.getByLabel('Nombre de la sucursal')).toBeVisible();
     await page.getByRole('button', { name: 'Siguiente' }).click();
     await expect(page.getByLabel('Primer servicio')).toBeVisible();
+    await expect(page.getByRole('radio', { name: /Growth/i })).toBeVisible();
+    await page.getByRole('radio', { name: /Growth/i }).check();
 
     await page.goto('/login');
     await expect(page.getByRole('heading', { level: 1, name: /Iniciar sesión/i })).toBeVisible();
@@ -66,13 +71,9 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
     page,
   }) => {
     await page.goto('/admin');
-    await expect(page.getByRole('navigation', { name: 'Navegación administrativa' })).toBeVisible();
-    await page.getByRole('button', { name: 'POS y caja' }).click();
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Punto de venta y caja' }),
-    ).toBeVisible();
-    await page.getByRole('button', { name: 'Clientes y CRM' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Clientes y CRM' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Accede a tu barbería' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Iniciar sesión' })).toBeVisible();
+    await expect(page.getByText('Sucursal Roma Norte')).toHaveCount(0);
 
     await page.goto('/barber');
     await expect(page.getByRole('heading', { level: 1, name: /Hola, Mateo R\./i })).toBeVisible();

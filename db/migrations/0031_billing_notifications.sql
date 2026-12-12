@@ -1,5 +1,5 @@
 -- ============================================================================
--- Migration 0030: Billing / dunning notifications to the tenant owner
+-- Migration 0031: Billing / dunning notifications to the tenant owner
 -- Reference: FR-017; BR-062 (retry/backoff); BR-070; ADR-011, ADR-012
 -- Locks: new table, trigger on core.saas_subscription_events (insert-only), new functions.
 -- Rollback: expand-only; drop trigger + table without data loss to subscriptions.
@@ -64,7 +64,7 @@ CREATE TRIGGER trg_core_saas_subscription_events_notify
   FOR EACH ROW EXECUTE FUNCTION core.trg_enqueue_billing_notification();
 
 -- Time-based reminders (idempotent per episode): trial ends within 3 days; past_due day 3 and a
--- final warning on day 6 (suspension happens after the 7-day grace, see 0029).
+-- final warning on day 6 (suspension happens after the 7-day grace, see 0030).
 CREATE FUNCTION core.billing_enqueue_reminders(p_now timestamptz DEFAULT now()) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, core
 AS $$

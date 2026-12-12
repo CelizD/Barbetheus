@@ -24,7 +24,7 @@ interface Tenant {
 }
 
 describe.skipIf(!DATABASE_URL)(
-  'Auth hardening (throttle, MFA, reauth, magic link) & real outbox dispatcher (Migration 0027)',
+  'Auth hardening (throttle, MFA, reauth, magic link) & real outbox dispatcher (Migration 0028)',
   () => {
     let pool: Pool;
     const suffix = randomUUID().slice(0, 8);

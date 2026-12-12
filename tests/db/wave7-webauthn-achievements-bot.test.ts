@@ -12,6 +12,7 @@ import {
   POST as achievementsPost,
 } from '@/app/api/v1/loyalty/achievements/route';
 import { POST as onboardingPost } from '@/app/api/v1/onboarding/route';
+import { enrollOwnerMfa } from './helpers/mfa';
 import { POST as botPost } from '@/app/api/v1/public/whatsapp-bot/route';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -93,6 +94,8 @@ describe.skipIf(!RUN_DB_TESTS)(
       };
       createdTenantIds.push(body.data.tenantId);
       createdUserIds.push(body.data.ownerUserId);
+      // Owners must hold a real TOTP-verified session for MFA-gated actions (SEC-005)
+      await enrollOwnerMfa(body.data.sessionToken, body.data.tenantId);
       return body.data;
     }
 

@@ -1,5 +1,5 @@
 -- ============================================================================
--- Migration 0028: Functional scoped API keys, signed outbound webhook delivery,
+-- Migration 0029: Functional scoped API keys, signed outbound webhook delivery,
 --                 and custom roles backed by real iam.roles rows
 -- Reference: SEC-001, SEC-002, SEC-008, BR-062, FR-002, ADR-009
 -- Locks: Additive columns (nullable), new table and functions only.

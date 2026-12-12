@@ -36,4 +36,4 @@ Una revisión del repositorio encontró que:
 - Cambio de comportamiento de API: login puede devolver `403 MFA_REQUIRED` y `429`; el reseteo cierra sesiones. Documentado en `docs/api/openapi.v1.yaml`.
 - Límite conocido: mensajes encolados sin `customerId` no tienen destinatario resolvible y fallan de forma permanente (`recipient_unresolvable`). Las plantillas de WhatsApp deben exponer una única variable `{{1}}`.
 - Límite conocido: la validación SSRF es sintáctica; el emisor de webhooks salientes (aún inexistente) deberá resolver DNS y revalidar la IP antes de conectar.
-- Migración `0027` es solo aditiva (tabla, columnas nulas, funciones). Rollback: eliminar funciones/tabla/columnas; no reescribe datos. El `REVOKE` sobre `iam.user_mfa_factors` es seguro porque ningún código lo usaba.
+- Migración `0028` es solo aditiva (tabla, columnas nulas, funciones). Rollback: eliminar funciones/tabla/columnas; no reescribe datos. El `REVOKE` sobre `iam.user_mfa_factors` es seguro porque ningún código lo usaba.

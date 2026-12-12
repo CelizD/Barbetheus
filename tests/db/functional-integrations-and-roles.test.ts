@@ -41,7 +41,7 @@ interface Tenant {
 }
 
 describe.skipIf(!DATABASE_URL)(
-  'Functional API keys, signed webhook delivery, custom roles & guarded impersonation (Migration 0028)',
+  'Functional API keys, signed webhook delivery, custom roles & guarded impersonation (Migration 0029)',
   () => {
     let pool: Pool;
     const suffix = randomUUID().slice(0, 8);

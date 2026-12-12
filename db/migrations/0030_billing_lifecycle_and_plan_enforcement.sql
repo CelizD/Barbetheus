@@ -1,5 +1,5 @@
 -- ============================================================================
--- Migration 0029: Billing provider linkage, idempotent billing events, trial /
+-- Migration 0030: Billing provider linkage, idempotent billing events, trial /
 --                 past-due / cancellation lifecycle and DB-enforced plan limits
 -- Reference: FR-017; BR-003; BR-069; BR-070; ADR-011
 -- Locks: ADD COLUMN (nullable/defaulted) on a small table, new tables, triggers

@@ -130,7 +130,7 @@ Cada runbook sigue la estructura obligatoria: **Señal · Impacto · Contención
 ## Anexo · API keys, webhooks salientes y roles (ADR-010)
 
 - **Webhook sin entregas:** revisar `messaging.webhook_deliveries` (`status`, `last_error`). `blocked_host`/`blocked_address` = destino privado (SSRF); 4xx permanentes no se reintentan. El cron `/api/v1/cron/dispatch-outbox` devuelve además el resumen `webhooks`.
-- **Webhooks anteriores a 0028:** sin `signing_secret_encrypted`; eliminarlos y recrearlos para obtener un secreto nuevo (se muestra una sola vez).
+- **Webhooks anteriores a 0029:** sin `signing_secret_encrypted`; eliminarlos y recrearlos para obtener un secreto nuevo (se muestra una sola vez).
 - **API key comprometida:** revocar desde `/developer/api-keys` (DELETE); el efecto es inmediato porque se resuelve por hash en cada petición.
 - **Impersonación:** requiere grant activo y MFA/reauth del agente de soporte; cerrar con `DELETE /superadmin/impersonate`. Todo queda en `audit` como `iam.impersonation.started`.
 

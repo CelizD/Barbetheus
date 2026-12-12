@@ -1,5 +1,5 @@
 -- ============================================================================
--- Migration 0031: Personal-data purge after the retention window (BR-070, SEC-007, SEC-008)
+-- Migration 0032: Personal-data purge after the retention window (BR-070, SEC-007, SEC-008)
 -- Reference: FR-017; ADR-013
 -- Locks: ADD COLUMN on a small table, new tables/functions/trigger. No data is changed here.
 -- Rollback: expand-only. The purge itself is IRREVERSIBLE and is gated in the application

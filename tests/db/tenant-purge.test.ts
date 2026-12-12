@@ -22,7 +22,7 @@ interface Tenant {
   token: string;
 }
 
-describe.skipIf(!DATABASE_URL)('Personal-data purge after retention (0031, ADR-013)', () => {
+describe.skipIf(!DATABASE_URL)('Personal-data purge after retention (0032, ADR-013)', () => {
   let pool: Pool;
   const suffix = randomUUID().slice(0, 8);
   const tenants: Tenant[] = [];

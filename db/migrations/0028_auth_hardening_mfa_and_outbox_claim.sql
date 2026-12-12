@@ -1,5 +1,5 @@
 -- ============================================================================
--- Migration 0027: Authentication hardening (throttling, TOTP factors) and
+-- Migration 0028: Authentication hardening (throttling, TOTP factors) and
 --                 cross-tenant outbox claiming for the real dispatcher
 -- Reference: SEC-001, SEC-004, SEC-005, SEC-008, BR-062, ADR-002
 -- Locks: Additive table/column/function changes only. ALTER TABLE ... ADD COLUMN

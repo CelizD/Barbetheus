@@ -18,5 +18,5 @@ Las API keys se podían crear pero no autenticaban; los webhooks salientes se re
 
 ## Consecuencias
 
-- Webhooks creados antes de la migración 0028 carecen de secreto cifrado y deben recrearse.
+- Webhooks creados antes de la migración 0029 carecen de secreto cifrado y deben recrearse.
 - Pendiente: token de sesión en cookie HttpOnly, secreto de webhook entrante por tenant, facturación y ciclo de vida del tenant.

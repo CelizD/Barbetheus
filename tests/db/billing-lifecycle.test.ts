@@ -35,7 +35,7 @@ interface Tenant {
   token: string;
 }
 
-describe.skipIf(!DATABASE_URL)('Billing: trial, signed provider webhooks, lifecycle (0029)', () => {
+describe.skipIf(!DATABASE_URL)('Billing: trial, signed provider webhooks, lifecycle (0030)', () => {
   let pool: Pool;
   const suffix = randomUUID().slice(0, 8);
   const tenants: Tenant[] = [];

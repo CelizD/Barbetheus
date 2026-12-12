@@ -45,3 +45,9 @@ export const ONBOARDING_LIMITS = {
   perIp: { windowSeconds: 3600, limit: 5 },
   global: { windowSeconds: 3600, limit: 300 },
 } as const;
+
+export const PASSWORD_RESET_LIMITS = {
+  requestPerIp: { windowSeconds: 3600, limit: 10 },
+  requestPerEmail: { windowSeconds: 3600, limit: 3 },
+  confirmPerIp: { windowSeconds: 900, limit: 20 },
+} as const;

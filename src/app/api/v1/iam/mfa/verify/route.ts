@@ -1,5 +1,11 @@
 import { getAppPostgresPool } from '@/adapters/postgres/client';
-import { resolveRequestActor, totpCodeSchema, verifyMfaChallenge } from '@/modules/iam';
+import {
+  recoveryCodeSchema,
+  resolveRequestActor,
+  totpCodeSchema,
+  verifyMfaChallenge,
+  verifyRecoveryCode,
+} from '@/modules/iam';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
 
@@ -16,6 +22,13 @@ export async function POST(request: Request) {
       body = await request.json();
     } catch {
       throw new AppError('VALIDATION_ERROR', { details: [{ issue: 'Invalid JSON body.' }] });
+    }
+    // A lost authenticator is answered with a one-time recovery code instead of a TOTP code.
+    const recovery = recoveryCodeSchema.safeParse(body);
+    if (recovery.success) {
+      return jsonSuccess(await verifyRecoveryCode(pool, actor, recovery.data.recoveryCode, meta), {
+        requestId,
+      });
     }
     const parsed = totpCodeSchema.safeParse(body);
     if (!parsed.success) {

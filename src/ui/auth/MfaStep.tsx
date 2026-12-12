@@ -25,6 +25,17 @@ const COPY = {
     wrongCode: 'Código incorrecto o vencido. Inténtalo con el siguiente código.',
     locked: 'Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.',
     generic: 'No se pudo completar la verificación.',
+    recoveryToggle: 'Perdí mi autenticador: usar un código de recuperación',
+    totpToggle: 'Usar el código de mi app autenticadora',
+    recoveryLabel: 'Código de recuperación',
+    recoveryHelp:
+      'Escribe uno de los códigos de recuperación que guardaste. Cada uno sirve una sola vez.',
+    invalidRecovery: 'Ingresa un código de recuperación válido (10 caracteres).',
+    wrongRecovery: 'Código de recuperación incorrecto o ya usado.',
+    savedTitle: 'Guarda tus códigos de recuperación',
+    savedIntro:
+      'Si pierdes tu autenticador, cada código te deja entrar una vez. Se muestran solo ahora: guárdalos en un lugar seguro (gestor de contraseñas o impresos).',
+    savedDone: 'Ya los guardé',
   },
   en: {
     loading: 'Checking your second factor…',
@@ -45,6 +56,16 @@ const COPY = {
     wrongCode: 'Wrong or expired code. Try the next code.',
     locked: 'Too many attempts. Wait 15 minutes and try again.',
     generic: 'Verification could not be completed.',
+    recoveryToggle: 'I lost my authenticator: use a recovery code',
+    totpToggle: 'Use the code from my authenticator app',
+    recoveryLabel: 'Recovery code',
+    recoveryHelp: 'Enter one of the recovery codes you saved. Each one works only once.',
+    invalidRecovery: 'Enter a valid recovery code (10 characters).',
+    wrongRecovery: 'Recovery code is wrong or already used.',
+    savedTitle: 'Save your recovery codes',
+    savedIntro:
+      'If you lose your authenticator, each code lets you in once. They are shown only now: store them somewhere safe (password manager or printed).',
+    savedDone: 'I have saved them',
   },
 } as const;
 
@@ -69,6 +90,8 @@ export function MfaStep({ locale, session, mode, onVerified }: MfaStepProps) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [issuedCodes, setIssuedCodes] = useState<readonly string[] | null>(null);
 
   useEffect(() => {
     if (mode !== 'auto') return;
@@ -103,27 +126,70 @@ export function MfaStep({ locale, session, mode, onVerified }: MfaStepProps) {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!/^\d{6}$/.test(code.trim())) {
-      setError(t.invalidCode);
+    const recoveryMode = resolved === 'challenge' && useRecovery;
+    if (recoveryMode ? code.replace(/[\s-]/g, '').length !== 10 : !/^\d{6}$/.test(code.trim())) {
+      setError(recoveryMode ? t.invalidRecovery : t.invalidCode);
       return;
     }
     setBusy(true);
     setError(null);
-    const res = await callBarbetheusApi({
+    const res = await callBarbetheusApi<{ recoveryCodes?: readonly string[] }>({
       path: resolved === 'enroll' ? '/iam/mfa/totp/confirm' : '/iam/mfa/verify',
       method: 'POST',
       session,
       locale,
-      body: { code: code.trim() },
+      body: recoveryMode ? { recoveryCode: code.trim() } : { code: code.trim() },
     });
     setBusy(false);
     if (res.ok) {
       setCode('');
       setSetup(null);
+      if (resolved === 'enroll' && res.data?.recoveryCodes?.length) {
+        // Codes are shown exactly once; continue only after the user confirms they saved them.
+        setIssuedCodes(res.data.recoveryCodes);
+        return;
+      }
       onVerified();
       return;
     }
-    setError(res.status === 429 ? t.locked : res.status === 401 ? t.wrongCode : t.generic);
+    setError(
+      res.status === 429
+        ? t.locked
+        : res.status === 401
+          ? recoveryMode
+            ? t.wrongRecovery
+            : t.wrongCode
+          : t.generic,
+    );
+  }
+
+  if (issuedCodes) {
+    return (
+      <section className="bt-stack" aria-labelledby="bt-mfa-codes-title">
+        <h2 id="bt-mfa-codes-title" className="bt-section-title">
+          {t.savedTitle}
+        </h2>
+        <p className="bt-tagline">{t.savedIntro}</p>
+        <ul
+          aria-label={t.savedTitle}
+          style={{ columns: 2, listStyle: 'none', padding: 0, fontFamily: 'monospace' }}
+        >
+          {issuedCodes.map((c) => (
+            <li key={c}>{c}</li>
+          ))}
+        </ul>
+        <button
+          type="button"
+          className="bt-btn bt-btn-primary"
+          onClick={() => {
+            setIssuedCodes(null);
+            onVerified();
+          }}
+        >
+          {t.savedDone}
+        </button>
+      </section>
+    );
   }
 
   if (resolved === null) {
@@ -168,19 +234,21 @@ export function MfaStep({ locale, session, mode, onVerified }: MfaStepProps) {
           <p className="bt-tagline">{t.confirmHelp}</p>
         </div>
       ) : null}
-      {resolved === 'challenge' ? <p className="bt-tagline">{t.challengeHelp}</p> : null}
+      {resolved === 'challenge' ? (
+        <p className="bt-tagline">{useRecovery ? t.recoveryHelp : t.challengeHelp}</p>
+      ) : null}
       {showCodeForm ? (
         <form onSubmit={(e) => void submit(e)} noValidate>
           <div className="bt-field">
             <label htmlFor="bt-mfa-code" className="bt-label">
-              {t.codeLabel}
+              {resolved === 'challenge' && useRecovery ? t.recoveryLabel : t.codeLabel}
             </label>
             <input
               id="bt-mfa-code"
               type="text"
-              inputMode="numeric"
+              inputMode={resolved === 'challenge' && useRecovery ? 'text' : 'numeric'}
               autoComplete="one-time-code"
-              maxLength={6}
+              maxLength={resolved === 'challenge' && useRecovery ? 16 : 6}
               value={code}
               onChange={(e) => setCode(e.target.value)}
               className="bt-input"
@@ -195,6 +263,19 @@ export function MfaStep({ locale, session, mode, onVerified }: MfaStepProps) {
           <button type="submit" className="bt-btn bt-btn-primary" disabled={busy}>
             {busy ? t.verifying : t.verify}
           </button>
+          {resolved === 'challenge' ? (
+            <button
+              type="button"
+              className="bt-btn bt-btn-ghost"
+              onClick={() => {
+                setUseRecovery((v) => !v);
+                setCode('');
+                setError(null);
+              }}
+            >
+              {useRecovery ? t.totpToggle : t.recoveryToggle}
+            </button>
+          ) : null}
         </form>
       ) : error ? (
         <p role="alert" className="bt-alert">

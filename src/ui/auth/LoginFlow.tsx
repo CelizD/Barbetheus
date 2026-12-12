@@ -44,6 +44,7 @@ const COPY = {
     openAdmin: 'Abrir mi estación',
     newShopPrompt: '¿Nueva barbería?',
     openOnboarding: 'Crear cuenta en 2 minutos',
+    forgot: '¿Olvidaste tu contraseña?',
   },
   en: {
     title: 'Sign in to BARBETHEUS',
@@ -65,6 +66,7 @@ const COPY = {
     openAdmin: 'Open my workspace',
     newShopPrompt: 'New barbershop?',
     openOnboarding: 'Create workspace in 2 minutes',
+    forgot: 'Forgot your password?',
   },
 } as const;
 
@@ -253,6 +255,11 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
                 >
                   {submitting ? t.verifying : t.loginBtn}
                 </button>
+                <p style={{ textAlign: 'center', marginTop: '0.75rem' }}>
+                  <Link href="/forgot-password" className="bt-link">
+                    {t.forgot}
+                  </Link>
+                </p>
               </form>
             ) : pending ? (
               <MfaStep

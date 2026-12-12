@@ -26,6 +26,15 @@ export {
 
 export { resolveRequestActor } from './application/auth-context';
 
+export {
+  PASSWORD_RESET_TTL_MINUTES,
+  confirmPasswordReset,
+  passwordResetConfirmSchema,
+  passwordResetRequestSchema,
+  requestPasswordReset,
+  type PasswordResetMailer,
+} from './application/password-reset-service';
+
 export { SESSION_TTL_SECONDS, deliverSession } from './application/session-delivery';
 
 export {
@@ -74,8 +83,11 @@ export {
   getMfaStatus,
   reauthSchema,
   reauthenticateWithPassword,
+  recoveryCodeSchema,
+  regenerateRecoveryCodes,
   totpCodeSchema,
   verifyMfaChallenge,
+  verifyRecoveryCode,
   type MfaCommandMeta,
   type MfaLoginState,
   type MfaStatusView,

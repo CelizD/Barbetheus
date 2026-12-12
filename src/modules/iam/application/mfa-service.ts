@@ -7,7 +7,17 @@ import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
 import { SystemClock, type Clock } from '@/shared/kernel/time';
 import { verifyStaffPassword } from '../domain/password';
-import { MFA_MANDATORY_ROLES, type VerifiedActorContext } from '../domain/rbac';
+import {
+  RECOVERY_CODE_COUNT,
+  generateRecoveryCodes,
+  hashRecoveryCode,
+  normalizeRecoveryCode,
+} from '../domain/recovery-codes';
+import {
+  DEFAULT_REAUTH_WINDOW_MS,
+  MFA_MANDATORY_ROLES,
+  type VerifiedActorContext,
+} from '../domain/rbac';
 import {
   buildOtpAuthUri,
   decryptSecret,
@@ -41,6 +51,8 @@ export interface MfaStatusView {
   readonly pendingEnrollment: boolean;
   readonly sessionMfaVerified: boolean;
   readonly roleRequiresMfa: boolean;
+  /** Unused one-time recovery codes left (present on status reads and recovery logins). */
+  readonly recoveryCodesRemaining?: number;
 }
 
 function encryptionKey(): string {
@@ -98,14 +110,45 @@ export async function getMfaStatus(
     async (client) => {
       const verified = await loadFactor(client, actor.userId, 'verified', false);
       const pending = await loadFactor(client, actor.userId, 'pending', false);
-      return describeMfaState({
-        role: actor.role,
-        enrolled: Boolean(verified),
-        pendingEnrollment: Boolean(pending),
-        sessionMfaVerified: Boolean(actor.mfaVerifiedAt),
-      });
+      const remaining = await countRecoveryCodes(client, actor.userId);
+      return {
+        ...describeMfaState({
+          role: actor.role,
+          enrolled: Boolean(verified),
+          pendingEnrollment: Boolean(pending),
+          sessionMfaVerified: Boolean(actor.mfaVerifiedAt),
+        }),
+        recoveryCodesRemaining: remaining,
+      };
     },
   );
+}
+
+async function countRecoveryCodes(client: PoolClient, userId: string): Promise<number> {
+  const res = await client.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM iam.mfa_recovery_codes WHERE user_id = $1 AND used_at IS NULL`,
+    [userId],
+  );
+  return Number(res.rows[0]?.n ?? 0);
+}
+
+/** Replaces every recovery code with a fresh set; returns the plaintext codes ONCE. */
+async function issueRecoveryCodes(
+  client: PoolClient,
+  userId: string,
+  key: string,
+): Promise<string[]> {
+  await client.query(`DELETE FROM iam.mfa_recovery_codes WHERE user_id = $1`, [userId]);
+  const codes = generateRecoveryCodes(RECOVERY_CODE_COUNT);
+  for (const code of codes) {
+    const normalized = normalizeRecoveryCode(code);
+    if (!normalized) throw new AppError('INTERNAL_ERROR');
+    await client.query(`INSERT INTO iam.mfa_recovery_codes (user_id, code_hash) VALUES ($1, $2)`, [
+      userId,
+      hashRecoveryCode(normalized, key),
+    ]);
+  }
+  return codes;
 }
 
 export function describeMfaState(params: {
@@ -244,15 +287,17 @@ export async function confirmTotpEnrollment(
   code: string,
   meta: MfaCommandMeta,
   clock: Clock = new SystemClock(),
-): Promise<MfaStatusView> {
+): Promise<MfaStatusView & { readonly recoveryCodes: readonly string[] }> {
   const key = encryptionKey();
   const now = clock.now();
+  let recoveryCodes: string[] = [];
   const outcome = await withTenantTransaction(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
       const res = await checkCode(client, actor, 'pending', code, now, key);
       if (res.ok && res.factorId) {
+        recoveryCodes = await issueRecoveryCodes(client, actor.userId, key);
         await client.query(
           `UPDATE iam.user_mfa_factors SET status = 'verified', verified_at = $2 WHERE id = $1`,
           [res.factorId, now.toISOString()],
@@ -273,12 +318,16 @@ export async function confirmTotpEnrollment(
     },
   );
   if (!outcome.ok) throw failure(outcome.reason);
-  return describeMfaState({
-    role: actor.role,
-    enrolled: true,
-    pendingEnrollment: false,
-    sessionMfaVerified: true,
-  });
+  return {
+    ...describeMfaState({
+      role: actor.role,
+      enrolled: true,
+      pendingEnrollment: false,
+      sessionMfaVerified: true,
+    }),
+    recoveryCodes,
+    recoveryCodesRemaining: recoveryCodes.length,
+  };
 }
 
 /** Answers the MFA challenge for the current session (also refreshes reauthentication). */
@@ -389,4 +438,133 @@ export async function reauthenticateWithPassword(
     throw new AppError('UNAUTHORIZED', { details: [{ issue: 'Invalid password.' }] });
   }
   return { reauthenticatedAt: now.toISOString() };
+}
+
+export const recoveryCodeSchema = z.object({ recoveryCode: z.string().trim().min(8).max(24) });
+
+/**
+ * Answers the MFA challenge with a one-time recovery code (lost authenticator). Shares the
+ * authenticator's failed-attempt lockout so recovery codes cannot be guessed faster than TOTP.
+ */
+export async function verifyRecoveryCode(
+  pool: Pool,
+  actor: VerifiedActorContext,
+  recoveryCode: string,
+  meta: MfaCommandMeta,
+  clock: Clock = new SystemClock(),
+): Promise<MfaStatusView> {
+  const key = encryptionKey();
+  const now = clock.now();
+  const normalized = normalizeRecoveryCode(recoveryCode);
+  let remaining = 0;
+  const outcome = await withTenantTransaction(
+    pool,
+    { tenantId: actor.tenantId, userId: actor.userId },
+    async (client): Promise<CheckOutcome> => {
+      const factor = await loadFactor(client, actor.userId, 'verified', true);
+      let result: CheckOutcome;
+      if (!factor) {
+        result = { ok: false, reason: 'not_enrolled' };
+      } else if (factor.locked_until && factor.locked_until.getTime() > now.getTime()) {
+        result = { ok: false, reason: 'locked' };
+      } else {
+        const used = normalized
+          ? await client.query(
+              `UPDATE iam.mfa_recovery_codes SET used_at = $3
+               WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL
+               RETURNING id`,
+              [actor.userId, hashRecoveryCode(normalized, key), now.toISOString()],
+            )
+          : null;
+        if (used && (used.rowCount ?? 0) > 0) {
+          await client.query(
+            `UPDATE iam.user_mfa_factors SET failed_attempts = 0, locked_until = NULL WHERE id = $1`,
+            [factor.id],
+          );
+          await markSession(client, actor.sessionId, now, true);
+          remaining = await countRecoveryCodes(client, actor.userId);
+          result = { ok: true };
+        } else {
+          const attempts = factor.failed_attempts + 1;
+          const lock = attempts >= MFA_MAX_FAILED_ATTEMPTS;
+          await client.query(
+            `UPDATE iam.user_mfa_factors SET failed_attempts = $2, locked_until = $3 WHERE id = $1`,
+            [
+              factor.id,
+              lock ? 0 : attempts,
+              lock ? new Date(now.getTime() + MFA_LOCK_MINUTES * 60_000).toISOString() : null,
+            ],
+          );
+          result = { ok: false, reason: 'invalid' };
+        }
+      }
+      await recordAuditEvent(client, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: result.ok ? 'iam.mfa.recovery_used' : 'iam.mfa.recovery_failed',
+        targetType: 'session',
+        targetId: actor.sessionId,
+        outcome: result.ok ? 'success' : 'denied',
+        requestId: meta.requestId,
+        clientIp: meta.clientIp ?? null,
+        metadata: result.ok ? { remaining } : { reason: result.reason },
+      });
+      return result;
+    },
+  );
+  if (!outcome.ok) throw failure(outcome.reason);
+  return {
+    ...describeMfaState({
+      role: actor.role,
+      enrolled: true,
+      pendingEnrollment: false,
+      sessionMfaVerified: true,
+    }),
+    recoveryCodesRemaining: remaining,
+  };
+}
+
+/**
+ * Issues a brand-new set of recovery codes (old ones stop working). Requires a verified MFA
+ * session and a recent password re-entry (SEC-004).
+ */
+export async function regenerateRecoveryCodes(
+  pool: Pool,
+  actor: VerifiedActorContext,
+  meta: MfaCommandMeta,
+  clock: Clock = new SystemClock(),
+): Promise<{ readonly recoveryCodes: readonly string[] }> {
+  const key = encryptionKey();
+  if (!actor.mfaVerifiedAt) {
+    throw new AppError('MFA_REQUIRED');
+  }
+  if (
+    !actor.reauthenticatedAt ||
+    clock.now().getTime() - actor.reauthenticatedAt.getTime() > DEFAULT_REAUTH_WINDOW_MS
+  ) {
+    throw new AppError('REAUTH_REQUIRED');
+  }
+  return withTenantTransaction(
+    pool,
+    { tenantId: actor.tenantId, userId: actor.userId },
+    async (client) => {
+      if (!(await loadFactor(client, actor.userId, 'verified', true))) {
+        throw new AppError('MFA_REQUIRED', {
+          details: [{ issue: 'No authenticator is enrolled for this account.' }],
+        });
+      }
+      const recoveryCodes = await issueRecoveryCodes(client, actor.userId, key);
+      await recordAuditEvent(client, {
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId,
+        action: 'iam.mfa.recovery_regenerated',
+        targetType: 'user',
+        targetId: actor.userId,
+        outcome: 'success',
+        requestId: meta.requestId,
+        clientIp: meta.clientIp ?? null,
+      });
+      return { recoveryCodes };
+    },
+  );
 }

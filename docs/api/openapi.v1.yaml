@@ -263,7 +263,7 @@ paths:
   /iam/mfa/totp/confirm:
     post:
       operationId: confirmTotpEnrollment
-      summary: Confirmar el alta TOTP con el primer código válido (marca la sesión con MFA)
+      summary: Confirmar el alta TOTP con el primer código válido (marca la sesión con MFA y emite 10 códigos de recuperación, mostrados una sola vez)
       tags:
         - IAM
       security:
@@ -299,10 +299,83 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /iam/mfa/recovery-codes:
+    post:
+      operationId: regenerateMfaRecoveryCodes
+      summary: Reemplazar los códigos de recuperación (exige MFA verificado y reautenticación reciente)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Nuevo conjunto de 10 códigos (Cache-Control no-store); los anteriores dejan de funcionar
+        '403':
+          description: MFA_REQUIRED o REAUTH_REQUIRED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /iam/password-reset/request:
+    post:
+      operationId: requestPasswordReset
+      summary: Solicitar enlace de restablecimiento (respuesta neutra; 10/h por IP y 3/h por correo)
+      description: >
+        Siempre responde 202 igual exista o no la cuenta. El enlace (30 min, un solo uso) lleva el
+        token en el fragmento `#token=`. Requiere `Origin` del mismo origen.
+      tags:
+        - IAM
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      responses:
+        '202':
+          description: Solicitud aceptada
+        '403':
+          description: Origin ausente o de otro origen (CSRF)
+        '429':
+          description: Límite excedido; ver `Retry-After`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /iam/password-reset/confirm:
+    post:
+      operationId: confirmPasswordReset
+      summary: Fijar nueva contraseña con el token del enlace (revoca todas las sesiones y desbloquea la cuenta)
+      description: >
+        No omite el segundo factor: el siguiente inicio de sesión sigue pidiendo TOTP o un código de
+        recuperación. Expira la cookie de sesión del navegador.
+      tags:
+        - IAM
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirm'
+      responses:
+        '200':
+          description: Contraseña actualizada
+        '400':
+          description: Token inválido, vencido o ya usado, o contraseña de menos de 10 caracteres
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Origin ausente o de otro origen (CSRF)
+        '429':
+          description: Límite por IP excedido
   /iam/mfa/verify:
     post:
       operationId: verifyMfaChallenge
-      summary: Responder el reto TOTP de la sesión (anti-replay, bloqueo tras 5 fallos)
+      summary: Responder el reto con TOTP o con un código de recuperación de un solo uso (anti-replay, bloqueo compartido tras 5 fallos)
       tags:
         - IAM
       security:
@@ -314,7 +387,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TotpCode'
+              oneOf:
+                - $ref: '#/components/schemas/TotpCode'
+                - type: object
+                  required: [recoveryCode]
+                  properties:
+                    recoveryCode:
+                      type: string
+                      description: Código de recuperación (se ignoran guiones, espacios y mayúsculas).
       responses:
         '200':
           description: Sesión con MFA verificado y reautenticación renovada
@@ -1928,6 +2008,24 @@ components:
         pendingEnrollment: { type: boolean }
         sessionMfaVerified: { type: boolean }
         roleRequiresMfa: { type: boolean }
+        recoveryCodesRemaining:
+          type: integer
+          description: Códigos de recuperación sin usar (lecturas de estado y accesos con código de recuperación).
+        recoveryCodes:
+          type: array
+          items: { type: string }
+          description: Solo en la confirmación del alta TOTP; se muestran UNA vez (formato XXXXX-XXXXX).
+    PasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+    PasswordResetConfirm:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token: { type: string, minLength: 32, maxLength: 128 }
+        newPassword: { type: string, minLength: 10, maxLength: 128 }
     ApiMeta:
       type: object
       required: [requestId]

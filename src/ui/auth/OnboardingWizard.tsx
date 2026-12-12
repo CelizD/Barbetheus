@@ -2,6 +2,11 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import {
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_MAX_LENGTH,
+  passwordPolicyViolation,
+} from '@/shared/security/password-policy';
 import { Badge } from '@/ui/components/Badge';
 
 interface ProvisionedWorkspace {
@@ -35,6 +40,13 @@ const COPY = {
     submitBtn: 'Crear barbería',
     submitting: 'Creando espacio…',
     errorGeneric: 'No se pudo completar el alta. Verifica los campos.',
+    credentialsPair: 'Para crear el acceso del dueño, completa el correo y la contraseña juntos.',
+    passwordPolicy:
+      'La contraseña debe tener entre 10 y 128 caracteres, no ser común ni repetitiva.',
+    invalidFields: 'Revisa los siguientes campos:',
+    privateOnly: 'El registro público está deshabilitado. Solicita el alta a Volantius.',
+    ownerEmail: 'Correo de acceso (dueño)',
+    ownerPassword: 'Contraseña (mín. 10 caracteres)',
     doneTitle: '¡Tu barbería está lista!',
     doneSubtitle: 'Se crearon los roles RBAC, la sucursal, el portal público y tu primer servicio.',
     openAdmin: 'Ir a Consola Operativa',
@@ -61,6 +73,13 @@ const COPY = {
     submitBtn: 'Create barbershop',
     submitting: 'Provisioning workspace…',
     errorGeneric: 'Unable to complete onboarding. Check all fields.',
+    credentialsPair: 'To create owner access, provide both an email and a password.',
+    passwordPolicy:
+      'The password must have 10 to 128 characters and must not be common or repetitive.',
+    invalidFields: 'Check the following fields:',
+    privateOnly: 'Public registration is disabled. Contact Volantius for onboarding.',
+    ownerEmail: 'Owner login email',
+    ownerPassword: 'Password (min 10 chars)',
     doneTitle: 'Your barbershop is ready!',
     doneSubtitle: 'RBAC roles, first branch, public portal, and initial service are active.',
     openAdmin: 'Open Operations Console',
@@ -94,9 +113,25 @@ export function OnboardingWizard({
 
   const t = COPY[locale];
 
+  function checkCredentials(): boolean {
+    if (Boolean(ownerEmail.trim()) !== Boolean(ownerPassword)) {
+      setErrorMessage(t.credentialsPair);
+      return false;
+    }
+    if (ownerPassword && passwordPolicyViolation(ownerPassword)) {
+      setErrorMessage(t.passwordPolicy);
+      return false;
+    }
+    return true;
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
+    if (!checkCredentials()) {
+      setStep(1);
+      return;
+    }
     setSubmitting(true);
     try {
       const response = await fetch('/api/v1/onboarding', {
@@ -110,7 +145,7 @@ export function OnboardingWizard({
           slug,
           ownerName,
           ...(ownerEmail.trim() ? { ownerEmail: ownerEmail.trim() } : {}),
-          ...(ownerPassword.length >= 6 ? { ownerPassword } : {}),
+          ...(ownerPassword ? { ownerPassword } : {}),
           branchName,
           branchCode,
           timeZone,
@@ -121,6 +156,41 @@ export function OnboardingWizard({
         }),
       });
       if (!response.ok) {
+        const failure = (await response.json().catch(() => null)) as {
+          error?: { details?: { field?: string }[] };
+        } | null;
+        if (response.status === 404) {
+          setErrorMessage(t.privateOnly);
+          return;
+        }
+        const fields = {
+          businessName: [t.businessName, 1],
+          slug: [t.slug, 1],
+          ownerName: [t.ownerName, 1],
+          ownerEmail: [t.ownerEmail, 1],
+          ownerPassword: [t.ownerPassword, 1],
+          branchName: [t.branchName, 2],
+          branchCode: [t.branchCode, 2],
+          timeZone: [t.timeZone, 2],
+          currency: [t.currency, 2],
+          firstServiceName: [t.serviceName, 3],
+          firstServiceDurationMinutes: [t.serviceDuration, 3],
+          firstServicePriceMinor: [t.servicePrice, 3],
+        } as const;
+        const entries = Array.isArray(failure?.error?.details)
+          ? failure.error.details.flatMap((detail) =>
+              detail?.field && Object.hasOwn(fields, detail.field)
+                ? [fields[detail.field as keyof typeof fields]]
+                : [],
+            )
+          : [];
+        if (response.status === 400 && entries.length) {
+          setStep(Math.min(...entries.map((entry) => entry[1])) as 1 | 2 | 3);
+          setErrorMessage(
+            `${t.invalidFields} ${[...new Set(entries.map((entry) => entry[0]))].join(', ')}`,
+          );
+          return;
+        }
         setErrorMessage(t.errorGeneric);
         return;
       }
@@ -248,7 +318,7 @@ export function OnboardingWizard({
                 </div>
                 <div className="bt-field">
                   <label htmlFor="ob-email" className="bt-label">
-                    {locale === 'es' ? 'Correo de acceso (dueño)' : 'Owner login email'}
+                    {t.ownerEmail}
                   </label>
                   <input
                     id="ob-email"
@@ -261,11 +331,14 @@ export function OnboardingWizard({
                 </div>
                 <div className="bt-field">
                   <label htmlFor="ob-password" className="bt-label">
-                    {locale === 'es' ? 'Contraseña (mín. 6 caracteres)' : 'Password (min 6 chars)'}
+                    {t.ownerPassword}
                   </label>
                   <input
                     id="ob-password"
                     type="password"
+                    minLength={PASSWORD_MIN_LENGTH}
+                    maxLength={PASSWORD_MAX_LENGTH}
+                    autoComplete="new-password"
                     value={ownerPassword}
                     onChange={(e) => setOwnerPassword(e.target.value)}
                     placeholder="••••••••"
@@ -276,7 +349,11 @@ export function OnboardingWizard({
                   type="button"
                   className="bt-btn bt-btn-primary"
                   style={{ width: '100%' }}
-                  onClick={() => setStep(2)}
+                  onClick={(event) => {
+                    setErrorMessage(null);
+                    if (checkCredentials() && event.currentTarget.form?.reportValidity())
+                      setStep(2);
+                  }}
                 >
                   {t.nextBtn}
                 </button>

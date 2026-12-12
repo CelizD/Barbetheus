@@ -224,6 +224,63 @@ describe('OnboardingWizard (3-step self-service barbershop provisioning)', () =>
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('rejects a short owner password before any network request', () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    render(<OnboardingWizard initialLocale="es" />);
+    fireEvent.change(screen.getByLabelText('Correo de acceso (dueño)'), {
+      target: { value: 'owner@example.test' },
+    });
+    fireEvent.change(screen.getByLabelText('Contraseña (mín. 10 caracteres)'), {
+      target: { value: 'Abc12345' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('entre 10 y 128 caracteres');
+    expect(screen.getByLabelText('Correo de acceso (dueño)')).toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not silently drop an incomplete email/password pair', () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    render(<OnboardingWizard initialLocale="es" />);
+    fireEvent.change(screen.getByLabelText('Correo de acceso (dueño)'), {
+      target: { value: 'owner@example.test' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('correo y la contraseña juntos');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('returns to the relevant field on a structured HTTP 400 without echoing server details', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: { details: [{ field: 'timeZone', issue: 'synthetic internal detail' }] },
+        }),
+        { status: 400 },
+      ),
+    );
+    render(<OnboardingWizard initialLocale="es" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Crear barbería' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Zona horaria (IANA)');
+      expect(screen.getByRole('alert')).not.toHaveTextContent('synthetic internal detail');
+      expect(screen.getByLabelText('Zona horaria (IANA)')).toBeInTheDocument();
+    });
+  });
+
+  it('explains that private onboarding is required when the endpoint is disabled', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('{}', { status: 404 }));
+    render(<OnboardingWizard initialLocale="es" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Crear barbería' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('registro público está deshabilitado'),
+    );
+  });
+
   it('shows accessible error alert when onboarding API fails', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('Conflict', { status: 409 }));
 

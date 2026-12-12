@@ -189,7 +189,7 @@ export function AccountSecurity({
     }
   }
 
-  const dashboard = '/admin';
+  const dashboard = session?.roleCode === 'volantius_support' ? '/superadmin' : '/admin';
 
   return (
     <div className="bt-shell">
@@ -319,9 +319,11 @@ export function AccountSecurity({
               ) : null}
             </div>
 
-            <Link href="/billing" className="bt-link">
-              {t.billing}
-            </Link>
+            {session?.roleCode !== 'volantius_support' && (
+              <Link href="/billing" className="bt-link">
+                {t.billing}
+              </Link>
+            )}
             <Link href={dashboard} className="bt-link">
               {t.backWorkspace}
             </Link>

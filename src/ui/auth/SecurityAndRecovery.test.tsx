@@ -22,6 +22,18 @@ describe('AccountSecurity (TOTP enrollment + reauth)', () => {
     saveActiveSession({ tenantId: 't-1', bearerToken: 'tok-123456789012345678' });
   });
 
+  it('returns a Volantius operator to the platform workspace after MFA', async () => {
+    saveActiveSession({ tenantId: 'platform', roleCode: 'volantius_support' });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      json({ data: { enrolled: true, sessionMfaVerified: true } }),
+    );
+    render(<AccountSecurity initialLocale="es" />);
+    await screen.findByText('Autenticador activo');
+    const links = screen.getAllByRole('link');
+    expect(links.some((link) => link.getAttribute('href') === '/superadmin')).toBe(true);
+    expect(links.some((link) => link.getAttribute('href') === '/billing')).toBe(false);
+  });
+
   it('enrolls an authenticator: begin -> shows secret once -> confirm with a 6-digit code', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')

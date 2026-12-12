@@ -80,7 +80,12 @@ export function MvpPlatformConsole() {
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Operación no disponible.';
       if (
-        ['UNAUTHORIZED', 'FORBIDDEN', 'MFA_REQUIRED', 'Inicia sesión como operador Volantius.'].includes(message)
+        [
+          'UNAUTHORIZED',
+          'FORBIDDEN',
+          'MFA_REQUIRED',
+          'Inicia sesión como operador Volantius.',
+        ].includes(message)
       ) {
         setListing(null);
         setSelected(null);

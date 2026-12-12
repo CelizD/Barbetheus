@@ -28,6 +28,7 @@ describe('Environment validation and feature flags (DEPLOYMENT_GUIDE.md §2)', (
       parseServerEnv({
         APP_ENV: 'production',
         TENANT_HASH_SALT: 'prod-unique-salt-value',
+        MFA_ENCRYPTION_KEY: 'k'.repeat(40),
       }),
     ).toThrow(/DATABASE_URL/);
 
@@ -35,13 +36,27 @@ describe('Environment validation and feature flags (DEPLOYMENT_GUIDE.md §2)', (
       parseServerEnv({
         APP_ENV: 'production',
         DATABASE_URL: 'postgresql://user:pass@host:5432/db',
+        MFA_ENCRYPTION_KEY: 'k'.repeat(40),
       }),
     ).toThrow(/TENANT_HASH_SALT/);
+
+    // SEC-005: TOTP secrets cannot be stored without an encryption key outside local/preview.
+    for (const appEnv of ['staging', 'production'] as const) {
+      expect(() =>
+        parseServerEnv({
+          APP_ENV: appEnv,
+          DATABASE_URL: 'postgresql://user:pass@host:5432/db',
+          TENANT_HASH_SALT: 'prod-unique-salt-value',
+        }),
+      ).toThrow(/MFA_ENCRYPTION_KEY/);
+    }
+    expect(() => parseServerEnv({ APP_ENV: 'staging', MFA_ENCRYPTION_KEY: 'too-short' })).toThrow();
 
     const validProd = parseServerEnv({
       APP_ENV: 'production',
       DATABASE_URL: 'postgresql://user:pass@host:5432/db',
       TENANT_HASH_SALT: 'prod-unique-salt-value',
+      MFA_ENCRYPTION_KEY: 'k'.repeat(40),
     });
     expect(validProd.APP_ENV).toBe('production');
   });

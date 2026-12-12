@@ -34,6 +34,8 @@ export interface OnboardingResult {
   readonly sessionToken: string;
   readonly publicPortalPath: string;
   readonly adminConsolePath: string;
+  /** The new owner must enroll TOTP before any owner action (SEC-005). */
+  readonly mfaState: 'enrollment_required';
 }
 
 /**
@@ -115,8 +117,9 @@ export async function provisionTenantOnboarding(
     const nowIso = new Date().toISOString();
     const expiresIso = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
     await client.query(
+      // MFA is NOT pre-verified: the owner must enroll a TOTP authenticator first (SEC-005).
       `INSERT INTO iam.auth_sessions (tenant_id, user_id, token_hash, mfa_verified_at, reauthenticated_at, expires_at)
-       VALUES ($1, $2, $3, $4, $4, $5)`,
+       VALUES ($1, $2, $3, NULL, $4, $5)`,
       [tenantId, ownerUserId, tokenHash, nowIso, expiresIso],
     );
 
@@ -191,6 +194,7 @@ export async function provisionTenantOnboarding(
       sessionToken,
       publicPortalPath: `/book/${input.slug}`,
       adminConsolePath: '/admin',
+      mfaState: 'enrollment_required',
     };
   } catch (err) {
     await client.query('ROLLBACK');

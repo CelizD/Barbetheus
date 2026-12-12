@@ -3,7 +3,16 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { Badge } from '@/ui/components/Badge';
-import { saveActiveSession } from './session-store';
+import { MfaStep } from './MfaStep';
+import { saveActiveSession, type ActiveStaffSession } from './session-store';
+
+type MfaState = 'verified' | 'challenge' | 'enrollment_required' | 'not_required';
+
+interface PendingLogin {
+  readonly session: ActiveStaffSession;
+  readonly actor: VerifiedActorSummary;
+  readonly mfaState: 'challenge' | 'enrollment_required';
+}
 
 interface VerifiedActorSummary {
   readonly tenantId: string;
@@ -20,26 +29,13 @@ const COPY = {
     subtitle:
       'Acceso por rol: Dueño, Recepcionista o Barbero. Te llevamos directo a tu estación de trabajo.',
     langToggle: 'EN',
-    modeEmail: 'Correo y contraseña',
-    modeToken: 'Token + MFA',
     emailLabel: 'Correo electrónico',
     emailPlaceholder: 'nombre@tubarberia.com',
     passwordLabel: 'Contraseña',
     passwordPlaceholder: '••••••••',
     loginBtn: 'Entrar a mi estación',
-    stepCredentials: '1. Credenciales de sesión',
-    stepMfa: '2. Verificación MFA (6 dígitos)',
-    tokenLabel: 'Token de sesión emitido (solo en memoria)',
-    tokenPlaceholder: 'Pega tu token opaco de sesión',
-    mfaLabel: 'Código TOTP de 6 dígitos',
-    mfaPlaceholder: '123456',
-    continueBtn: 'Continuar a MFA',
-    verifyBtn: 'Verificar y entrar',
     verifying: 'Verificando acceso…',
-    backBtn: 'Volver',
-    tokenRequired: 'Ingresa un token de sesión válido.',
     emailInvalid: 'Ingresa tu correo y una contraseña de al menos 6 caracteres.',
-    mfaInvalid: 'Ingresa un código numérico de 6 dígitos.',
     authError: 'Credenciales incorrectas o cuenta inactiva.',
     successTitle: 'Sesión verificada',
     roleLabel: 'Rol',
@@ -54,26 +50,13 @@ const COPY = {
     subtitle:
       'Role-based access for Owners, Receptionists, and Barbers. Routes straight to your workspace.',
     langToggle: 'ES',
-    modeEmail: 'Email & password',
-    modeToken: 'Token + MFA',
     emailLabel: 'Email address',
     emailPlaceholder: 'name@yourbarbershop.com',
     passwordLabel: 'Password',
     passwordPlaceholder: '••••••••',
     loginBtn: 'Sign in to my workspace',
-    stepCredentials: '1. Session credentials',
-    stepMfa: '2. MFA verification (6 digits)',
-    tokenLabel: 'Issued session token (in-memory only)',
-    tokenPlaceholder: 'Paste your opaque session token',
-    mfaLabel: '6-digit TOTP code',
-    mfaPlaceholder: '123456',
-    continueBtn: 'Continue to MFA',
-    verifyBtn: 'Verify and enter',
     verifying: 'Verifying session…',
-    backBtn: 'Back',
-    tokenRequired: 'Enter a valid session token.',
     emailInvalid: 'Enter your email and a password of at least 6 characters.',
-    mfaInvalid: 'Enter a 6-digit numeric verification code.',
     authError: 'Invalid credentials or inactive account.',
     successTitle: 'Session verified',
     roleLabel: 'Role',
@@ -87,12 +70,10 @@ const COPY = {
 
 export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: 'es' | 'en' }) {
   const [locale, setLocale] = useState<'es' | 'en'>(initialLocale);
-  const [authMode, setAuthMode] = useState<'email' | 'token'>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [step, setStep] = useState<'token' | 'mfa' | 'verified'>('token');
-  const [token, setToken] = useState('');
-  const [mfaCode, setMfaCode] = useState('');
+  const [step, setStep] = useState<'credentials' | 'mfa' | 'verified'>('credentials');
+  const [pending, setPending] = useState<PendingLogin | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [actor, setActor] = useState<VerifiedActorSummary | null>(null);
@@ -132,13 +113,14 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
           readonly displayName: string;
           readonly roleCode: 'owner' | 'manager' | 'receptionist' | 'barber';
           readonly redirectPath: '/admin' | '/reception' | '/barber';
+          readonly mfaState?: MfaState;
         };
       };
       if (!payload.data) {
         setErrorMessage(t.authError);
         return;
       }
-      saveActiveSession({
+      const session: ActiveStaffSession = {
         tenantId: payload.data.tenantId,
         bearerToken: payload.data.sessionToken,
         ...(payload.data.branchId ? { branchId: payload.data.branchId } : {}),
@@ -147,19 +129,23 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
         slug: payload.data.slug,
         displayName: payload.data.displayName,
         roleCode: payload.data.roleCode,
-      });
-      setActor({
+      };
+      const mfaState = payload.data.mfaState ?? 'not_required';
+      const summary: VerifiedActorSummary = {
         tenantId: payload.data.tenantId,
         userId: payload.data.userId,
         roleCode: payload.data.roleCode,
         displayName: payload.data.displayName,
         redirectPath: payload.data.redirectPath,
-        mfaVerified: true,
-      });
-      setStep('verified');
-      if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'test') {
-        window.location.assign(payload.data.redirectPath);
+        mfaVerified: mfaState === 'verified',
+      };
+      if (mfaState === 'challenge' || mfaState === 'enrollment_required') {
+        // The session is NOT stored until the second factor is verified (SEC-005).
+        setPending({ session, actor: summary, mfaState });
+        setStep('mfa');
+        return;
       }
+      completeLogin(session, summary);
     } catch {
       setErrorMessage(t.authError);
     } finally {
@@ -167,53 +153,13 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
     }
   }
 
-  function handleContinueToMfa(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (token.trim().length < 8) {
-      setErrorMessage(t.tokenRequired);
-      return;
-    }
-    setErrorMessage(null);
-    setStep('mfa');
-  }
-
-  async function handleVerifyMfa(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!/^\d{6}$/.test(mfaCode.trim())) {
-      setErrorMessage(t.mfaInvalid);
-      return;
-    }
-    setErrorMessage(null);
-    setSubmitting(true);
-    try {
-      const response = await fetch('/api/v1/iam/me', {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token.trim()}`,
-          'Accept-Language': locale,
-          'X-MFA-Code': mfaCode.trim(),
-        },
-        cache: 'no-store',
-      });
-      if (!response.ok) {
-        setErrorMessage(t.authError);
-        return;
-      }
-      const payload = (await response.json()) as { data?: VerifiedActorSummary };
-      if (!payload.data) {
-        setErrorMessage(t.authError);
-        return;
-      }
-      saveActiveSession({
-        tenantId: payload.data.tenantId,
-        bearerToken: token.trim(),
-      });
-      setActor(payload.data);
-      setStep('verified');
-    } catch {
-      setErrorMessage(t.authError);
-    } finally {
-      setSubmitting(false);
+  function completeLogin(session: ActiveStaffSession, summary: VerifiedActorSummary) {
+    saveActiveSession(session);
+    setActor(summary);
+    setPending(null);
+    setStep('verified');
+    if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'test') {
+      window.location.assign(summary.redirectPath ?? '/admin');
     }
   }
 
@@ -263,31 +209,7 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
           </section>
         ) : (
           <div className="bt-auth-card bt-stack">
-            <div className="bt-row" style={{ gap: '8px' }}>
-              <button
-                type="button"
-                className={authMode === 'email' ? 'bt-btn bt-btn-primary' : 'bt-btn'}
-                onClick={() => {
-                  setAuthMode('email');
-                  setErrorMessage(null);
-                }}
-              >
-                {t.modeEmail}
-              </button>
-              <button
-                type="button"
-                className={authMode === 'token' ? 'bt-btn bt-btn-primary' : 'bt-btn'}
-                onClick={() => {
-                  setAuthMode('token');
-                  setStep('token');
-                  setErrorMessage(null);
-                }}
-              >
-                {t.modeToken}
-              </button>
-            </div>
-
-            {authMode === 'email' ? (
+            {step === 'credentials' ? (
               <form onSubmit={handleEmailLogin} noValidate>
                 <div className="bt-field">
                   <label htmlFor="bt-login-email" className="bt-label">
@@ -333,71 +255,20 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
                   {submitting ? t.verifying : t.loginBtn}
                 </button>
               </form>
-            ) : step === 'token' ? (
-              <form onSubmit={handleContinueToMfa} noValidate>
-                <h2 className="bt-section-title">{t.stepCredentials}</h2>
-                <div className="bt-field">
-                  <label htmlFor="bt-session-token" className="bt-label">
-                    {t.tokenLabel}
-                  </label>
-                  <input
-                    id="bt-session-token"
-                    type="password"
-                    autoComplete="off"
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                    placeholder={t.tokenPlaceholder}
-                    className="bt-input"
-                    required
-                  />
-                </div>
-                {errorMessage ? (
-                  <p role="alert" className="bt-alert">
-                    {errorMessage}
-                  </p>
-                ) : null}
-                <button type="submit" className="bt-btn bt-btn-primary" style={{ width: '100%' }}>
-                  {t.continueBtn}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleVerifyMfa} noValidate>
-                <h2 className="bt-section-title">{t.stepMfa}</h2>
-                <div className="bt-field">
-                  <label htmlFor="bt-mfa-code" className="bt-label">
-                    {t.mfaLabel}
-                  </label>
-                  <input
-                    id="bt-mfa-code"
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={mfaCode}
-                    onChange={(e) => setMfaCode(e.target.value)}
-                    placeholder={t.mfaPlaceholder}
-                    className="bt-input"
-                    required
-                  />
-                </div>
-                {errorMessage ? (
-                  <p role="alert" className="bt-alert">
-                    {errorMessage}
-                  </p>
-                ) : null}
-                <div className="bt-row" style={{ justifyContent: 'space-between' }}>
-                  <button
-                    type="button"
-                    className="bt-btn bt-btn-ghost"
-                    onClick={() => setStep('token')}
-                  >
-                    {t.backBtn}
-                  </button>
-                  <button type="submit" className="bt-btn bt-btn-primary" disabled={submitting}>
-                    {submitting ? t.verifying : t.verifyBtn}
-                  </button>
-                </div>
-              </form>
-            )}
+            ) : pending ? (
+              <MfaStep
+                locale={locale}
+                session={{
+                  tenantId: pending.session.tenantId,
+                  bearerToken: pending.session.bearerToken,
+                  ...(pending.session.branchId ? { branchId: pending.session.branchId } : {}),
+                }}
+                mode={pending.mfaState === 'challenge' ? 'challenge' : 'enroll'}
+                onVerified={() =>
+                  completeLogin(pending.session, { ...pending.actor, mfaVerified: true })
+                }
+              />
+            ) : null}
           </div>
         )}
 

@@ -12,6 +12,7 @@ import { GET as superadminGrantsGet } from '@/app/api/v1/superadmin/support-gran
 import { GET as superadminTenantsGet } from '@/app/api/v1/superadmin/tenants/route';
 import { generateOpaqueSessionToken, hashSessionToken } from '@/modules/iam';
 import type { TenantId, UserId } from '@/shared/kernel/ids';
+import { markSessionMfaVerified } from './support/staff-credential';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const RUN_DB_TESTS = Boolean(DATABASE_URL);
@@ -57,6 +58,7 @@ describe.skipIf(!RUN_DB_TESTS)(
       userA = bodyA.data.ownerUserId;
       branchA = bodyA.data.branchId;
       tokenA = bodyA.data.sessionToken;
+      await markSessionMfaVerified(pool, tokenA);
       createdTenantIds.push(tenantA);
       createdUserIds.push(userA);
 

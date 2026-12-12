@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Badge } from '@/ui/components/Badge';
+import { MfaStep } from '@/ui/auth/MfaStep';
+import { ReauthPrompt } from '@/ui/auth/ReauthPrompt';
 import { clearActiveSession, loadActiveSession, saveActiveSession } from '@/ui/auth/session-store';
 import {
   BellIcon,
@@ -740,6 +742,33 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
               <span>{feedback.text}</span>
             </div>
           )}
+
+          {feedback && liveSession && feedback.text.startsWith('MFA_REQUIRED') ? (
+            <div className="bt-status-box" style={{ marginBottom: '24px' }}>
+              <MfaStep
+                locale={locale}
+                session={liveSession}
+                mode="auto"
+                onVerified={() =>
+                  setFeedback({ tone: 'success', text: 'MFA OK — repite la operación.' })
+                }
+              />
+            </div>
+          ) : null}
+          {feedback && liveSession && feedback.text.startsWith('REAUTH_REQUIRED') ? (
+            <div className="bt-status-box" style={{ marginBottom: '24px' }}>
+              <ReauthPrompt
+                locale={locale}
+                session={liveSession}
+                onDone={() =>
+                  setFeedback({
+                    tone: 'success',
+                    text: 'Identidad confirmada — repite la operación.',
+                  })
+                }
+              />
+            </div>
+          ) : null}
 
           {activeSection === 'agenda' && (
             <section aria-labelledby="agenda-heading">

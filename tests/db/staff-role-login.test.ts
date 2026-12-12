@@ -5,6 +5,7 @@ import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/cl
 import { POST as loginPost } from '@/app/api/v1/iam/login/route';
 import { POST as onboardingPost } from '@/app/api/v1/onboarding/route';
 import { GET as staffGet, POST as staffPost } from '@/app/api/v1/staff/route';
+import { markSessionMfaVerified } from './support/staff-credential';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const RUN_DB_TESTS = Boolean(DATABASE_URL);
@@ -93,6 +94,7 @@ describe.skipIf(!RUN_DB_TESTS)(
       tenantA = body.data.tenantId;
       branchA = body.data.branchId;
       ownerTokenA = body.data.sessionToken;
+      await markSessionMfaVerified(pool, ownerTokenA);
       createdTenantIds.push(tenantA);
       createdUserIds.push(body.data.ownerUserId);
 
@@ -228,6 +230,7 @@ describe.skipIf(!RUN_DB_TESTS)(
       };
       tenantB = bodyB.data.tenantId;
       ownerTokenB = bodyB.data.sessionToken;
+      await markSessionMfaVerified(pool, ownerTokenB);
       createdTenantIds.push(tenantB);
       createdUserIds.push(bodyB.data.ownerUserId);
 

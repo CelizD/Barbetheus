@@ -11,6 +11,7 @@ import {
 } from '@/app/api/v1/bookings/deposit-policy/route';
 import { POST as depositCalcPost } from '@/app/api/v1/bookings/deposits/calculate/route';
 import { POST as onboardingPost } from '@/app/api/v1/onboarding/route';
+import { markSessionMfaVerified } from './support/staff-credential';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const RUN_DB_TESTS = Boolean(DATABASE_URL);
@@ -49,6 +50,7 @@ describe.skipIf(!RUN_DB_TESTS)(
       tenantA = bodyA.data.tenantId;
       branchA = bodyA.data.branchId;
       tokenA = bodyA.data.sessionToken;
+      await markSessionMfaVerified(pool, tokenA);
 
       const resB = await onboardingPost(
         new Request('http://localhost/api/v1/onboarding', {
@@ -70,6 +72,7 @@ describe.skipIf(!RUN_DB_TESTS)(
       };
       tenantB = bodyB.data.tenantId;
       tokenB = bodyB.data.sessionToken;
+      await markSessionMfaVerified(pool, tokenB);
     });
 
     afterAll(async () => {

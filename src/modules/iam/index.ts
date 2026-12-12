@@ -55,3 +55,19 @@ export {
   type PlatformSupportGrantSummary,
   type PlatformTenantSummary,
 } from './application/superadmin-service';
+
+export {
+  MFA_LOCK_MINUTES,
+  MFA_MAX_FAILED_ATTEMPTS,
+  beginTotpEnrollment,
+  confirmTotpEnrollment,
+  describeMfaState,
+  getMfaStatus,
+  reauthSchema,
+  reauthenticateWithPassword,
+  totpCodeSchema,
+  verifyMfaChallenge,
+  type MfaCommandMeta,
+  type MfaLoginState,
+  type MfaStatusView,
+} from './application/mfa-service';

@@ -23,6 +23,7 @@ import {
 } from '@/modules/sales';
 import { resetEnvCacheForTesting } from '@/shared/config/env';
 import type { RequestId, TenantId, UserId } from '@/shared/kernel/ids';
+import { markSessionMfaVerified } from './support/staff-credential';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const RUN_DB_TESTS = Boolean(DATABASE_URL);
@@ -207,6 +208,7 @@ describe.skipIf(!RUN_DB_TESTS)(
       tenantA = bodyA.data.tenantId;
       userA = bodyA.data.ownerUserId;
       tokenA = bodyA.data.sessionToken;
+      await markSessionMfaVerified(pool, tokenA);
       branchA = bodyA.data.branchId;
       serviceA = bodyA.data.serviceId;
       createdTenantIds.push(tenantA);

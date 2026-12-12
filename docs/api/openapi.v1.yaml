@@ -111,6 +111,228 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /iam/login:
+    post:
+      operationId: loginStaff
+      summary: Iniciar sesión con correo y contraseña (primer factor; MFA se completa aparte)
+      description: >
+        Devuelve un token opaco de sesión. `mfaState` indica el siguiente paso: `challenge`
+        (responder TOTP en `/iam/mfa/verify`), `enrollment_required` (enrolar TOTP) o `not_required`.
+        La sesión NUNCA nace con MFA verificado (SEC-005). Los roles de sucursal quedan fijados a la
+        sucursal de su credencial (SEC-002).
+      tags:
+        - IAM
+      responses:
+        '200':
+          description: Sesión creada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [sessionToken, tenantId, userId, roleCode, redirectPath, mfaState]
+                    properties:
+                      sessionToken: { type: string }
+                      tenantId: { type: string, format: uuid }
+                      userId: { type: string, format: uuid }
+                      branchId: { type: [string, 'null'], format: uuid }
+                      roleCode: { type: string }
+                      redirectPath: { type: string }
+                      mfaState:
+                        type: string
+                        enum: [verified, challenge, enrollment_required, not_required]
+                  meta:
+                    $ref: '#/components/schemas/ApiMeta'
+        '401':
+          description: Credenciales inválidas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /iam/mfa:
+    get:
+      operationId: getMfaStatus
+      summary: Estado MFA del actor (inscrito, sesión verificada, requerido por rol)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Estado MFA
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MfaStatus'
+        '401':
+          description: Sesión inválida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /iam/mfa/totp/enroll:
+    post:
+      operationId: beginTotpEnrollment
+      summary: Iniciar alta de autenticador TOTP (devuelve la clave una sola vez)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: Clave y URI otpauth del factor pendiente
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [secret, otpauthUri]
+                    properties:
+                      secret: { type: string }
+                      otpauthUri: { type: string }
+        '409':
+          description: Ya existe un autenticador verificado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /iam/mfa/totp/confirm:
+    post:
+      operationId: confirmTotpEnrollment
+      summary: Confirmar el alta TOTP con el primer código válido (marca la sesión con MFA)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpCode'
+      responses:
+        '200':
+          description: Autenticador verificado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MfaStatus'
+        '401':
+          description: Código incorrecto o ya usado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '429':
+          description: Factor bloqueado 15 minutos tras 5 intentos fallidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /iam/mfa/verify:
+    post:
+      operationId: verifyMfaChallenge
+      summary: Responder el reto TOTP de la sesión (anti-replay, bloqueo tras 5 fallos)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpCode'
+      responses:
+        '200':
+          description: Sesión con MFA verificado y reautenticación renovada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MfaStatus'
+        '401':
+          description: Código incorrecto o ya usado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '429':
+          description: Factor bloqueado temporalmente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /iam/reauth:
+    post:
+      operationId: reauthenticate
+      summary: Reautenticar con contraseña (SEC-004; válido 15 minutos)
+      tags:
+        - IAM
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        '200':
+          description: Reautenticación registrada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [reauthenticatedAt]
+                    properties:
+                      reauthenticatedAt: { type: string, format: date-time }
+        '401':
+          description: Contraseña incorrecta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '429':
+          description: Bloqueo temporal tras 5 intentos fallidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /iam/me:
     get:
       operationId: getVerifiedActor
@@ -1424,6 +1646,22 @@ components:
       schema:
         type: string
   schemas:
+    TotpCode:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, pattern: '^[0-9]{6}$' }
+    MfaStatus:
+      type: object
+      required: [state, enrolled, pendingEnrollment, sessionMfaVerified, roleRequiresMfa]
+      properties:
+        state:
+          type: string
+          enum: [verified, challenge, enrollment_required, not_required]
+        enrolled: { type: boolean }
+        pendingEnrollment: { type: boolean }
+        sessionMfaVerified: { type: boolean }
+        roleRequiresMfa: { type: boolean }
     ApiMeta:
       type: object
       required: [requestId]

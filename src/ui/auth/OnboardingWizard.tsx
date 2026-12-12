@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { Badge } from '@/ui/components/Badge';
+import { MfaStep } from './MfaStep';
 
 interface ProvisionedWorkspace {
   readonly tenantId: string;
@@ -12,6 +13,7 @@ interface ProvisionedWorkspace {
   readonly sessionToken?: string;
   readonly publicPortalPath: string;
   readonly adminConsolePath: string;
+  readonly mfaState?: 'enrollment_required';
 }
 
 const COPY = {
@@ -91,6 +93,7 @@ export function OnboardingWizard({
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [result, setResult] = useState<ProvisionedWorkspace | null>(null);
+  const [mfaDone, setMfaDone] = useState(false);
 
   const t = COPY[locale];
 
@@ -197,14 +200,23 @@ export function OnboardingWizard({
           <section className="bt-auth-card" aria-live="polite">
             <h2 className="bt-section-title">{t.doneTitle}</h2>
             <p className="bt-tagline">{t.doneSubtitle}</p>
-            <div className="bt-row" style={{ marginTop: '1.25rem' }}>
-              <Link href={result.adminConsolePath} className="bt-btn bt-btn-primary">
-                {t.openAdmin}
-              </Link>
-              <Link href={result.publicPortalPath} className="bt-btn bt-btn-ghost">
-                {t.openPortal}
-              </Link>
-            </div>
+            {result.mfaState === 'enrollment_required' && result.sessionToken && !mfaDone ? (
+              <MfaStep
+                locale={locale}
+                session={{ tenantId: result.tenantId, bearerToken: result.sessionToken }}
+                mode="enroll"
+                onVerified={() => setMfaDone(true)}
+              />
+            ) : (
+              <div className="bt-row" style={{ marginTop: '1.25rem' }}>
+                <Link href={result.adminConsolePath} className="bt-btn bt-btn-primary">
+                  {t.openAdmin}
+                </Link>
+                <Link href={result.publicPortalPath} className="bt-btn bt-btn-ghost">
+                  {t.openPortal}
+                </Link>
+              </div>
+            )}
           </section>
         ) : (
           <form onSubmit={handleSubmit} className="bt-auth-card">

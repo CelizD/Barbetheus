@@ -37,6 +37,7 @@ export const serverEnvSchema = publicEnvSchema.extend({
   VAPID_PRIVATE_KEY: z.string().min(16).optional(),
   VAPID_SUBJECT: z.string().min(5).optional(),
   CRON_SECRET: z.string().min(8).optional(),
+  MFA_ENCRYPTION_KEY: z.string().min(32).optional(),
   WEBHOOK_SIGNING_SECRET: z.string().min(8).optional(),
   FF_PUBLIC_BOOKING_PORTAL: BooleanFlagSchema,
   FF_OFFLINE_SYNC: BooleanFlagSchema,
@@ -82,8 +83,18 @@ export function parseServerEnv(
     VAPID_PRIVATE_KEY: source.VAPID_PRIVATE_KEY || undefined,
     VAPID_SUBJECT: source.VAPID_SUBJECT || undefined,
     CRON_SECRET: source.CRON_SECRET || undefined,
+    MFA_ENCRYPTION_KEY: source.MFA_ENCRYPTION_KEY || undefined,
     WEBHOOK_SIGNING_SECRET: source.WEBHOOK_SIGNING_SECRET || undefined,
   });
+
+  if (
+    (parsed.APP_ENV === 'production' || parsed.APP_ENV === 'staging') &&
+    !parsed.MFA_ENCRYPTION_KEY
+  ) {
+    throw new Error(
+      'MFA_ENCRYPTION_KEY (>= 32 chars) is required in staging/production (SEC-005).',
+    );
+  }
 
   if (parsed.APP_ENV === 'production') {
     if (!parsed.DATABASE_URL) {

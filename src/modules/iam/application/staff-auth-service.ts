@@ -11,6 +11,7 @@ import {
   verifyStaffPassword,
   type StaffPortalRole,
 } from '../domain/password';
+import { describeMfaState, type MfaLoginState } from './mfa-service';
 import { generateOpaqueSessionToken, hashSessionToken } from '../domain/session';
 
 export const staffLoginSchema = z.object({
@@ -39,6 +40,8 @@ export interface StaffLoginResult {
   readonly displayName: string;
   readonly roleCode: StaffPortalRole;
   readonly redirectPath: '/admin' | '/reception' | '/barber';
+  /** MFA the client must complete before using the session (SEC-005). */
+  readonly mfaState: MfaLoginState;
 }
 
 export interface StaffAccountSummary {
@@ -82,7 +85,7 @@ export async function authenticateStaffByEmailPassword(
   const sessionBranchId = isBranchScopedRole(row.role_code) ? row.branch_id : null;
   const expiresIso = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString();
 
-  await withTenantTransaction(
+  const enrolled = await withTenantTransaction(
     pool,
     { tenantId: row.tenant_id as TenantId, userId: row.user_id as UserId },
     async (client) => {
@@ -93,8 +96,20 @@ export async function authenticateStaffByEmailPassword(
          VALUES ($1, $2, $3, $4, NULL, $5, $6)`,
         [row.tenant_id, row.user_id, sessionBranchId, tokenHash, nowIso, expiresIso],
       );
+      const factor = await client.query(
+        `SELECT 1 FROM iam.user_mfa_factors
+         WHERE user_id = $1 AND factor_type = 'totp' AND status = 'verified'`,
+        [row.user_id],
+      );
+      return (factor.rowCount ?? 0) > 0;
     },
   );
+  const mfa = describeMfaState({
+    role: row.role_code,
+    enrolled,
+    pendingEnrollment: false,
+    sessionMfaVerified: false,
+  });
 
   return {
     sessionToken,
@@ -107,6 +122,7 @@ export async function authenticateStaffByEmailPassword(
     displayName: row.display_name,
     roleCode: row.role_code,
     redirectPath: resolveRoleHomePath(row.role_code),
+    mfaState: mfa.state,
   };
 }
 

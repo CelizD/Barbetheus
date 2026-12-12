@@ -9,10 +9,11 @@ import { OnboardingWizard } from './OnboardingWizard';
 
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
   vi.restoreAllMocks();
 });
 
-describe('LoginFlow (WCAG 2.2 AA Email+Password role login & Token+MFA)', () => {
+describe('LoginFlow (WCAG 2.2 AA email+password role login & real TOTP MFA)', () => {
   it('signs in with email and password via /api/v1/iam/login and routes barber to /barber', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
@@ -59,76 +60,121 @@ describe('LoginFlow (WCAG 2.2 AA Email+Password role login & Token+MFA)', () => 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('validates token & 6-digit MFA code, verifies session via /api/v1/iam/me, and supports ES/EN toggle', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          data: {
-            userId: 'u-1',
-            tenantId: 't-1',
-            roleCode: 'owner',
-            mfaVerified: true,
-          },
-        }),
-        { status: 200 },
-      ),
-    );
+  it('does not store the session nor redirect until the TOTP challenge is answered (SEC-005)', async () => {
+    const loginBody = {
+      data: {
+        tenantId: 't-1',
+        userId: 'u-owner',
+        roleCode: 'owner',
+        displayName: 'Ana Dueña',
+        businessName: 'Barbería Norte',
+        slug: 'barberia-norte',
+        sessionToken: 'tok-owner-123456',
+        redirectPath: '/admin',
+        mfaState: 'challenge',
+      },
+    };
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify(loginBody), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { state: 'verified' } }), { status: 200 }),
+      );
 
     render(<LoginFlow initialLocale="es" />);
-
-    // Language toggle ES -> EN -> ES
-    fireEvent.click(screen.getByRole('button', { name: 'EN' }));
-    expect(screen.getByText('Sign in to BARBETHEUS')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'ES' }));
-
-    // Switch to Token + MFA tab
-    fireEvent.click(screen.getByRole('button', { name: 'Token + MFA' }));
-
-    // Empty token validation
-    fireEvent.click(screen.getByRole('button', { name: 'Continuar a MFA' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Ingresa un token de sesión válido.');
-
-    // Valid token moves to MFA step
-    fireEvent.change(screen.getByLabelText('Token de sesión emitido (solo en memoria)'), {
-      target: { value: 'opaque-session-token-123456' },
+    fireEvent.change(screen.getByLabelText('Correo electrónico'), {
+      target: { value: 'ana@barberianorte.com' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Continuar a MFA' }));
+    fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'Owner2026!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar a mi estación' }));
 
-    // Invalid MFA code validation
-    fireEvent.change(screen.getByLabelText('Código TOTP de 6 dígitos'), {
-      target: { value: '12' },
+    await waitFor(() => {
+      expect(screen.getByText('Verificación en dos pasos')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Verificar y entrar' }));
+    expect(window.sessionStorage.getItem('barbetheus_active_session_v1')).toBeNull();
+    expect(screen.queryByText('Sesión verificada')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Código de 6 dígitos'), { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verificar' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Ingresa un código numérico de 6 dígitos.');
 
-    // Valid 6-digit MFA code calls /api/v1/iam/me
-    fireEvent.change(screen.getByLabelText('Código TOTP de 6 dígitos'), {
-      target: { value: '654321' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Verificar y entrar' }));
+    fireEvent.change(screen.getByLabelText('Código de 6 dígitos'), { target: { value: '654321' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verificar' }));
 
     await waitFor(() => {
       expect(screen.getByText('Sesión verificada')).toBeInTheDocument();
     });
     expect(screen.getByText('Acceso verificado')).toBeInTheDocument();
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(window.sessionStorage.getItem('barbetheus_active_session_v1')).toContain(
+      'tok-owner-123456',
+    );
+    const verifyCall = fetchSpy.mock.calls[1];
+    expect(verifyCall?.[0]).toBe('/api/v1/iam/mfa/verify');
+    expect(JSON.parse(String((verifyCall?.[1] as RequestInit).body))).toEqual({ code: '654321' });
   });
 
-  it('shows accessible error alert when /api/v1/iam/me rejects credentials', async () => {
+  it('forces TOTP enrollment for an owner without authenticator and shows wrong-code feedback', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: {
+              tenantId: 't-1',
+              userId: 'u-owner',
+              roleCode: 'owner',
+              displayName: 'Ana',
+              businessName: 'Norte',
+              slug: 'norte',
+              sessionToken: 'tok-owner-abcdef',
+              redirectPath: '/admin',
+              mfaState: 'enrollment_required',
+            },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: { secret: 'ABCDEFGHIJKLMNOP', otpauthUri: 'otpauth://totp/BARBETHEUS:Ana' },
+          }),
+          { status: 201 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response('{"error":{"code":"UNAUTHORIZED"}}', { status: 401 }));
+
+    render(<LoginFlow initialLocale="es" />);
+    fireEvent.change(screen.getByLabelText('Correo electrónico'), {
+      target: { value: 'ana@norte.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'Owner2026!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar a mi estación' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Configurar autenticador' }));
+    expect(await screen.findByText('ABCD EFGH IJKL MNOP')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Código de 6 dígitos'), { target: { value: '000000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verificar' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Código incorrecto o vencido');
+    });
+    expect(screen.queryByText('Sesión verificada')).not.toBeInTheDocument();
+  });
+
+  it('shows accessible error alert when /api/v1/iam/login rejects credentials and supports ES/EN toggle', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response('Unauthorized', { status: 401 }),
     );
 
-    render(<LoginFlow initialLocale="en" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Token + MFA' }));
-    fireEvent.change(screen.getByLabelText('Issued session token (in-memory only)'), {
-      target: { value: 'bad-token-123456' },
+    render(<LoginFlow initialLocale="es" />);
+    fireEvent.click(screen.getByRole('button', { name: 'EN' }));
+    expect(screen.getByText('Sign in to BARBETHEUS')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'bad@shop.com' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue to MFA' }));
-    fireEvent.change(screen.getByLabelText('6-digit TOTP code'), {
-      target: { value: '111111' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Verify and enter' }));
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong-pass' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to my workspace' }));
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(

@@ -103,7 +103,7 @@ export const ROLE_PERMISSION_TEMPLATES: Readonly<Record<SystemRole, readonly str
     volantius_support: ['audit.read', 'report.read'],
   });
 
-const MFA_MANDATORY_ROLES: ReadonlySet<SystemRole> = new Set(['owner', 'volantius_support']);
+export const MFA_MANDATORY_ROLES: ReadonlySet<SystemRole> = new Set(['owner', 'volantius_support']);
 
 const HIGH_IMPACT_MFA_ACTIONS: ReadonlySet<string> = new Set([
   'tenant.manage',

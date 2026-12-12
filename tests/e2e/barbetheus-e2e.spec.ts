@@ -45,12 +45,9 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
     await page.goto('/login');
     await expect(page.getByRole('heading', { level: 1, name: /Iniciar sesión/i })).toBeVisible();
     await expect(page.getByLabel('Correo electrónico')).toBeVisible();
-    await page.getByRole('button', { name: 'Token + MFA' }).click();
-    await page
-      .getByLabel('Token de sesión emitido (solo en memoria)')
-      .fill('opaque-demo-token-123456');
-    await page.getByRole('button', { name: 'Continuar a MFA' }).click();
-    await expect(page.getByLabel('Código TOTP de 6 dígitos')).toBeVisible();
+    await expect(page.getByLabel('Contraseña')).toBeVisible();
+    // The fake "paste a token + code" mode was removed: MFA is a real TOTP step after the password.
+    await expect(page.getByRole('button', { name: 'Token + MFA' })).toHaveCount(0);
   });
 
   test('navigates /admin operational workspaces, /barber station, /reception desk, and /superadmin', async ({

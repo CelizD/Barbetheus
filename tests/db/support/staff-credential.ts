@@ -29,3 +29,15 @@ export async function insertStaffCredential(
     ],
   );
 }
+
+/**
+ * Test-only: marks a session as MFA-verified + freshly reauthenticated, standing in for the
+ * TOTP challenge that the real flow requires (SEC-005). Real MFA is covered in mfa-and-reauth.test.ts.
+ */
+export async function markSessionMfaVerified(pool: Pool, rawToken: string): Promise<void> {
+  const { hashSessionToken } = await import('@/modules/iam');
+  await pool.query(
+    `UPDATE iam.auth_sessions SET mfa_verified_at = now(), reauthenticated_at = now() WHERE token_hash = $1`,
+    [hashSessionToken(rawToken)],
+  );
+}

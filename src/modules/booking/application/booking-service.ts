@@ -12,7 +12,12 @@ import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
 import type { CurrencyCode } from '@/shared/kernel/money';
 import { SystemClock, type Clock } from '@/shared/kernel/time';
-import { computeAvailableSlots, signSlotToken, verifySlotToken, type UtcInterval } from '../domain/availability';
+import {
+  computeAvailableSlots,
+  signSlotToken,
+  verifySlotToken,
+  type UtcInterval,
+} from '../domain/availability';
 import {
   assertAppointmentTransition,
   isTerminalAppointmentStatus,
@@ -22,10 +27,13 @@ import {
 export const availabilityQuerySchema = z.object({
   branchId: z.string().uuid(),
   serviceId: z.string().uuid(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD').refine(value => {
-    const ms = Date.parse(value+'T00:00:00Z');
-    return Number.isFinite(ms) && new Date(ms).toISOString().slice(0,10)===value;
-  }),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+    .refine((value) => {
+      const ms = Date.parse(value + 'T00:00:00Z');
+      return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+    }),
   resourceId: z.string().uuid().optional(),
   slotIncrementMinutes: z.number().int().min(5).max(60).default(15),
 });
@@ -37,7 +45,12 @@ export const confirmAppointmentSchema = z
     serviceId: z.string().uuid(),
     customerName: z.string().trim().min(1).max(120),
     customerEmail: z.string().trim().email().max(254).optional(),
-    customerPhone: z.string().trim().regex(/^\+?[0-9 ()-]{7,25}$/).refine(v=>v.replace(/\D/g,'').length>=7).optional(),
+    customerPhone: z
+      .string()
+      .trim()
+      .regex(/^\+?[0-9 ()-]{7,25}$/)
+      .refine((v) => v.replace(/\D/g, '').length >= 7)
+      .optional(),
     notifyEmail: z.boolean().optional(),
     slotToken: z.string().min(10).max(4096).optional(),
     source: z.enum(['staff', 'public', 'walk_in', 'waitlist']).default('staff'),
@@ -132,12 +145,22 @@ function mvpEnabled() {
 
 /** Verify the authoritative schedule and assigned skills in the same transaction as the booking. */
 async function assertMvpBookable(
-  client: PoolClient, tenantId: string, branchId: string, resourceId: string, serviceId: string,
-  startAt: string, endAt: string, durationMinutes: number,
+  client: PoolClient,
+  tenantId: string,
+  branchId: string,
+  resourceId: string,
+  serviceId: string,
+  startAt: string,
+  endAt: string,
+  durationMinutes: number,
 ) {
   if (!mvpEnabled()) return;
-  if (Date.parse(endAt) - Date.parse(startAt) !== durationMinutes * 60_000) throw new AppError('SLOT_UNAVAILABLE');
-  const locked = await client.query("SELECT id FROM core.branches WHERE tenant_id=$1 AND id=$2 AND status='active' AND deleted_at IS NULL FOR UPDATE",[tenantId,branchId]);
+  if (Date.parse(endAt) - Date.parse(startAt) !== durationMinutes * 60_000)
+    throw new AppError('SLOT_UNAVAILABLE');
+  const locked = await client.query(
+    "SELECT id FROM core.branches WHERE tenant_id=$1 AND id=$2 AND status='active' AND deleted_at IS NULL FOR UPDATE",
+    [tenantId, branchId],
+  );
   if (locked.rowCount !== 1) throw new AppError('SLOT_UNAVAILABLE');
   const eligible = await client.query(
     `SELECT r.id FROM core.resources r JOIN iam.staff_credentials sc ON sc.tenant_id=r.tenant_id AND sc.resource_id=r.id AND sc.branch_id=r.branch_id
@@ -146,9 +169,11 @@ async function assertMvpBookable(
       JOIN catalog.service_branches sb ON sb.tenant_id=s.tenant_id AND sb.service_id=s.id AND sb.branch_id=r.branch_id
       WHERE r.tenant_id=$1 AND r.branch_id=$2 AND r.id=$3 AND r.active AND r.deleted_at IS NULL
         AND sc.active AND sc.role_code='barber' AND s.status='published' AND s.deleted_at IS NULL AND sb.enabled
-      FOR SHARE OF r,sc`,[tenantId,branchId,resourceId,serviceId]);
+      FOR SHARE OF r,sc`,
+    [tenantId, branchId, resourceId, serviceId],
+  );
   if (eligible.rowCount !== 1) throw new AppError('SLOT_UNAVAILABLE');
-  const fits = await client.query<{allowed:boolean}>(
+  const fits = await client.query<{ allowed: boolean }>(
     `WITH bounds AS (
        SELECT b.time_zone, ($4::timestamptz AT TIME ZONE b.time_zone)::date AS local_date FROM core.branches b WHERE b.tenant_id=$1 AND b.id=$2
      ), range_hours AS (
@@ -161,7 +186,9 @@ async function assertMvpBookable(
        AND EXISTS(SELECT 1 FROM range_hours WHERE resource_id=$3 AND start_at <= $4::timestamptz AND end_at >= $5::timestamptz)
        AND NOT EXISTS(SELECT 1 FROM core.closures c WHERE c.tenant_id=$1 AND c.branch_id=$2 AND (c.resource_id IS NULL OR c.resource_id=$3) AND c.start_at < $5::timestamptz AND c.end_at > $4::timestamptz)
        AND NOT EXISTS(SELECT 1 FROM booking.holds h WHERE h.tenant_id=$1 AND h.branch_id=$2 AND h.resource_id=$3 AND h.status='active' AND h.expires_at>now() AND h.start_at < $5::timestamptz AND h.end_at > $4::timestamptz)
-       AS allowed`,[tenantId,branchId,resourceId,startAt,endAt]);
+       AS allowed`,
+    [tenantId, branchId, resourceId, startAt, endAt],
+  );
   if (!fits.rows[0]?.allowed) throw new AppError('SLOT_UNAVAILABLE');
 }
 
@@ -198,13 +225,14 @@ export async function searchAvailability(
     async (client) => {
       const mvp = mvpEnabled();
       if (mvp) {
-        const range = await client.query<{start_at:Date;end_at:Date}>(
+        const range = await client.query<{ start_at: Date; end_at: Date }>(
           "SELECT ($2::date::timestamp AT TIME ZONE time_zone) AS start_at, (($2::date+1)::timestamp AT TIME ZONE time_zone) AS end_at FROM core.branches WHERE id=$1 AND status='active' AND deleted_at IS NULL",
-          [query.branchId,query.date]);
-        const day=range.rows[0];
+          [query.branchId, query.date],
+        );
+        const day = range.rows[0];
         if (!day) return [];
-        dayStartIso=day.start_at.toISOString();
-        dayEndIso=day.end_at.toISOString();
+        dayStartIso = day.start_at.toISOString();
+        dayEndIso = day.end_at.toISOString();
       }
       // 1. Validate published service + active version enabled at this branch
       const svcRes = await client.query<{
@@ -308,11 +336,15 @@ export async function searchAvailability(
         const resourceHours = hoursRes.rows.filter((h) => h.resource_id === resource.id);
         const effectiveHours = resourceHours.length > 0 ? resourceHours : branchHours;
         const workingWindows = mvp
-          ? branchHours.flatMap(shop => resourceHours.map(person => ({
-              startMs: Math.max(shop.local_start.getTime(),person.local_start.getTime()),
-              endMs: Math.min(shop.local_end.getTime(),person.local_end.getTime()),
-            })).filter(window => window.endMs > window.startMs))
-          : effectiveHours.map((h) => buildUtcWindowForDay(query.date,h.start_time,h.end_time));
+          ? branchHours.flatMap((shop) =>
+              resourceHours
+                .map((person) => ({
+                  startMs: Math.max(shop.local_start.getTime(), person.local_start.getTime()),
+                  endMs: Math.min(shop.local_end.getTime(), person.local_end.getTime()),
+                }))
+                .filter((window) => window.endMs > window.startMs),
+            )
+          : effectiveHours.map((h) => buildUtcWindowForDay(query.date, h.start_time, h.end_time));
 
         const blockedIntervals: UtcInterval[] = [
           ...closuresRes.rows
@@ -400,7 +432,9 @@ export async function confirmAppointment(
     });
   }
 
-  const endpoint = meta.publicSlug ? 'POST /api/v1/public/appointments' : 'POST /api/v1/appointments';
+  const endpoint = meta.publicSlug
+    ? 'POST /api/v1/public/appointments'
+    : 'POST /api/v1/appointments';
   const payloadHash = hashPayload(input);
   const nowIso = clock.now().toISOString();
   const expiresAtIso = new Date(clock.now().getTime() + 24 * 3_600_000).toISOString();
@@ -412,13 +446,21 @@ export async function confirmAppointment(
       async (client) => {
         if (mvpEnabled()) {
           if (actor.branchId && actor.branchId !== input.branchId) throw new AppError('FORBIDDEN');
-          const branch=await client.query('SELECT id FROM core.branches WHERE tenant_id=$1 AND id=$2 AND status=\'active\' AND deleted_at IS NULL FOR UPDATE',[actor.tenantId,input.branchId]);
-          if(branch.rowCount!==1) throw new AppError('NOT_FOUND');
-          if(meta.publicSlug) {
-            if(actor.role!=='customer' || input.source!=='public') throw new AppError('FORBIDDEN');
-            const publicShop=await client.query('SELECT tenant_id FROM core.resolve_mvp_public_booking($1) WHERE tenant_id=$2 AND branch_id=$3',[meta.publicSlug,actor.tenantId,input.branchId]);
-            if(publicShop.rowCount!==1) throw new AppError('NOT_FOUND');
-          } else if(!['owner','receptionist'].includes(actor.role) || input.source==='public') throw new AppError('FORBIDDEN');
+          const branch = await client.query(
+            "SELECT id FROM core.branches WHERE tenant_id=$1 AND id=$2 AND status='active' AND deleted_at IS NULL FOR UPDATE",
+            [actor.tenantId, input.branchId],
+          );
+          if (branch.rowCount !== 1) throw new AppError('NOT_FOUND');
+          if (meta.publicSlug) {
+            if (actor.role !== 'customer' || input.source !== 'public')
+              throw new AppError('FORBIDDEN');
+            const publicShop = await client.query(
+              'SELECT tenant_id FROM core.resolve_mvp_public_booking($1) WHERE tenant_id=$2 AND branch_id=$3',
+              [meta.publicSlug, actor.tenantId, input.branchId],
+            );
+            if (publicShop.rowCount !== 1) throw new AppError('NOT_FOUND');
+          } else if (!['owner', 'receptionist'].includes(actor.role) || input.source === 'public')
+            throw new AppError('FORBIDDEN');
         }
         // 1. Check idempotency key (API_SPECIFICATION.md §6)
         const existingIdem = await client.query<{
@@ -444,10 +486,18 @@ export async function confirmAppointment(
           };
         }
 
-        if(mvpEnabled() && Date.parse(input.startAt)<clock.now().getTime()) throw new AppError('SLOT_UNAVAILABLE');
+        if (mvpEnabled() && Date.parse(input.startAt) < clock.now().getTime())
+          throw new AppError('SLOT_UNAVAILABLE');
         // 2. Validate hold if provided (BR-013)
         if (input.holdId) {
-          const holdRes = await client.query<{ status: string; expires_at: Date; branch_id: string; resource_id: string; start_at: Date; end_at: Date }>(
+          const holdRes = await client.query<{
+            status: string;
+            expires_at: Date;
+            branch_id: string;
+            resource_id: string;
+            start_at: Date;
+            end_at: Date;
+          }>(
             `SELECT status, expires_at, branch_id,resource_id,start_at,end_at FROM booking.holds WHERE id = $1 FOR UPDATE`,
             [input.holdId],
           );
@@ -455,7 +505,12 @@ export async function confirmAppointment(
           if (
             !hold ||
             hold.status !== 'active' ||
-            hold.expires_at.getTime() <= clock.now().getTime() || (mvpEnabled() && (hold.branch_id !== input.branchId || hold.resource_id !== input.resourceId || hold.start_at.getTime() !== Date.parse(input.startAt) || hold.end_at.getTime() !== Date.parse(input.endAt)))
+            hold.expires_at.getTime() <= clock.now().getTime() ||
+            (mvpEnabled() &&
+              (hold.branch_id !== input.branchId ||
+                hold.resource_id !== input.resourceId ||
+                hold.start_at.getTime() !== Date.parse(input.startAt) ||
+                hold.end_at.getTime() !== Date.parse(input.endAt)))
           ) {
             throw new AppError('SLOT_UNAVAILABLE');
           }
@@ -501,13 +556,46 @@ export async function confirmAppointment(
           throw new AppError('NOT_FOUND');
         }
 
-        if(meta.expectedServiceVersionId && svc.service_version_id!==meta.expectedServiceVersionId) throw new AppError('SLOT_UNAVAILABLE');
-        if(mvpEnabled() && input.slotToken){
-          const token=verifySlotToken(input.slotToken,getServerEnv().TENANT_HASH_SALT,clock.now().getTime());
-          if(!token||token.tenantId!==actor.tenantId||token.branchId!==input.branchId||token.resourceId!==input.resourceId||token.serviceId!==input.serviceId||token.serviceVersionId!==svc.service_version_id||Date.parse(token.startAt)!==Date.parse(input.startAt)||Date.parse(token.endAt)!==Date.parse(input.endAt)) throw new AppError('SLOT_UNAVAILABLE');
+        if (
+          meta.expectedServiceVersionId &&
+          svc.service_version_id !== meta.expectedServiceVersionId
+        )
+          throw new AppError('SLOT_UNAVAILABLE');
+        if (mvpEnabled() && input.slotToken) {
+          const token = verifySlotToken(
+            input.slotToken,
+            getServerEnv().TENANT_HASH_SALT,
+            clock.now().getTime(),
+          );
+          if (
+            !token ||
+            token.tenantId !== actor.tenantId ||
+            token.branchId !== input.branchId ||
+            token.resourceId !== input.resourceId ||
+            token.serviceId !== input.serviceId ||
+            token.serviceVersionId !== svc.service_version_id ||
+            Date.parse(token.startAt) !== Date.parse(input.startAt) ||
+            Date.parse(token.endAt) !== Date.parse(input.endAt)
+          )
+            throw new AppError('SLOT_UNAVAILABLE');
         }
-        await assertMvpBookable(client,actor.tenantId,input.branchId,input.resourceId,input.serviceId,input.startAt,input.endAt,svc.duration_minutes+svc.buffer_before_minutes+svc.buffer_after_minutes);
-        const customerId=mvpEnabled()?await resolveBookingCustomer(client,actor.tenantId,{name:input.customerName,email:input.customerEmail,phone:input.customerPhone}):null;
+        await assertMvpBookable(
+          client,
+          actor.tenantId,
+          input.branchId,
+          input.resourceId,
+          input.serviceId,
+          input.startAt,
+          input.endAt,
+          svc.duration_minutes + svc.buffer_before_minutes + svc.buffer_after_minutes,
+        );
+        const customerId = mvpEnabled()
+          ? await resolveBookingCustomer(client, actor.tenantId, {
+              name: input.customerName,
+              email: input.customerEmail,
+              phone: input.customerPhone,
+            })
+          : null;
         // 5. Insert appointment header
         const aptRes = await client.query<{ id: string; version: number }>(
           `INSERT INTO booking.appointments (
@@ -564,7 +652,8 @@ export async function confirmAppointment(
           [actor.tenantId, input.branchId, input.resourceId, apt.id, input.startAt, input.endAt],
         );
 
-        if(mvpEnabled()) await replaceBookingEmails(client,actor.tenantId,apt.id,meta.requestId,'confirmed');
+        if (mvpEnabled())
+          await replaceBookingEmails(client, actor.tenantId, apt.id, meta.requestId, 'confirmed');
         const view: AppointmentView = {
           id: apt.id,
           tenantId: actor.tenantId,
@@ -676,8 +765,13 @@ export async function rescheduleAppointment(
         if (!apt) {
           throw new AppError('NOT_FOUND');
         }
-        if(mvpEnabled() && (!['owner','receptionist'].includes(actor.role)|| (actor.branchId && actor.branchId!==apt.branch_id))) throw new AppError('FORBIDDEN');
-        if(mvpEnabled() && input.expectedVersion!==apt.version) throw new AppError('CONFLICT');
+        if (
+          mvpEnabled() &&
+          (!['owner', 'receptionist'].includes(actor.role) ||
+            (actor.branchId && actor.branchId !== apt.branch_id))
+        )
+          throw new AppError('FORBIDDEN');
+        if (mvpEnabled() && input.expectedVersion !== apt.version) throw new AppError('CONFLICT');
         if (isTerminalAppointmentStatus(apt.status)) {
           throw new AppError('INVALID_STATE_TRANSITION');
         }
@@ -701,12 +795,32 @@ export async function rescheduleAppointment(
         const targetResourceId = input.resourceId ?? currentAlloc.resource_id;
 
         if (mvpEnabled()) {
-          const items=await client.query<{service_id:string;duration_minutes:number;buffer_before_minutes:number;buffer_after_minutes:number}>(
-             'SELECT service_id,duration_minutes,buffer_before_minutes,buffer_after_minutes FROM booking.appointment_items WHERE tenant_id=$1 AND appointment_id=$2',[actor.tenantId,appointmentId]);
-          const item=items.rows[0];
+          const items = await client.query<{
+            service_id: string;
+            duration_minutes: number;
+            buffer_before_minutes: number;
+            buffer_after_minutes: number;
+          }>(
+            'SELECT service_id,duration_minutes,buffer_before_minutes,buffer_after_minutes FROM booking.appointment_items WHERE tenant_id=$1 AND appointment_id=$2',
+            [actor.tenantId, appointmentId],
+          );
+          const item = items.rows[0];
           if (items.rows.length !== 1 || !item) throw new AppError('CONFLICT');
-          await assertMvpBookable(client,actor.tenantId,apt.branch_id,targetResourceId,item.service_id,input.startAt,input.endAt,item.duration_minutes+item.buffer_before_minutes+item.buffer_after_minutes);
-          if (targetResourceId !== currentAlloc.resource_id) await client.query('UPDATE booking.appointment_items SET resource_id=$3 WHERE tenant_id=$1 AND appointment_id=$2',[actor.tenantId,appointmentId,targetResourceId]);
+          await assertMvpBookable(
+            client,
+            actor.tenantId,
+            apt.branch_id,
+            targetResourceId,
+            item.service_id,
+            input.startAt,
+            input.endAt,
+            item.duration_minutes + item.buffer_before_minutes + item.buffer_after_minutes,
+          );
+          if (targetResourceId !== currentAlloc.resource_id)
+            await client.query(
+              'UPDATE booking.appointment_items SET resource_id=$3 WHERE tenant_id=$1 AND appointment_id=$2',
+              [actor.tenantId, appointmentId, targetResourceId],
+            );
         }
         // Release old allocation inside the transaction first (if new insert fails with 23P01, ROLLBACK restores old!)
         await client.query(
@@ -740,7 +854,14 @@ export async function rescheduleAppointment(
         );
 
         const nextVersion = updatedRes.rows[0]?.version ?? apt.version + 1;
-        if(mvpEnabled()) await replaceBookingEmails(client,actor.tenantId,appointmentId,meta.requestId,'rescheduled');
+        if (mvpEnabled())
+          await replaceBookingEmails(
+            client,
+            actor.tenantId,
+            appointmentId,
+            meta.requestId,
+            'rescheduled',
+          );
 
         await client.query(
           `INSERT INTO audit.outbox_events (tenant_id, event_type, payload, request_id)
@@ -805,18 +926,47 @@ export async function transitionAppointmentStatus(
         throw new AppError('NOT_FOUND');
       }
 
-      if(mvpEnabled() && !['owner','receptionist'].includes(actor.role)) throw new AppError('FORBIDDEN');
-      if(mvpEnabled() && meta.expectedVersion!==undefined && meta.expectedVersion!==apt.version && apt.status!==targetStatus) throw new AppError('CONFLICT');
-      if(apt.status===targetStatus && mvpEnabled()) return {id:appointmentId,status:targetStatus,version:apt.version};
+      if (mvpEnabled() && !['owner', 'receptionist'].includes(actor.role))
+        throw new AppError('FORBIDDEN');
+      if (
+        mvpEnabled() &&
+        meta.expectedVersion !== undefined &&
+        meta.expectedVersion !== apt.version &&
+        apt.status !== targetStatus
+      )
+        throw new AppError('CONFLICT');
+      if (apt.status === targetStatus && mvpEnabled())
+        return { id: appointmentId, status: targetStatus, version: apt.version };
       assertAppointmentTransition(apt.status, targetStatus);
-      if(mvpEnabled() && targetStatus==='confirmed'){
-        const pending=await client.query<{branch_id:string;resource_id:string;service_id:string;start_at:Date;end_at:Date;duration_minutes:number;buffer_before_minutes:number;buffer_after_minutes:number}>(
+      if (mvpEnabled() && targetStatus === 'confirmed') {
+        const pending = await client.query<{
+          branch_id: string;
+          resource_id: string;
+          service_id: string;
+          start_at: Date;
+          end_at: Date;
+          duration_minutes: number;
+          buffer_before_minutes: number;
+          buffer_after_minutes: number;
+        }>(
           `SELECT a.branch_id,i.resource_id,i.service_id,a.start_at,a.end_at,i.duration_minutes,i.buffer_before_minutes,i.buffer_after_minutes
            FROM booking.appointments a JOIN booking.appointment_items i ON i.tenant_id=a.tenant_id AND i.appointment_id=a.id
            JOIN booking.resource_allocations ra ON ra.tenant_id=a.tenant_id AND ra.appointment_id=a.id AND ra.resource_id=i.resource_id AND ra.status='pending'
-           WHERE a.tenant_id=$1 AND a.id=$2`,[actor.tenantId,appointmentId]);
-        const item=pending.rows[0];if(pending.rows.length!==1||!item)throw new AppError('CONFLICT');
-        await assertMvpBookable(client,actor.tenantId,item.branch_id,item.resource_id,item.service_id,item.start_at.toISOString(),item.end_at.toISOString(),item.duration_minutes+item.buffer_before_minutes+item.buffer_after_minutes);
+           WHERE a.tenant_id=$1 AND a.id=$2`,
+          [actor.tenantId, appointmentId],
+        );
+        const item = pending.rows[0];
+        if (pending.rows.length !== 1 || !item) throw new AppError('CONFLICT');
+        await assertMvpBookable(
+          client,
+          actor.tenantId,
+          item.branch_id,
+          item.resource_id,
+          item.service_id,
+          item.start_at.toISOString(),
+          item.end_at.toISOString(),
+          item.duration_minutes + item.buffer_before_minutes + item.buffer_after_minutes,
+        );
       }
 
       const updated = await client.query<{ version: number }>(
@@ -836,7 +986,24 @@ export async function transitionAppointmentStatus(
         [targetStatus, appointmentId],
       );
 
-      if(mvpEnabled() && (targetStatus==='confirmed'||targetStatus==='cancelled'||targetStatus==='completed'||targetStatus==='no_show')) await replaceBookingEmails(client,actor.tenantId,appointmentId,meta.requestId,targetStatus==='confirmed'?'confirmed':targetStatus==='cancelled'?'cancelled':null);
+      if (
+        mvpEnabled() &&
+        (targetStatus === 'confirmed' ||
+          targetStatus === 'cancelled' ||
+          targetStatus === 'completed' ||
+          targetStatus === 'no_show')
+      )
+        await replaceBookingEmails(
+          client,
+          actor.tenantId,
+          appointmentId,
+          meta.requestId,
+          targetStatus === 'confirmed'
+            ? 'confirmed'
+            : targetStatus === 'cancelled'
+              ? 'cancelled'
+              : null,
+        );
       await client.query(
         `INSERT INTO audit.outbox_events (tenant_id, event_type, payload, request_id)
          VALUES ($1, $2, $3::jsonb, $4)`,

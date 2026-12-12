@@ -168,7 +168,13 @@ export async function authenticateStaffByEmailPassword(
     });
   };
 
-  if (!row || !row.active || !passwordOk || (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp' && row.role_code === 'manager')) {
+  if (
+    !row ||
+    !row.active ||
+    !passwordOk ||
+    (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp' &&
+      row.role_code === 'manager')
+  ) {
     return fail();
   }
 
@@ -327,7 +333,15 @@ export async function createBranchStaffAccount(
         await client.query(
           `INSERT INTO iam.staff_credentials (tenant_id, user_id, branch_id, email, password_hash, role_code, active, resource_id)
            VALUES ($1, $2, $3, $4, $5, $6, true, $7)`,
-          [actor.tenantId, newUserId, branch.id, emailLower, passwordHash, input.roleCode, resourceId],
+          [
+            actor.tenantId,
+            newUserId,
+            branch.id,
+            emailLower,
+            passwordHash,
+            input.roleCode,
+            resourceId,
+          ],
         );
       } catch (err: unknown) {
         if ((err as { code?: string }).code === '23505') {
@@ -344,7 +358,14 @@ export async function createBranchStaffAccount(
              tenant_id, branch_id, display_name, chair_label, specialization, experience_years, bio, characteristics, resource_id
            )
            VALUES ($1, $2, $3, $4, $5, 1, '', '[]'::jsonb, $6)`,
-          [actor.tenantId, branch.id, input.displayName, input.chairLabel, input.specialization, resourceId],
+          [
+            actor.tenantId,
+            branch.id,
+            input.displayName,
+            input.chairLabel,
+            input.specialization,
+            resourceId,
+          ],
         );
       }
 
@@ -373,10 +394,12 @@ export async function createBranchStaffAccount(
   );
 }
 
-export const setStaffActiveSchema = z.object({
-  userId: z.string().uuid(),
-  active: z.boolean(),
-}).strict();
+export const setStaffActiveSchema = z
+  .object({
+    userId: z.string().uuid(),
+    active: z.boolean(),
+  })
+  .strict();
 
 export async function setStaffActive(
   pool: Pool,
@@ -396,7 +419,11 @@ export async function setStaffActive(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
-      const result = await client.query<{ resource_id: string | null; role_code: string; active: boolean }>(
+      const result = await client.query<{
+        resource_id: string | null;
+        role_code: string;
+        active: boolean;
+      }>(
         `SELECT resource_id, role_code, active FROM iam.staff_credentials
          WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE`,
         [actor.tenantId, input.userId],

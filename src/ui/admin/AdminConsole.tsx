@@ -186,7 +186,11 @@ export interface AdminConsoleProps {
   readonly fetchImpl?: typeof fetch;
 }
 
-export function AdminConsole({ initialLocale = 'es', fetchImpl, mvpMode = false }: AdminConsoleProps) {
+export function AdminConsole({
+  initialLocale = 'es',
+  fetchImpl,
+  mvpMode = false,
+}: AdminConsoleProps) {
   const [locale, setLocale] = useState<'es' | 'en'>(initialLocale);
   const [activeSection, setActiveSection] = useState<AdminSectionId>('agenda');
   const [branchName, setBranchName] = useState('Sucursal Roma Norte');

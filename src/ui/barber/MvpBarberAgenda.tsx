@@ -3,7 +3,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { mvpApi } from '@/ui/auth/mvp-api';
 
-type Appointment = { id: string; startAt: string; endAt: string; customerName: string; status: string };
+type Appointment = {
+  id: string;
+  startAt: string;
+  endAt: string;
+  customerName: string;
+  status: string;
+};
 export function MvpBarberAgenda() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [error, setError] = useState('');
@@ -23,15 +29,31 @@ export function MvpBarberAgenda() {
       setLoading(false);
     }
   }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
   return (
     <main className="bt-shell">
       <h1>Mi agenda</h1>
       <p>Consulta únicamente las citas que te fueron asignadas.</p>
-      <button onClick={() => void refresh()} disabled={loading}>Actualizar agenda</button>
+      <button onClick={() => void refresh()} disabled={loading}>
+        Actualizar agenda
+      </button>
       {error && <p role="alert">{error}</p>}
-      {loading ? <p role="status">Cargando…</p> : !error && appointments.length === 0 ? <p>No tienes citas asignadas.</p> : (
-        <ul>{appointments.map((appointment) => <li key={appointment.id}><strong>{appointment.customerName}</strong> · {new Date(appointment.startAt).toLocaleString('es-MX')} – {new Date(appointment.endAt).toLocaleTimeString('es-MX')} · {appointment.status}</li>)}</ul>
+      {loading ? (
+        <p role="status">Cargando…</p>
+      ) : !error && appointments.length === 0 ? (
+        <p>No tienes citas asignadas.</p>
+      ) : (
+        <ul>
+          {appointments.map((appointment) => (
+            <li key={appointment.id}>
+              <strong>{appointment.customerName}</strong> ·{' '}
+              {new Date(appointment.startAt).toLocaleString('es-MX')} –{' '}
+              {new Date(appointment.endAt).toLocaleTimeString('es-MX')} · {appointment.status}
+            </li>
+          ))}
+        </ul>
       )}
     </main>
   );

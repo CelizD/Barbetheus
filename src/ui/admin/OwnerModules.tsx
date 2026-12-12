@@ -565,7 +565,13 @@ export function OwnerModules({
   }
 
   if (section === 'catalog' && mvpMode) {
-    return <section><h1>Servicios y equipo</h1><Link href="/admin/equipo">Gestionar equipo de trabajo</Link><Link href="/admin/configuracion">Configurar horarios y servicios</Link></section>;
+    return (
+      <section>
+        <h1>Servicios y equipo</h1>
+        <Link href="/admin/equipo">Gestionar equipo de trabajo</Link>
+        <Link href="/admin/configuracion">Configurar horarios y servicios</Link>
+      </section>
+    );
   }
   if (section === 'catalog') {
     return (

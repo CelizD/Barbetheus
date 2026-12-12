@@ -22,14 +22,25 @@ export function assertMvpRequestRole(actor: VerifiedActorContext, path: string, 
     return;
   }
   if (actor.role === 'barber') {
-    if ((path === '/api/v1/appointments' || path === '/api/v1/mvp/agenda' || path === '/api/v1/mvp/commissions') && method === 'GET') return;
+    if (
+      (path === '/api/v1/appointments' ||
+        path === '/api/v1/mvp/agenda' ||
+        path === '/api/v1/mvp/commissions') &&
+      method === 'GET'
+    )
+      return;
     throw new AppError('FORBIDDEN');
   }
   if (path === '/api/v1/mvp/agenda' && method === 'GET') return;
-  if (path === '/api/v1/mvp/cash/close' || path === '/api/v1/mvp/commissions') throw new AppError('FORBIDDEN');
+  if (path === '/api/v1/mvp/cash/close' || path === '/api/v1/mvp/commissions')
+    throw new AppError('FORBIDDEN');
   if (/^\/api\/v1\/mvp\/cash(?:\/|$)/.test(path)) return;
   if (/^\/api\/v1\/mvp\/customers(?:\/|$)/.test(path)) return;
-  if (/^\/api\/v1\/(appointments|availability|customers|sales|cash-sessions|services)(?:\/|$)/.test(path)) {
+  if (
+    /^\/api\/v1\/(appointments|availability|customers|sales|cash-sessions|services)(?:\/|$)/.test(
+      path,
+    )
+  ) {
     return;
   }
   throw new AppError('FORBIDDEN');

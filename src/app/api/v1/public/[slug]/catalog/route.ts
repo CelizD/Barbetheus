@@ -14,8 +14,8 @@ export async function GET(
   try {
     const { slug } = await context.params;
     const pool = getAppPostgresPool();
-    const mvp=resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE)==='mvp';
-    if(mvp) await resolvePublicBookingActor(pool,slug);
+    const mvp = resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
+    if (mvp) await resolvePublicBookingActor(pool, slug);
     const catalog = await getPublicPortalCatalog(pool, slug);
 
     return jsonSuccess(catalog, {

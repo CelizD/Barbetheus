@@ -31,13 +31,21 @@ export default async function PublicBookingPage({
 
   try {
     const pool = getAppPostgresPool();
-    const mvp=resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE)==='mvp';
-    if(mvp) await resolvePublicBookingActor(pool,slug);
+    const mvp = resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
+    if (mvp) await resolvePublicBookingActor(pool, slug);
     const catalog = await getPublicPortalCatalog(pool, slug);
-    if(mvp){
-      const branch=catalog.branches[0];
-      if(!branch||catalog.branches.length!==1)notFound();
-      return <MvpPublicBooking slug={slug} name={catalog.branding.displayName} policy={catalog.branding.bookingPolicyText} timeZone={branch.timeZone} services={catalog.services.filter(s=>s.branchIds.includes(branch.id))}/>;
+    if (mvp) {
+      const branch = catalog.branches[0];
+      if (!branch || catalog.branches.length !== 1) notFound();
+      return (
+        <MvpPublicBooking
+          slug={slug}
+          name={catalog.branding.displayName}
+          policy={catalog.branding.bookingPolicyText}
+          timeZone={branch.timeZone}
+          services={catalog.services.filter((s) => s.branchIds.includes(branch.id))}
+        />
+      );
     }
 
     return (

@@ -16,7 +16,8 @@ export async function GET(request: Request) {
     assertAuthorized(actor, { action: 'booking.read', tenantId: actor.tenantId });
 
     const ownAgenda =
-      actor.role === 'barber' && resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
+      actor.role === 'barber' &&
+      resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
     const appointments = await withTenantTransaction(
       pool,
       { tenantId: actor.tenantId, userId: actor.userId },

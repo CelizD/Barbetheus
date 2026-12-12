@@ -12,6 +12,14 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic';
 
 export default function BarberPage() {
-  if (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp') return <><nav aria-label="Barbero"><Link href="/comisiones">Mis comisiones</Link></nav><MvpAgenda expectedRole="barber"/></>;
+  if (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp')
+    return (
+      <>
+        <nav aria-label="Barbero">
+          <Link href="/comisiones">Mis comisiones</Link>
+        </nav>
+        <MvpAgenda expectedRole="barber" />
+      </>
+    );
   return <BarberStation initialLocale="es" />;
 }

@@ -84,4 +84,9 @@ export {
 } from './application/fiscal-service';
 
 export { mvpCashOpenSchema, mvpCashCloseSchema, mvpCheckoutSchema } from './domain/mvp-cash';
-export { openMvpCash, closeMvpCash, checkoutMvpAppointment, readMvpCash } from './application/mvp-cash-service';
+export {
+  openMvpCash,
+  closeMvpCash,
+  checkoutMvpAppointment,
+  readMvpCash,
+} from './application/mvp-cash-service';

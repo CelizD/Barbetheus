@@ -1,5 +1,8 @@
 import type { Pool } from 'pg';
-import { withTenantTransaction, withUnscopedAppTransaction } from '@/adapters/postgres/tenant-context';
+import {
+  withTenantTransaction,
+  withUnscopedAppTransaction,
+} from '@/adapters/postgres/tenant-context';
 import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { assertMvpRequestRole } from '../domain/mvp-access';
 import { getServerEnv } from '@/shared/config/env';

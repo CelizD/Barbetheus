@@ -35,5 +35,18 @@ export {
 
 export { resolveBookingCustomer } from './application/booking-customer';
 
-export { createMvpCustomerSchema, updateMvpCustomerSchema, mvpCustomerSearchSchema, mvpCustomerNoteSchema, mvpCustomerHistorySchema } from './domain/mvp-customer';
-export { createMvpCustomer, updateMvpCustomer, searchMvpCustomers, readMvpCustomer, listMvpPreferredBarbers, addMvpCustomerNote } from './application/mvp-customer-service';
+export {
+  createMvpCustomerSchema,
+  updateMvpCustomerSchema,
+  mvpCustomerSearchSchema,
+  mvpCustomerNoteSchema,
+  mvpCustomerHistorySchema,
+} from './domain/mvp-customer';
+export {
+  createMvpCustomer,
+  updateMvpCustomer,
+  searchMvpCustomers,
+  readMvpCustomer,
+  listMvpPreferredBarbers,
+  addMvpCustomerNote,
+} from './application/mvp-customer-service';

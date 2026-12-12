@@ -216,7 +216,9 @@ export async function processRecoveryAction(
   const lookup = await pool.query<{
     readonly tenant_id: string;
     readonly user_id: string;
-  }>(`SELECT tenant_id, user_id FROM iam.resolve_staff_login_by_email($1) WHERE active`, [emailLower]);
+  }>(`SELECT tenant_id, user_id FROM iam.resolve_staff_login_by_email($1) WHERE active`, [
+    emailLower,
+  ]);
   const staff = lookup.rows[0];
 
   if (input.action === 'request_reset' || input.action === 'request_magic_link') {

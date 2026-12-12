@@ -47,10 +47,17 @@ export function isMvpRouteAvailable(pathname: string, method: string): boolean {
     // Legacy customer intake bypasses the MVP duplicate controls.
     if (path === '/api/v1/customers') return false;
     // Only the atomic MVP checkout and cash API can post MVP financial records.
-    if (/^\/api\/v1\/(sales|cash-sessions|commission-(plans|calculations|batches))(?:\/|$)/.test(path)) return false;
+    if (
+      /^\/api\/v1\/(sales|cash-sessions|commission-(plans|calculations|batches))(?:\/|$)/.test(path)
+    )
+      return false;
     // A single existing location remains readable. Do not create more locations in MVP.
     if (path === '/api/v1/branches') return method === 'GET' || method === 'HEAD';
-    if (/^\/api\/v1\/(services(?:\/.*)?|branches\/[^/]+\/(hours|closures|resources))$/.test(path) && !['GET', 'HEAD'].includes(method)) return false;
+    if (
+      /^\/api\/v1\/(services(?:\/.*)?|branches\/[^/]+\/(hours|closures|resources))$/.test(path) &&
+      !['GET', 'HEAD'].includes(method)
+    )
+      return false;
     return MVP_API_PATHS.some((rule) => rule.test(path));
   }
 

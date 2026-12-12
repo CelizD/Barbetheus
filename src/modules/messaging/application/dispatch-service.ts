@@ -133,18 +133,34 @@ export async function dispatchDueOutbox(
         const m = res.rows[0];
         if (!m || m.status !== 'queued') return { kind: 'skip' };
 
-        if(m.template_code.startsWith('mvp-booking-')){
-          const reminder=m.template_code==='mvp-booking-reminder';
-          const cancellation=m.template_code==='mvp-booking-cancelled';
-          const eligible=m.notify_email && (cancellation?m.appointment_status==='cancelled':m.appointment_status==='confirmed') && (!reminder || (m.appointment_start && m.appointment_start.getTime()>Date.now()));
-          if(!eligible){
-            await client.query("UPDATE messaging.messages SET status='invalidated' WHERE tenant_id=$1 AND id=$2 AND status='queued'",[tenantId,m.id]);
-            return {kind:'skip'};
+        if (m.template_code.startsWith('mvp-booking-')) {
+          const reminder = m.template_code === 'mvp-booking-reminder';
+          const cancellation = m.template_code === 'mvp-booking-cancelled';
+          const eligible =
+            m.notify_email &&
+            (cancellation
+              ? m.appointment_status === 'cancelled'
+              : m.appointment_status === 'confirmed') &&
+            (!reminder || (m.appointment_start && m.appointment_start.getTime() > Date.now()));
+          if (!eligible) {
+            await client.query(
+              "UPDATE messaging.messages SET status='invalidated' WHERE tenant_id=$1 AND id=$2 AND status='queued'",
+              [tenantId, m.id],
+            );
+            return { kind: 'skip' };
           }
         }
-        if(m.template_code==='mvp-receipt'&&(!m.email||m.customer_status!=='active'||m.receipt_recipient_hash!==receiptRecipientHash(tenantId,m.email))){
-          await client.query("UPDATE messaging.messages SET status='invalidated' WHERE tenant_id=$1 AND id=$2 AND status='queued'",[tenantId,m.id]);
-          return {kind:'skip'};
+        if (
+          m.template_code === 'mvp-receipt' &&
+          (!m.email ||
+            m.customer_status !== 'active' ||
+            m.receipt_recipient_hash !== receiptRecipientHash(tenantId, m.email))
+        ) {
+          await client.query(
+            "UPDATE messaging.messages SET status='invalidated' WHERE tenant_id=$1 AND id=$2 AND status='queued'",
+            [tenantId, m.id],
+          );
+          return { kind: 'skip' };
         }
         if (m.purpose === 'marketing') {
           const consent = await client.query<{ granted: boolean }>(
@@ -199,7 +215,10 @@ export async function dispatchDueOutbox(
           to: plan.to,
           subject: plan.subject,
           textBody: plan.body,
-          idempotencyKey: (plan.templateCode.startsWith('mvp-booking-')||plan.templateCode==='mvp-receipt') ? `msg-${plan.messageId}` : `msg-${plan.messageId}-${plan.attempt}`,
+          idempotencyKey:
+            plan.templateCode.startsWith('mvp-booking-') || plan.templateCode === 'mvp-receipt'
+              ? `msg-${plan.messageId}`
+              : `msg-${plan.messageId}-${plan.attempt}`,
         });
         outcome = {
           messageId: plan.messageId,

@@ -8,5 +8,12 @@ export const metadata = { title: 'Clientes — BARBETHEUS' };
 
 export default function CustomersPage() {
   if (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) !== 'mvp') notFound();
-  return <><nav aria-label="Navegación"><Link href="/admin">Administración</Link> · <Link href="/reception">Recepción</Link></nav><MvpCustomers /></>;
+  return (
+    <>
+      <nav aria-label="Navegación">
+        <Link href="/admin">Administración</Link> · <Link href="/reception">Recepción</Link>
+      </nav>
+      <MvpCustomers />
+    </>
+  );
 }

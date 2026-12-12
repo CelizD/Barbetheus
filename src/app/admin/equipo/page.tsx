@@ -7,5 +7,10 @@ export const dynamic = 'force-dynamic';
 
 export default function TeamPage() {
   if (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) !== 'mvp') notFound();
-  return <><Link href="/admin">Volver al panel</Link><MvpStaffPanel /></>;
+  return (
+    <>
+      <Link href="/admin">Volver al panel</Link>
+      <MvpStaffPanel />
+    </>
+  );
 }

@@ -181,10 +181,10 @@ export function MvpCash({ initialAppointmentId }: { initialAppointmentId: string
   const active = data?.active;
   const canCharge = Boolean(
     data &&
-      active &&
-      active.status === 'open' &&
-      active.businessDate === data.businessDate &&
-      active.currency === data.currency,
+    active &&
+    active.status === 'open' &&
+    active.businessDate === data.businessDate &&
+    active.currency === data.currency,
   );
   const format = (value: string | number, currency: CurrencyCode = data?.currency ?? 'MXN') =>
     formatMinorExact(value, currency);

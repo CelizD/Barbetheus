@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { z } from 'zod';
+import { SAAS_PLAN_CATALOG } from '@/modules/core';
 import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
 import { isValidIanaTimeZone } from '@/shared/kernel/time';
@@ -11,6 +12,7 @@ import { hashStaffPassword, newPasswordSchema } from '../domain/password';
 import { generateOpaqueSessionToken, hashSessionToken } from '../domain/session';
 
 export const onboardingSchema = z.object({
+  planCode: z.enum(['starter', 'growth', 'enterprise']).default('starter'),
   businessName: z.string().trim().min(2).max(120),
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]{2,48}[a-z0-9]$/),
   ownerName: z.string().trim().min(2).max(120),
@@ -184,14 +186,21 @@ async function provisionTenant(
         [tenantId, request.input.maxStaff, input.currency, request.input.validUntil],
       );
     } else {
-      // Every tenant starts on a 14-day trial of the entry plan (limits mirror SAAS_PLAN_CATALOG.starter;
-      // a DB test keeps both in sync). Payment through the billing provider activates it (ADR-011).
+      // The chosen catalog plan starts a 14-day trial, never a paid subscription (ADR-011).
+      const plan = SAAS_PLAN_CATALOG[request.input.planCode];
       await client.query(
         `INSERT INTO core.saas_subscriptions (
            tenant_id, plan_code, status, max_branches, max_staff, monthly_price_minor, currency,
            current_period_start, current_period_end
-         ) VALUES ($1, 'starter', 'trialing', 1, 5, 49900, 'MXN', now(), now() + interval '14 days')`,
-        [tenantId],
+         ) VALUES ($1, $2, 'trialing', $3, $4, $5, $6, now(), now() + interval '14 days')`,
+        [
+          tenantId,
+          plan.code,
+          plan.maxBranches,
+          plan.maxStaff,
+          plan.monthlyPriceMinor,
+          plan.currency,
+        ],
       );
     }
 

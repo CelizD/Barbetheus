@@ -14,15 +14,8 @@ export type AdminSectionId =
 export interface AdminCopy {
   readonly brandSub: string;
   readonly navLabel: string;
-  readonly modeDemo: string;
-  readonly modeLive: string;
-  readonly connectBtn: string;
   readonly disconnectBtn: string;
-  readonly tenantLabel: string;
-  readonly tokenLabel: string;
-  readonly tokenNotice: string;
   readonly branchLabel: string;
-  readonly tzLabel: string;
   readonly nav: Readonly<Record<AdminSectionId, string>>;
   readonly agenda: {
     readonly title: string;
@@ -115,15 +108,8 @@ export interface AdminCopy {
 const ES_COPY: AdminCopy = {
   brandSub: 'Consola Operativa v1.0',
   navLabel: 'Navegación administrativa',
-  modeDemo: 'Sin sesión · Crea tu barbería',
-  modeLive: 'Conectado en vivo · PostgreSQL',
-  connectBtn: 'Conectar API',
   disconnectBtn: 'Cerrar sesión',
-  tenantLabel: 'Tenant ID (UUID)',
-  tokenLabel: 'Bearer Token (solo memoria)',
-  tokenNotice: 'El token permanece únicamente en memoria React; nunca se guarda en localStorage.',
   branchLabel: 'Sucursal activa',
-  tzLabel: 'Zona horaria',
   nav: {
     agenda: 'Agenda y citas',
     pos: 'POS y caja',
@@ -233,15 +219,8 @@ const ES_COPY: AdminCopy = {
 const EN_COPY: AdminCopy = {
   brandSub: 'Operations Console v1.0',
   navLabel: 'Administrative navigation',
-  modeDemo: 'No active session',
-  modeLive: 'Live · PostgreSQL',
-  connectBtn: 'Connect API',
   disconnectBtn: 'Sign out',
-  tenantLabel: 'Tenant ID (UUID)',
-  tokenLabel: 'Bearer Token (memory only)',
-  tokenNotice: 'Token stays strictly in React memory; never persisted to localStorage.',
   branchLabel: 'Active branch',
-  tzLabel: 'Time zone',
   nav: {
     agenda: 'Schedule & bookings',
     pos: 'POS & cash',

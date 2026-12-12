@@ -8,6 +8,7 @@ import {
   passwordPolicyViolation,
 } from '@/shared/security/password-policy';
 import { Badge } from '@/ui/components/Badge';
+import { SAAS_PLAN_CATALOG, type SaasPlanCode } from '@/modules/core/domain/subscription';
 
 interface ProvisionedWorkspace {
   readonly tenantId: string;
@@ -22,9 +23,9 @@ interface ProvisionedWorkspace {
 const COPY = {
   es: {
     title: 'Alta rápida de Barbería',
-    subtitle: 'Configura tu negocio, sucursal y primer servicio en 3 pasos.',
+    subtitle: 'Configura tu negocio y elige el plan que necesitas.',
     langToggle: 'EN',
-    stepLabels: ['1. Negocio', '2. Sucursal', '3. Primer servicio'],
+    stepLabels: ['1. Negocio', '2. Sucursal', '3. Servicio y plan'],
     businessName: 'Nombre de la barbería',
     slug: 'Identificador público (slug)',
     ownerName: 'Nombre del propietario',
@@ -55,9 +56,9 @@ const COPY = {
   },
   en: {
     title: 'Barbershop Quick Onboarding',
-    subtitle: 'Set up your business, branch, and first service in 3 steps.',
+    subtitle: 'Set up your business and choose the plan you need.',
     langToggle: 'ES',
-    stepLabels: ['1. Business', '2. Branch', '3. First service'],
+    stepLabels: ['1. Business', '2. Branch', '3. Service & plan'],
     businessName: 'Barbershop name',
     slug: 'Public slug',
     ownerName: 'Owner full name',
@@ -90,21 +91,24 @@ const COPY = {
 
 export function OnboardingWizard({
   initialLocale = 'es',
+  initialPlan,
 }: {
   readonly initialLocale?: 'es' | 'en';
+  readonly initialPlan?: SaasPlanCode;
 }) {
   const [locale, setLocale] = useState<'es' | 'en'>(initialLocale);
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [businessName, setBusinessName] = useState('Barbería Central');
-  const [slug, setSlug] = useState('barberia-central');
-  const [ownerName, setOwnerName] = useState('Carlos Méndez');
+  const [planCode, setPlanCode] = useState<SaasPlanCode | null>(initialPlan ?? null);
+  const [businessName, setBusinessName] = useState('');
+  const [slug, setSlug] = useState('');
+  const [ownerName, setOwnerName] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerPassword, setOwnerPassword] = useState('');
-  const [branchName, setBranchName] = useState('Sucursal Roma Norte');
-  const [branchCode, setBranchCode] = useState('roma-norte');
+  const [branchName, setBranchName] = useState('Sucursal principal');
+  const [branchCode, setBranchCode] = useState('principal');
   const [timeZone, setTimeZone] = useState('America/Mexico_City');
   const [currency, setCurrency] = useState<'MXN' | 'USD'>('MXN');
-  const [firstServiceName, setFirstServiceName] = useState('Corte Clásico');
+  const [firstServiceName, setFirstServiceName] = useState('');
   const [firstServiceDurationMinutes, setFirstServiceDurationMinutes] = useState(45);
   const [firstServicePriceMinor, setFirstServicePriceMinor] = useState(35_000);
   const [submitting, setSubmitting] = useState(false);
@@ -132,6 +136,17 @@ export function OnboardingWizard({
       setStep(1);
       return;
     }
+    if (step !== 3) {
+      setStep(step === 1 ? 2 : 3);
+      return;
+    }
+    if (!planCode) {
+      setStep(3);
+      setErrorMessage(
+        locale === 'es' ? 'Elige un plan para continuar.' : 'Choose a plan to continue.',
+      );
+      return;
+    }
     setSubmitting(true);
     try {
       const response = await fetch('/api/v1/onboarding', {
@@ -141,6 +156,7 @@ export function OnboardingWizard({
           'Accept-Language': locale,
         },
         body: JSON.stringify({
+          planCode,
           businessName,
           slug,
           ownerName,
@@ -165,6 +181,7 @@ export function OnboardingWizard({
         }
         const fields = {
           businessName: [t.businessName, 1],
+          planCode: ['Plan', 3],
           slug: [t.slug, 1],
           ownerName: [t.ownerName, 1],
           ownerEmail: [t.ownerEmail, 1],
@@ -221,7 +238,7 @@ export function OnboardingWizard({
   }
 
   return (
-    <div className="bt-shell">
+    <div className="bt-shell bt-onboarding">
       <header className="bt-header">
         <div>
           <h1 className="bt-brand">{t.title}</h1>
@@ -241,7 +258,7 @@ export function OnboardingWizard({
         </div>
       </header>
 
-      <main id="main-content" className="bt-auth-container">
+      <main id="main-content" className="bt-auth-container bt-onboarding-container">
         <nav
           aria-label="Onboarding steps"
           className="bt-row"
@@ -286,6 +303,7 @@ export function OnboardingWizard({
                   </label>
                   <input
                     id="ob-business"
+                    required
                     type="text"
                     value={businessName}
                     onChange={(e) => setBusinessName(e.target.value)}
@@ -298,6 +316,7 @@ export function OnboardingWizard({
                   </label>
                   <input
                     id="ob-slug"
+                    required
                     type="text"
                     value={slug}
                     onChange={(e) => setSlug(e.target.value)}
@@ -310,6 +329,7 @@ export function OnboardingWizard({
                   </label>
                   <input
                     id="ob-owner"
+                    required
                     type="text"
                     value={ownerName}
                     onChange={(e) => setOwnerName(e.target.value)}
@@ -368,6 +388,7 @@ export function OnboardingWizard({
                   </label>
                   <input
                     id="ob-branch"
+                    required
                     type="text"
                     value={branchName}
                     onChange={(e) => setBranchName(e.target.value)}
@@ -380,6 +401,7 @@ export function OnboardingWizard({
                   </label>
                   <input
                     id="ob-branch-code"
+                    required
                     type="text"
                     value={branchCode}
                     onChange={(e) => setBranchCode(e.target.value)}
@@ -419,7 +441,9 @@ export function OnboardingWizard({
                   <button
                     type="button"
                     className="bt-btn bt-btn-primary"
-                    onClick={() => setStep(3)}
+                    onClick={(event) => {
+                      if (event.currentTarget.form?.reportValidity()) setStep(3);
+                    }}
                   >
                     {t.nextBtn}
                   </button>
@@ -435,6 +459,7 @@ export function OnboardingWizard({
                   </label>
                   <input
                     id="ob-service"
+                    required
                     type="text"
                     value={firstServiceName}
                     onChange={(e) => setFirstServiceName(e.target.value)}
@@ -468,6 +493,48 @@ export function OnboardingWizard({
                     className="bt-input"
                   />
                 </div>
+                <fieldset className="bt-plan-picker">
+                  <legend>{locale === 'es' ? 'Elige tu plan' : 'Choose your plan'}</legend>
+                  <p className="bt-panel-subtitle">
+                    {locale === 'es'
+                      ? '14 días de prueba gratuita. No se realizará ningún cobro al crear tu cuenta.'
+                      : '14-day free trial. No payment is charged when you create your account.'}
+                  </p>
+                  <div className="bt-plan-options">
+                    {Object.values(SAAS_PLAN_CATALOG).map((plan) => (
+                      <label
+                        key={plan.code}
+                        className="bt-plan-option"
+                        data-selected={planCode === plan.code}
+                      >
+                        <input
+                          type="radio"
+                          name="plan"
+                          value={plan.code}
+                          checked={planCode === plan.code}
+                          onChange={() => setPlanCode(plan.code)}
+                          required
+                        />
+                        <strong>{plan.code.charAt(0).toUpperCase() + plan.code.slice(1)}</strong>
+                        <span className="bt-plan-option-price">
+                          {new Intl.NumberFormat(locale === 'es' ? 'es-MX' : 'en-US', {
+                            style: 'currency',
+                            currency: plan.currency,
+                            maximumFractionDigits: 0,
+                          }).format(plan.monthlyPriceMinor / 100)}{' '}
+                          <small>
+                            {plan.currency}/{locale === 'es' ? 'mes' : 'mo'}
+                          </small>
+                        </span>
+                        <small>
+                          {locale === 'es'
+                            ? `${plan.maxBranches} sucursal(es) · ${plan.maxStaff} personas`
+                            : `${plan.maxBranches} branch(es) · ${plan.maxStaff} staff`}
+                        </small>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
                 <div className="bt-row" style={{ justifyContent: 'space-between' }}>
                   <button type="button" className="bt-btn bt-btn-ghost" onClick={() => setStep(2)}>
                     {t.backBtn}

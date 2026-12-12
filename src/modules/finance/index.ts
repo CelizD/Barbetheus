@@ -53,3 +53,8 @@ export {
   type AssistantAuditMeta,
   type AssistantQueryInput,
 } from './application/assistant-service';
+
+export { postMvpSaleJournal } from './application/mvp-sale-journal';
+
+export { mvpReportQuerySchema, type MvpReport } from './domain/mvp-reports';
+export { readMvpReport } from './application/mvp-report-service';

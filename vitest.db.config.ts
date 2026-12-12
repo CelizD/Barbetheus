@@ -62,6 +62,8 @@ export default defineConfig({
         'src/app/api/v1/superadmin/**/*.ts',
         'src/app/api/v1/push/**/*.ts',
       ],
+      // Measure implementation coverage, not unexecuted unit-test source files.
+      exclude: ['**/*.test.ts', '**/*.test.tsx'],
       thresholds: {
         lines: 75,
         functions: 80,

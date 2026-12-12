@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { enrollOwnerMfa } from './helpers/mfa';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/client';
@@ -207,6 +208,7 @@ describe.skipIf(!RUN_DB_TESTS)(
       tenantA = bodyA.data.tenantId;
       userA = bodyA.data.ownerUserId;
       tokenA = bodyA.data.sessionToken;
+      await enrollOwnerMfa(tokenA, bodyA.data.tenantId);
       branchA = bodyA.data.branchId;
       serviceA = bodyA.data.serviceId;
       createdTenantIds.push(tenantA);
@@ -485,8 +487,12 @@ describe.skipIf(!RUN_DB_TESTS)(
         }),
       );
       expect(okCron.status).toBe(200);
-      const cronBody = (await okCron.json()) as { data: { processedCount: number } };
-      expect(cronBody.data.processedCount).toBeGreaterThanOrEqual(1);
+      const cronBody = (await okCron.json()) as {
+        data: { claimed: number; settledNonMessage: number };
+      };
+      expect(cronBody.data.claimed).toBeGreaterThanOrEqual(1);
+      // waitlist.offer is not a message event: it is settled, not silently marked as delivered
+      expect(cronBody.data.settledNonMessage).toBeGreaterThanOrEqual(1);
     });
 
     it('T-RLS: isolates all 7 new v1.2 tables between Tenant A and Tenant B under barbetheus_app', async () => {

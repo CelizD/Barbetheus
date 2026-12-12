@@ -45,3 +45,12 @@ export {
   submitReviewSchema,
   type WaitlistAuditMeta,
 } from './application/waitlist-and-reviews-service';
+
+export {
+  guestBookingSchema,
+  publicAvailability,
+  reserveGuest,
+  resolvePublicBookingActor,
+} from './application/public-booking-service';
+
+export { agendaQuerySchema, readMvpAgenda } from './application/mvp-agenda';

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 
 const AppEnvEnum = z.enum(['local', 'preview', 'staging', 'production']);
 const LogLevelEnum = z.enum(['debug', 'info', 'warn', 'error']);
@@ -30,6 +31,10 @@ export const serverEnvSchema = publicEnvSchema.extend({
   REDIS_URL: z.string().min(1).optional(),
   STRIPE_SECRET_KEY: z.string().min(1).optional(),
   STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
+  TENANT_PURGE_ENABLED: z.enum(['true', 'false']).default('false'),
+  STRIPE_PRICE_STARTER: z.string().min(1).optional(),
+  STRIPE_PRICE_GROWTH: z.string().min(1).optional(),
+  STRIPE_PRICE_ENTERPRISE: z.string().min(1).optional(),
   RESEND_API_KEY: z.string().min(1).optional(),
   RESEND_FROM_EMAIL: z.string().email().optional(),
   WHATSAPP_ACCESS_TOKEN: z.string().min(1).optional(),
@@ -38,6 +43,7 @@ export const serverEnvSchema = publicEnvSchema.extend({
   VAPID_SUBJECT: z.string().min(5).optional(),
   CRON_SECRET: z.string().min(8).optional(),
   WEBHOOK_SIGNING_SECRET: z.string().min(8).optional(),
+  MFA_ENCRYPTION_KEY: z.string().min(16).optional(),
   FF_PUBLIC_BOOKING_PORTAL: BooleanFlagSchema,
   FF_OFFLINE_SYNC: BooleanFlagSchema,
   FF_ADVISORY_ASSISTANT: BooleanFlagSchema,
@@ -75,6 +81,10 @@ export function parseServerEnv(
     REDIS_URL: source.REDIS_URL || undefined,
     STRIPE_SECRET_KEY: source.STRIPE_SECRET_KEY || undefined,
     STRIPE_WEBHOOK_SECRET: source.STRIPE_WEBHOOK_SECRET || undefined,
+    TENANT_PURGE_ENABLED: source.TENANT_PURGE_ENABLED || undefined,
+    STRIPE_PRICE_STARTER: source.STRIPE_PRICE_STARTER || undefined,
+    STRIPE_PRICE_GROWTH: source.STRIPE_PRICE_GROWTH || undefined,
+    STRIPE_PRICE_ENTERPRISE: source.STRIPE_PRICE_ENTERPRISE || undefined,
     RESEND_API_KEY: source.RESEND_API_KEY || undefined,
     RESEND_FROM_EMAIL: source.RESEND_FROM_EMAIL || undefined,
     WHATSAPP_ACCESS_TOKEN: source.WHATSAPP_ACCESS_TOKEN || undefined,
@@ -83,6 +93,7 @@ export function parseServerEnv(
     VAPID_SUBJECT: source.VAPID_SUBJECT || undefined,
     CRON_SECRET: source.CRON_SECRET || undefined,
     WEBHOOK_SIGNING_SECRET: source.WEBHOOK_SIGNING_SECRET || undefined,
+    MFA_ENCRYPTION_KEY: source.MFA_ENCRYPTION_KEY || undefined,
   });
 
   if (parsed.APP_ENV === 'production') {
@@ -93,6 +104,48 @@ export function parseServerEnv(
     }
     if (parsed.TENANT_HASH_SALT === 'barbetheus-local-dev-salt') {
       throw new Error('TENANT_HASH_SALT must be customized in production environment (SEC-015).');
+    }
+    if (resolveProductProfile(source.BARBETHEUS_PRODUCT_PROFILE) === 'mvp') {
+      const url = new URL(parsed.NEXT_PUBLIC_APP_URL);
+      if (
+        url.protocol !== 'https:' ||
+        url.username ||
+        url.password ||
+        url.pathname !== '/' ||
+        url.search ||
+        url.hash
+      ) {
+        throw new Error('Production MVP requires an HTTPS NEXT_PUBLIC_APP_URL origin.');
+      }
+      for (const key of [
+        'RESEND_API_KEY',
+        'RESEND_FROM_EMAIL',
+        'MFA_ENCRYPTION_KEY',
+        'CRON_SECRET',
+      ] as const) {
+        if (!parsed[key]) throw new Error(`Production MVP requires ${key}.`);
+      }
+      for (const key of [
+        'TENANT_HASH_SALT',
+        'MFA_ENCRYPTION_KEY',
+        'CRON_SECRET',
+        'RESEND_API_KEY',
+      ] as const) {
+        if (parsed[key]?.startsWith('change-me')) {
+          throw new Error(`Production MVP requires a non-placeholder ${key}.`);
+        }
+      }
+      const ids = (source.BARBETHEUS_PLATFORM_ADMIN_USER_IDS ?? '')
+        .split(',')
+        .map((id) => id.trim());
+      if (!ids.every((id) => z.string().uuid().safeParse(id).success)) {
+        throw new Error('Production MVP requires valid BARBETHEUS_PLATFORM_ADMIN_USER_IDS.');
+      }
+      if (!parsed.FF_PUBLIC_BOOKING_PORTAL || parsed.TENANT_PURGE_ENABLED === 'true') {
+        throw new Error(
+          'Production MVP requires public booking and prohibits automatic tenant purge.',
+        );
+      }
     }
   }
 

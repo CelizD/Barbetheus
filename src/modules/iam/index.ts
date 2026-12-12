@@ -1,4 +1,8 @@
 export {
+  API_KEY_SCOPES,
+  assertInteractiveSession,
+  assertStepUp,
+  type ApiKeyScope,
   DEFAULT_REAUTH_WINDOW_MS,
   ROLE_PERMISSION_TEMPLATES,
   SYSTEM_ROLES,
@@ -43,13 +47,32 @@ export {
 export {
   onboardingSchema,
   provisionTenantOnboarding,
+  privateTenantSchema,
+  provisionPrivateTenant,
   type OnboardingInput,
   type OnboardingResult,
+  type PrivateTenantInput,
+  type PrivateTenantResult,
 } from './application/onboarding-service';
 
 export {
   listPlatformSupportGrants,
   listPlatformTenants,
+  listPlatformTenantAudit,
   type PlatformSupportGrantSummary,
   type PlatformTenantSummary,
 } from './application/superadmin-service';
+
+export { isPrivateOrReservedHost } from './domain/security-tokens';
+export {
+  decryptTotpSecret as decryptSecretAtRest,
+  encryptTotpSecret as encryptSecretAtRest,
+} from './domain/totp';
+export { getMfaEncryptionKey as getSecretsEncryptionKey } from './application/auth-security-service';
+
+export { assertPlatformOperator } from './domain/platform-operator';
+export {
+  managePlatformTenant,
+  platformTenantActionSchema,
+} from './application/platform-tenant-service';
+export type { OwnerInvitation } from './application/private-invitation';

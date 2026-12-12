@@ -129,11 +129,11 @@ export function OnboardingWizard({
         setErrorMessage(t.errorGeneric);
         return;
       }
-      if (payload.data.sessionToken) {
+      // The session itself arrives as an HttpOnly cookie; only non-secret context is kept here.
+      {
         const { saveActiveSession } = await import('./session-store');
         saveActiveSession({
           tenantId: payload.data.tenantId,
-          bearerToken: payload.data.sessionToken,
           branchId: payload.data.branchId,
           branchName,
           businessName,

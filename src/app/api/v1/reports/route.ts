@@ -5,6 +5,7 @@ import {
   reportQuerySchema,
 } from '@/modules/finance';
 import { resolveRequestActor } from '@/modules/iam';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
 
@@ -13,6 +14,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const { requestId, locale } = extractRequestContext(request);
   try {
+    if (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp')
+      throw new AppError('NOT_FOUND');
     const pool = getAppPostgresPool();
     const actor = await resolveRequestActor(pool, request);
     const url = new URL(request.url);

@@ -181,11 +181,16 @@ const PROHIBITED_ASSISTANT_REGEX =
   /\b(cobr[aeo]|charge|captur[ae]|pag[aeo]|reembols[aeo]|refund|borr[aeo]|elimin[aeo]|delete|cancel[aeo]|reprogram[aeo]|permisos?|cerrar\s+caja)\b/i;
 
 export interface AdminConsoleProps {
+  readonly mvpMode?: boolean;
   readonly initialLocale?: 'es' | 'en';
   readonly fetchImpl?: typeof fetch;
 }
 
-export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsoleProps) {
+export function AdminConsole({
+  initialLocale = 'es',
+  fetchImpl,
+  mvpMode = false,
+}: AdminConsoleProps) {
   const [locale, setLocale] = useState<'es' | 'en'>(initialLocale);
   const [activeSection, setActiveSection] = useState<AdminSectionId>('agenda');
   const [branchName, setBranchName] = useState('Sucursal Roma Norte');
@@ -279,7 +284,7 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
     if (!stored) return;
     const creds: AdminSessionCredentials = {
       tenantId: stored.tenantId,
-      bearerToken: stored.bearerToken,
+      ...(stored.bearerToken ? { bearerToken: stored.bearerToken } : {}),
     };
     setLiveSession(creds);
     setActiveShopMeta({
@@ -712,6 +717,16 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                 type="button"
                 className="bt-btn"
                 onClick={() => {
+                  void fetch('/api/v1/iam/logout', {
+                    method: 'POST',
+                    headers: {
+                      'X-Tenant-Id': liveSession.tenantId,
+                      ...(liveSession.bearerToken
+                        ? { Authorization: `Bearer ${liveSession.bearerToken}` }
+                        : {}),
+                    },
+                    credentials: 'same-origin',
+                  }).catch(() => undefined);
                   clearActiveSession();
                   setLiveSession(null);
                   setTokenInput('');
@@ -1795,6 +1810,7 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
             activeSection === 'messaging' ||
             activeSection === 'settings') && (
             <OwnerModules
+              mvpMode={mvpMode}
               section={activeSection}
               locale={locale}
               branchName={branchName}

@@ -39,6 +39,8 @@ export const messages = {
       FORBIDDEN: 'No cuentas con permisos suficientes para esta operación.',
       MFA_REQUIRED: 'Esta operación requiere verificación de segundo factor (MFA).',
       REAUTH_REQUIRED: 'Esta operación sensible requiere reautenticación reciente.',
+      SUBSCRIPTION_INACTIVE:
+        'La suscripción está suspendida o cancelada; regulariza el pago para continuar. Tus datos se conservan.',
       NOT_FOUND: 'El recurso solicitado no existe o no está disponible.',
       CONFLICT: 'La operación entró en conflicto con el estado actual.',
       SLOT_UNAVAILABLE: 'El horario seleccionado ya no está disponible.',
@@ -83,6 +85,8 @@ export const messages = {
       FORBIDDEN: 'You do not have sufficient permissions for this operation.',
       MFA_REQUIRED: 'This operation requires multi-factor authentication (MFA).',
       REAUTH_REQUIRED: 'This sensitive operation requires recent reauthentication.',
+      SUBSCRIPTION_INACTIVE:
+        'The subscription is suspended or canceled; settle payment to continue. Your data is preserved.',
       NOT_FOUND: 'The requested resource does not exist or is not accessible.',
       CONFLICT: 'The operation conflicted with the current state.',
       SLOT_UNAVAILABLE: 'The selected time slot is no longer available.',

@@ -5,6 +5,7 @@ import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/cl
 import { runMigrations } from '@/adapters/postgres/migrator';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { POST as postSubCheck } from '@/app/api/v1/subscriptions/check/route';
+import { GET as listBranchesGet, POST as postBranch } from '@/app/api/v1/branches/route';
 import { GET as getSubscription, PUT as putSubscription } from '@/app/api/v1/subscriptions/route';
 import { createBranch } from '@/modules/core';
 import {
@@ -170,41 +171,34 @@ describe('Phase 13 T-DB / T-RLS / T-API: SaaS Subscriptions, Plan Limits & Data-
     }
   });
 
-  it('T-BR-069 / T-BR-070 / T-API / T-RLS: enforces plan limits on server, preserves data on downgrade and suspension, and preserves admin exports', async () => {
-    // 1. Activate growth plan (max 5 branches)
-    const growthRes = await putSubscription(
-      new Request('http://localhost/api/v1/subscriptions', {
-        method: 'PUT',
-        headers: authHeaders(ownerAToken, tenantA),
-        body: JSON.stringify({ planCode: 'growth', status: 'active' }),
-      }),
+  it('T-BR-069 / T-BR-070 / T-API / T-RLS: enforces plan limits in the database, preserves data on downgrade and suspension, blocks writes (402) but keeps reads/exports, and never lets a tenant grant itself paid state', async () => {
+    // 1. A paid growth subscription (as the billing provider would leave it)
+    await pool.query(
+      `INSERT INTO core.saas_subscriptions (tenant_id, plan_code, status, max_branches, max_staff,
+         monthly_price_minor, currency, current_period_start, current_period_end)
+       VALUES ($1, 'growth', 'active', 5, 30, 149900, 'MXN', now(), now() + interval '30 days')`,
+      [tenantA],
     );
-    expect(growthRes.status).toBe(200);
+    for (const n of [1, 2]) {
+      await createBranch(
+        pool,
+        actorA,
+        {
+          code: `sub-b${n}`,
+          name: `Sucursal ${n}`,
+          timeZone: 'America/Mexico_City',
+          currency: 'MXN',
+        },
+        { requestId: createRequestId() },
+      );
+    }
 
-    // Create 2 branches under growth plan
-    await createBranch(
-      pool,
-      actorA,
-      { code: 'sub-b1', name: 'Sucursal 1', timeZone: 'America/Mexico_City', currency: 'MXN' },
-      { requestId: createRequestId() },
-    );
-    await createBranch(
-      pool,
-      actorA,
-      { code: 'sub-b2', name: 'Sucursal 2', timeZone: 'America/Mexico_City', currency: 'MXN' },
-      { requestId: createRequestId() },
-    );
-
-    // 2. Downgrade to starter (max 1 branch) -> MUST preserve both branches (BR-069)
+    // 2. Downgrade keeps both branches (BR-069) but flags over-limit
     const downgradeRes = await putSubscription(
       new Request('http://localhost/api/v1/subscriptions', {
         method: 'PUT',
         headers: authHeaders(ownerAToken, tenantA),
-        body: JSON.stringify({
-          planCode: 'starter',
-          status: 'active',
-          reason: 'cost_optimization',
-        }),
+        body: JSON.stringify({ planCode: 'starter', reason: 'cost_optimization' }),
       }),
     );
     expect(downgradeRes.status).toBe(200);
@@ -221,7 +215,7 @@ describe('Phase 13 T-DB / T-RLS / T-API: SaaS Subscriptions, Plan Limits & Data-
     expect(downgraded.data.usage.activeBranches).toBe(2);
     expect(downgraded.data.overLimit.branches).toBe(true);
 
-    // Creating another branch MUST be blocked server-side (422 RULE_VIOLATION)
+    // The advisory check AND the database trigger both refuse a third branch
     const blockedBranchRes = await postSubCheck(
       new Request('http://localhost/api/v1/subscriptions/check', {
         method: 'POST',
@@ -230,29 +224,75 @@ describe('Phase 13 T-DB / T-RLS / T-API: SaaS Subscriptions, Plan Limits & Data-
       }),
     );
     expect(blockedBranchRes.status).toBe(422);
+    await expect(
+      createBranch(
+        pool,
+        actorA,
+        { code: 'sub-b3', name: 'Sucursal 3', timeZone: 'America/Mexico_City', currency: 'MXN' },
+        { requestId: createRequestId() },
+      ),
+    ).rejects.toMatchObject({ code: 'P0402' });
 
-    // 3. Suspend subscription -> sets retentionUntil, preserves data, blocks operational writes, preserves admin exports (BR-070)
-    const suspendRes = await putSubscription(
-      new Request('http://localhost/api/v1/subscriptions', {
-        method: 'PUT',
-        headers: authHeaders(ownerAToken, tenantA),
-        body: JSON.stringify({
-          planCode: 'starter',
-          status: 'suspended',
-          reason: 'invoice_unpaid',
-          retentionDays: 180,
+    // 3. A tenant can NOT upgrade itself or force payment states (no free upgrade / reactivation)
+    for (const body of [
+      { planCode: 'growth' },
+      { planCode: 'starter', status: 'suspended' },
+      { planCode: 'starter', status: 'trialing' },
+    ]) {
+      const res = await putSubscription(
+        new Request('http://localhost/api/v1/subscriptions', {
+          method: 'PUT',
+          headers: authHeaders(ownerAToken, tenantA),
+          body: JSON.stringify(body),
         }),
+      );
+      expect(res.status, JSON.stringify(body)).toBe(403);
+    }
+
+    // 4. Suspension (set by provider/cron): writes -> 402, reads and exports preserved (BR-070)
+    await pool.query(
+      `UPDATE core.saas_subscriptions SET status = 'suspended', suspended_reason = 'invoice_unpaid',
+         retention_until = now() + interval '180 days' WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    const suspendedGet = await getSubscription(
+      new Request('http://localhost/api/v1/subscriptions', {
+        method: 'GET',
+        headers: authHeaders(ownerAToken, tenantA),
       }),
     );
-    expect(suspendRes.status).toBe(200);
-    const suspended = (await suspendRes.json()) as {
+    expect(suspendedGet.status).toBe(200);
+    const suspended = (await suspendedGet.json()) as {
       data: { status: string; retentionUntil: string | null; usage: { activeBranches: number } };
     };
     expect(suspended.data.status).toBe('suspended');
     expect(suspended.data.retentionUntil).toBeTruthy();
     expect(suspended.data.usage.activeBranches).toBe(2);
 
-    // Operational write blocked
+    const writeBlocked = await postBranch(
+      new Request('http://localhost/api/v1/branches', {
+        method: 'POST',
+        headers: authHeaders(ownerAToken, tenantA),
+        body: JSON.stringify({
+          code: 'sub-b9',
+          name: 'X',
+          timeZone: 'America/Mexico_City',
+          currency: 'MXN',
+        }),
+      }),
+    );
+    expect(writeBlocked.status).toBe(402);
+    expect(((await writeBlocked.json()) as { error: { code: string } }).error.code).toBe(
+      'SUBSCRIPTION_INACTIVE',
+    );
+    const readAllowed = await listBranchesGet(
+      new Request('http://localhost/api/v1/branches', {
+        method: 'GET',
+        headers: authHeaders(ownerAToken, tenantA),
+      }),
+    );
+    expect(readAllowed.status).toBe(200);
+
     const opBlockedRes = await postSubCheck(
       new Request('http://localhost/api/v1/subscriptions/check', {
         method: 'POST',
@@ -261,8 +301,6 @@ describe('Phase 13 T-DB / T-RLS / T-API: SaaS Subscriptions, Plan Limits & Data-
       }),
     );
     expect(opBlockedRes.status).toBe(422);
-
-    // Administrative export preserved
     const exportAllowedRes = await postSubCheck(
       new Request('http://localhost/api/v1/subscriptions/check', {
         method: 'POST',
@@ -272,7 +310,7 @@ describe('Phase 13 T-DB / T-RLS / T-API: SaaS Subscriptions, Plan Limits & Data-
     );
     expect(exportAllowedRes.status).toBe(200);
 
-    // 4. GET /api/v1/subscriptions for Tenant B is isolated (default trialing, 0 branches)
+    // 5. Tenant B is isolated (no row: behaves as a fresh trial, zero usage)
     const tenantBSubRes = await getSubscription(
       new Request('http://localhost/api/v1/subscriptions', {
         method: 'GET',
@@ -286,7 +324,7 @@ describe('Phase 13 T-DB / T-RLS / T-API: SaaS Subscriptions, Plan Limits & Data-
     expect(tenantBSub.data.status).toBe('trialing');
     expect(tenantBSub.data.usage.activeBranches).toBe(0);
 
-    // 5. Immutable subscription events cannot be updated or deleted
+    // 6. Immutable subscription events cannot be updated or deleted
     await expect(
       withTenantTransaction(pool, { tenantId: tenantA, userId: ownerA }, async (client) => {
         await client.query(`UPDATE core.saas_subscription_events SET reason = 'tampered'`);

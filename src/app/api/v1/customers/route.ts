@@ -1,6 +1,7 @@
 import { getAppPostgresPool } from '@/adapters/postgres/client';
 import { createCustomer, createCustomerSchema, searchCustomers } from '@/modules/crm';
 import { resolveRequestActor } from '@/modules/iam';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonList, jsonSuccess } from '@/shared/http/response';
 
@@ -9,6 +10,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const { requestId, locale } = extractRequestContext(request);
   try {
+    if (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp')
+      throw new AppError('NOT_FOUND');
     const pool = getAppPostgresPool();
     const actor = await resolveRequestActor(pool, request);
     const url = new URL(request.url);
@@ -29,6 +32,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const { requestId, locale } = extractRequestContext(request);
   try {
+    if (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp')
+      throw new AppError('NOT_FOUND');
     const pool = getAppPostgresPool();
     const actor = await resolveRequestActor(pool, request);
 

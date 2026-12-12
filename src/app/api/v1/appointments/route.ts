@@ -2,6 +2,7 @@ import { getAppPostgresPool } from '@/adapters/postgres/client';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { confirmAppointment, confirmAppointmentSchema } from '@/modules/booking';
 import { assertAuthorized, resolveRequestActor } from '@/modules/iam';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
 
@@ -14,6 +15,9 @@ export async function GET(request: Request) {
     const actor = await resolveRequestActor(pool, request);
     assertAuthorized(actor, { action: 'booking.read', tenantId: actor.tenantId });
 
+    const ownAgenda =
+      actor.role === 'barber' &&
+      resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
     const appointments = await withTenantTransaction(
       pool,
       { tenantId: actor.tenantId, userId: actor.userId },
@@ -26,10 +30,17 @@ export async function GET(request: Request) {
           readonly status: string;
           readonly version: number;
         }>(
-          `SELECT id, start_at, end_at, customer_name, status, version
-           FROM booking.appointments
-           ORDER BY start_at ASC
+          `SELECT a.id, a.start_at, a.end_at, a.customer_name, a.status, a.version
+           FROM booking.appointments a
+           WHERE a.tenant_id = $1 AND (NOT $2::boolean OR EXISTS (
+             SELECT 1 FROM booking.appointment_items i
+             JOIN iam.staff_credentials sc ON sc.tenant_id = i.tenant_id AND sc.resource_id = i.resource_id
+             WHERE i.tenant_id = a.tenant_id AND i.appointment_id = a.id
+               AND sc.user_id = $3 AND sc.active AND sc.role_code = 'barber' AND sc.branch_id = a.branch_id
+           ))
+           ORDER BY a.start_at ASC
            LIMIT 100`,
+          [actor.tenantId, ownAgenda, actor.userId],
         );
         return res.rows.map((row) => ({
           id: row.id,

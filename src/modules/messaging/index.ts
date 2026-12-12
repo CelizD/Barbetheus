@@ -18,6 +18,22 @@ export {
 } from './domain/webhook-signature';
 
 export {
+  createPinnedHttpsPost,
+  deliverDueWebhooks,
+  fanOutWebhookDeliveries,
+  pinnedHttpsPost,
+  type WebhookDispatchSummary,
+  type WebhookPoster,
+} from './application/webhook-delivery-service';
+
+export {
+  dispatchDueOutbox,
+  type DispatchProviders,
+  type DispatchSummary,
+} from './application/dispatch-service';
+
+export {
+  applyDeliveryOutcome,
   createMessageTemplate,
   createTemplateSchema,
   dispatchAttemptSchema,
@@ -39,3 +55,7 @@ export {
   unregisterPushSubscriptionSchema,
   upsertPushSubscription,
 } from './application/push-service';
+
+export { replaceBookingEmails } from './application/booking-email';
+
+export { queueMvpReceipt } from './application/mvp-receipt';

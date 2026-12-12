@@ -1,6 +1,10 @@
 export interface AdminSessionCredentials {
   readonly tenantId: string;
-  readonly bearerToken: string;
+  /**
+   * Only for a manually pasted token (dev/ops). Normal sign-ins use the HttpOnly `bt_session`
+   * cookie, which JavaScript never sees; the browser attaches it automatically.
+   */
+  readonly bearerToken?: string;
   readonly branchId?: string;
 }
 
@@ -29,10 +33,12 @@ export async function callBarbetheusApi<T>(params: {
 }): Promise<ApiCallResult<T>> {
   const fetcher = params.fetchImpl ?? fetch;
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${params.session.bearerToken}`,
     'X-Tenant-Id': params.session.tenantId,
     'Accept-Language': params.locale,
   };
+  if (params.session.bearerToken) {
+    headers.Authorization = `Bearer ${params.session.bearerToken}`;
+  }
   if (params.session.branchId) {
     headers['X-Branch-Id'] = params.session.branchId;
   }
@@ -50,6 +56,7 @@ export async function callBarbetheusApi<T>(params: {
     const res = await fetcher(`/api/v1${params.path}`, {
       method: params.method,
       headers,
+      credentials: 'same-origin',
       ...(params.body !== undefined ? { body: JSON.stringify(params.body) } : {}),
     });
 

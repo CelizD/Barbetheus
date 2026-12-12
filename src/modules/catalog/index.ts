@@ -21,3 +21,6 @@ export {
   type ServiceVersionView,
   type ServiceView,
 } from './application/service-catalog-service';
+
+export { mvpServiceSchema } from './domain/mvp-catalog';
+export { listMvpCatalog, saveMvpService } from './application/mvp-catalog-service';

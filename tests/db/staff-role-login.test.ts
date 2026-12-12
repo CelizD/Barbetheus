@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { generateTotpCode } from '@/modules/iam/domain/totp';
+import { enrollOwnerMfa } from './helpers/mfa';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/client';
@@ -25,6 +27,7 @@ describe.skipIf(!RUN_DB_TESTS)(
     let tenantA = '';
     let branchA = '';
     let ownerTokenA = '';
+    let ownerTotpSecretA = '';
     let tenantB = '';
     let ownerTokenB = '';
 
@@ -93,15 +96,34 @@ describe.skipIf(!RUN_DB_TESTS)(
       tenantA = body.data.tenantId;
       branchA = body.data.branchId;
       ownerTokenA = body.data.sessionToken;
+      ownerTotpSecretA = await enrollOwnerMfa(ownerTokenA, body.data.tenantId);
       createdTenantIds.push(tenantA);
       createdUserIds.push(body.data.ownerUserId);
 
-      // Login as owner with email + password
-      const loginRes = await loginPost(
+      // Owner has an authenticator now: password alone must NOT yield a session (SEC-005)
+      const noTotpLogin = await loginPost(
         new Request('http://localhost/api/v1/iam/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: ownerEmailA, password: 'OwnerPassword2026!' }),
+        }),
+      );
+      expect(noTotpLogin.status).toBe(403);
+      expect(((await noTotpLogin.json()) as { error: { code: string } }).error.code).toBe(
+        'MFA_REQUIRED',
+      );
+
+      // Enrollment consumed the current 30s step: the NEXT step's code is valid and not a replay
+      const nextStepCode = generateTotpCode(ownerTotpSecretA, Date.now() + 30_000);
+      const loginRes = await loginPost(
+        new Request('http://localhost/api/v1/iam/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: ownerEmailA,
+            password: 'OwnerPassword2026!',
+            totpCode: nextStepCode,
+          }),
         }),
       );
       expect(loginRes.status).toBe(200);
@@ -228,6 +250,7 @@ describe.skipIf(!RUN_DB_TESTS)(
       };
       tenantB = bodyB.data.tenantId;
       ownerTokenB = bodyB.data.sessionToken;
+      await enrollOwnerMfa(ownerTokenB, bodyB.data.tenantId);
       createdTenantIds.push(tenantB);
       createdUserIds.push(bodyB.data.ownerUserId);
 

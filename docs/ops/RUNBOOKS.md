@@ -119,3 +119,39 @@ Cada runbook sigue la estructura obligatoria: **Señal · Impacto · Contención
 - **Verificación:** Smoke tests verdes en producción y métricas estabilizadas durante 30 min.
 - **Comunicación:** Notificar rollback en canal de releases y agendar postmortem sin culpas en < 48 h.
 - **Escalamiento:** Release Manager → Ingeniería → Dirección Técnica.
+
+## Anexo · Autenticación y despacho de mensajes (ADR-009)
+
+- **Usuario bloqueado por intentos (429):** el bloqueo expira solo (15 min). Para levantarlo antes: `SELECT iam.throttle_reset(...)` con la clave `login:email:<sha256(correo)>` (la clave es un hash; nunca se guardan correos ni IP en claro). Registrar el motivo en la incidencia.
+- **Dueño perdió su autenticador:** verificar identidad por canal autorizado y revocar el factor (`UPDATE iam.user_mfa_factors SET status='revoked' ...`) con aprobación de seguridad; el dueño reinscribe desde `/security`. Queda auditado en la bitácora de la incidencia.
+- **Rotación de `MFA_ENCRYPTION_KEY`:** requiere descifrar/recifrar `secret_encrypted` (formato `v1.<iv>.<tag>.<ct>`); planificar ventana y probar en staging. Sin la clave los usuarios con TOTP no podrán iniciar sesión.
+- **Mensajes sin enviar:** el cron `/api/v1/cron/dispatch-outbox` responde `{claimed,sent,retried,failed,suppressed,settledNonMessage}`. Eventos atascados en `processing` se reclaman solos al vencer su _lease_ (5 min). Fallos `provider_not_configured` indican `RESEND_*`/`WHATSAPP_*` ausentes.
+
+## Anexo · API keys, webhooks salientes y roles (ADR-010)
+
+- **Webhook sin entregas:** revisar `messaging.webhook_deliveries` (`status`, `last_error`). `blocked_host`/`blocked_address` = destino privado (SSRF); 4xx permanentes no se reintentan. El cron `/api/v1/cron/dispatch-outbox` devuelve además el resumen `webhooks`.
+- **Webhooks anteriores a 0029:** sin `signing_secret_encrypted`; eliminarlos y recrearlos para obtener un secreto nuevo (se muestra una sola vez).
+- **API key comprometida:** revocar desde `/developer/api-keys` (DELETE); el efecto es inmediato porque se resuelve por hash en cada petición.
+- **Impersonación:** requiere grant activo y MFA/reauth del agente de soporte; cerrar con `DELETE /superadmin/impersonate`. Todo queda en `audit` como `iam.impersonation.started`.
+
+## Anexo · Facturación y ciclo de vida (ADR-011)
+
+- **Cliente pagó pero sigue suspendido:** buscar el evento en `core.billing_provider_events` (`outcome`). `unknown_tenant`/`no_subscription` = falta `metadata.tenant_id` o vínculo; `subscription_mismatch` = otra suscripción de proveedor ya enlazada. Reenviar el evento desde el panel del proveedor (es idempotente).
+- **Firmas rechazadas (401) en el webhook:** verificar `STRIPE_WEBHOOK_SECRET` y que el proxy no altere el cuerpo crudo; la tolerancia de reloj es 5 min.
+- **Reactivación manual excepcional (soporte):** no editar con UPDATE ad hoc; registrar el pago en el proveedor y reenviar `invoice.paid`. Toda transición queda en `core.saas_subscription_events`.
+- **Cron `/api/v1/cron/billing-lifecycle`:** responde `{suspended, canceled}`; programado diario (vercel.json). Falla recurrente → los trials vencidos igualmente bloquean escrituras (estado efectivo), pero no se persisten.
+- **Variables:** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_STARTER|GROWTH|ENTERPRISE`. Sin ellas checkout/portal responden 503; el resto del sistema funciona.
+- **Avisos de cobranza (ADR-012):** estado en `core.billing_notifications` (`pending|processing|sent|failed`, `last_error`). `no_owner_email` = el tenant no tiene credencial owner activa: corregir el dato y reponer con `UPDATE ... SET status='pending', attempts=0` bajo aprobación. Sin `RESEND_API_KEY/RESEND_FROM_EMAIL` el cron responde `emailConfigured:false` y los avisos quedan en cola. Los avisos se envían solo al owner del propio tenant.
+
+## Anexo · Purga de datos personales (ADR-013)
+
+- **Activar:** primero revisar el resumen del cron `purge: {dryRun:true, candidates:n}` en staging y producción; solo después poner `TENANT_PURGE_ENABLED=true`. Es irreversible: no hay restauración desde la aplicación (usar copia de seguridad solo con aprobación legal).
+- **Detener una purga concreta:** `UPDATE core.saas_subscriptions SET legal_hold=true, legal_hold_reason='<ticket>' WHERE tenant_id=...` (con aprobación). Una purga ya hecha figura en `core.tenant_purge_log` (solo conteos) y `core.saas_subscriptions.purged_at`.
+- **Tenant no se purga:** `skipped` = `no_warning` (aviso no enviado/correo sin configurar), `legal_hold`, `retention_not_elapsed` o `not_inactive`. `failed>0` en el resumen: revisar logs; la transacción del tenant se revierte y se reintenta en la siguiente ejecución.
+- **Solicitud de reactivación tras purga:** no es posible; el cliente debe crear una cuenta nueva.
+
+## Anexo · Cookie de sesión (ADR-014)
+
+- **"Se me cierra la sesión / 401 tras iniciar sesión":** verificar que `NEXT_PUBLIC_APP_URL` coincide EXACTAMENTE con el origen del navegador (esquema, host y puerto); si no, el control CSRF rechaza las mutaciones con cookie (403) y, bajo https, la cookie `Secure` no se acepta por http.
+- **Scripts/integraciones:** usar `Authorization: Bearer` con un token pedido con `X-Return-Session-Token: 1` al iniciar sesión, o una API key (`bt_live_…`).
+- **Cerrar sesiones de un usuario:** `POST /api/v1/iam/logout` (actual) o `DELETE /api/v1/iam/sessions` (por id).

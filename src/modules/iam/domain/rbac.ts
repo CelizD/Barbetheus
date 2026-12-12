@@ -136,6 +136,37 @@ export interface VerifiedActorContext {
   readonly permissions: ReadonlySet<string>;
   readonly mfaVerifiedAt?: Date | null;
   readonly reauthenticatedAt?: Date | null;
+  /** Set when the request authenticated with a tenant API key instead of an interactive session. */
+  readonly apiKeyId?: string;
+  /** Code of the tenant custom role (iam.roles.code) when the member holds one; `role` is then its policy base. */
+  readonly customRoleCode?: string;
+}
+
+/**
+ * Permissions an API key may ever carry. Deliberately excludes IAM/tenant administration, refunds,
+ * cash closing, exports and commission management: those need an interactive, MFA-verified human.
+ */
+export const API_KEY_SCOPES = [
+  'booking.read',
+  'booking.write',
+  'customer.read',
+  'customer.write',
+  'sales.read',
+  'inventory.read',
+  'inventory.write',
+  'commission.read',
+  'report.read',
+] as const;
+
+export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
+
+/** Session-bound operations (MFA, reauth, session management) are never available to API keys. */
+export function assertInteractiveSession(actor: VerifiedActorContext): void {
+  if (actor.apiKeyId) {
+    throw new AppError('FORBIDDEN', {
+      details: [{ issue: 'This operation requires an interactive user session.' }],
+    });
+  }
 }
 
 export interface AuthorizationRequest {
@@ -213,5 +244,23 @@ export function assertAuthorized(
   const decision = evaluateAuthorization(actor, request, clock);
   if (!decision.allowed) {
     throw new AppError(decision.reason);
+  }
+}
+
+/**
+ * Step-up gate for platform-level actions: the session must carry a verified second factor AND a
+ * password reauthentication inside the window (SEC-004, SEC-005, SEC-009).
+ */
+export function assertStepUp(
+  actor: VerifiedActorContext,
+  clock: Clock = new SystemClock(),
+  windowMs: number = DEFAULT_REAUTH_WINDOW_MS,
+): void {
+  if (!actor.mfaVerifiedAt) {
+    throw new AppError('MFA_REQUIRED');
+  }
+  const at = actor.reauthenticatedAt;
+  if (!at || clock.now().getTime() - at.getTime() > windowMs) {
+    throw new AppError('REAUTH_REQUIRED');
   }
 }

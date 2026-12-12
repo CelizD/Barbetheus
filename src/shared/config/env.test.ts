@@ -46,6 +46,42 @@ describe('Environment validation and feature flags (DEPLOYMENT_GUIDE.md §2)', (
     expect(validProd.APP_ENV).toBe('production');
   });
 
+  it('requires explicit operational configuration for production MVP only', () => {
+    const mvp = {
+      APP_ENV: 'production',
+      BARBETHEUS_PRODUCT_PROFILE: 'mvp',
+      DATABASE_URL: 'postgresql://user:pass@host:5432/db',
+      TENANT_HASH_SALT: 'prod-unique-salt-value',
+      NEXT_PUBLIC_APP_URL: 'https://barber.example.test',
+      RESEND_API_KEY: 'synthetic-provider-token',
+      RESEND_FROM_EMAIL: 'test@example.test',
+      MFA_ENCRYPTION_KEY: 'synthetic-encryption-value',
+      CRON_SECRET: 'synthetic-cron-value',
+      BARBETHEUS_PLATFORM_ADMIN_USER_IDS: '9f5c451e-4681-4e64-ad81-9cb3cd5d7dd4',
+      FF_PUBLIC_BOOKING_PORTAL: 'true',
+    };
+    expect(parseServerEnv(mvp).APP_ENV).toBe('production');
+    expect(() => parseServerEnv({ ...mvp, CRON_SECRET: 'change-me-cron-secret' })).toThrow(
+      /CRON_SECRET/,
+    );
+    for (const key of [
+      'RESEND_API_KEY',
+      'RESEND_FROM_EMAIL',
+      'MFA_ENCRYPTION_KEY',
+      'CRON_SECRET',
+      'BARBETHEUS_PLATFORM_ADMIN_USER_IDS',
+    ]) {
+      expect(() => parseServerEnv({ ...mvp, [key]: undefined })).toThrow(key);
+    }
+    expect(() =>
+      parseServerEnv({ ...mvp, NEXT_PUBLIC_APP_URL: 'http://barber.example.test' }),
+    ).toThrow(/HTTPS/);
+    expect(() => parseServerEnv({ ...mvp, TENANT_PURGE_ENABLED: 'true' })).toThrow(/purge/);
+    expect(() => parseServerEnv({ ...mvp, FF_PUBLIC_BOOKING_PORTAL: 'false' })).toThrow(
+      /public booking/,
+    );
+  });
+
   it('caches getServerEnv until reset', () => {
     const first = getServerEnv();
     const second = getServerEnv();

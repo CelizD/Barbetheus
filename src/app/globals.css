@@ -2131,3 +2131,75 @@ a {
     scroll-behavior: auto !important;
   }
 }
+
+/* MVP mobile workspace: keep controls usable without horizontal page scrolling. */
+.bt-mvp,
+.bt-mvp fieldset,
+.bt-mvp .bt-card,
+.bt-mvp .bt-row > * {
+  min-width: 0;
+}
+
+.bt-mvp {
+  overflow-wrap: anywhere;
+}
+
+.bt-mvp input,
+.bt-mvp select,
+.bt-mvp textarea,
+.bt-mvp button {
+  max-width: 100%;
+}
+
+.bt-mvp-nav {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--bt-border);
+}
+
+.bt-pwa-install {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 12px 24px 0;
+}
+
+@media (max-width: 600px) {
+  .bt-mvp.bt-shell {
+    padding: 16px 12px 32px;
+  }
+
+  .bt-mvp .bt-card,
+  .bt-mvp .bt-auth-card {
+    padding: 16px;
+  }
+
+  .bt-mvp fieldset {
+    display: grid;
+    gap: 12px;
+  }
+
+  .bt-mvp fieldset label {
+    display: block;
+  }
+
+  .bt-mvp input:not([type='checkbox']):not([type='radio']),
+  .bt-mvp select,
+  .bt-mvp textarea {
+    width: 100%;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .bt-mvp button,
+  .bt-mvp .bt-btn,
+  .bt-pwa-install .bt-btn {
+    min-height: 44px;
+  }
+
+  .bt-mvp-nav .bt-row > * {
+    flex: 1 1 120px;
+  }
+
+  .bt-pwa-install {
+    padding: 10px 12px 0;
+  }
+}

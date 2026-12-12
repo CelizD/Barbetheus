@@ -1,12 +1,13 @@
 export interface ActiveStaffSession {
   readonly tenantId: string;
-  readonly bearerToken: string;
+  /** Only set for a manually pasted token; cookie sessions never expose a token to JavaScript. */
+  readonly bearerToken?: string;
   readonly branchId?: string;
   readonly branchName?: string;
   readonly businessName?: string;
   readonly slug?: string;
   readonly displayName?: string;
-  readonly roleCode?: 'owner' | 'manager' | 'receptionist' | 'barber';
+  readonly roleCode?: 'owner' | 'manager' | 'receptionist' | 'barber' | 'volantius_support';
 }
 
 const SESSION_KEY = 'barbetheus_active_session_v1';
@@ -30,10 +31,10 @@ export function loadActiveSession(): ActiveStaffSession | null {
     const raw = window.sessionStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<ActiveStaffSession>;
-    if (typeof parsed.tenantId === 'string' && typeof parsed.bearerToken === 'string') {
+    if (typeof parsed.tenantId === 'string' && parsed.tenantId.length > 0) {
       return {
         tenantId: parsed.tenantId,
-        bearerToken: parsed.bearerToken,
+        ...(typeof parsed.bearerToken === 'string' ? { bearerToken: parsed.bearerToken } : {}),
         ...(parsed.branchId ? { branchId: parsed.branchId } : {}),
         ...(parsed.branchName ? { branchName: parsed.branchName } : {}),
         ...(parsed.businessName ? { businessName: parsed.businessName } : {}),

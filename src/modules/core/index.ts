@@ -80,3 +80,25 @@ export {
   type WorkedDurationInput,
   type WorkedDurationResult,
 } from './domain/attendance-and-leave';
+
+export {
+  checkoutSchema,
+  createCheckoutSession,
+  createPortalSession,
+  dispatchBillingNotifications,
+  enqueueBillingReminders,
+  purgeExpiredTenants,
+  type TenantPurgeSummary,
+  type BillingDispatchSummary,
+  type BillingEmailSender,
+  ingestStripeWebhook,
+  priceToPlanFrom,
+  runBillingLifecycle,
+  type StripeConfig,
+} from './application/billing-service';
+export { TRIAL_DAYS } from './application/subscription-service';
+
+export { renderBillingEmail, type BillingNotificationKind } from './domain/billing-email';
+
+export { mvpSettingsSchema } from './domain/mvp-settings';
+export { readMvpSettings, writeMvpSettings } from './application/mvp-settings-service';

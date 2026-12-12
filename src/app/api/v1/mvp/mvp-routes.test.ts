@@ -21,32 +21,32 @@ import { PUT as route16 } from './settings/route';
 const mocks = vi.hoisted(() => ({ actor: vi.fn(), operation: vi.fn(), pool: {} }));
 vi.mock('@/adapters/postgres/client', () => ({ getAppPostgresPool: () => mocks.pool }));
 vi.mock('@/modules/iam', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/modules/iam')>()),
+  ...(await importOriginal<Record<string, unknown>>()),
   resolveRequestActor: mocks.actor,
 }));
 vi.mock('@/modules/booking', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/modules/booking')>()),
+  ...(await importOriginal<Record<string, unknown>>()),
   readMvpAgenda: mocks.operation,
 }));
 vi.mock('@/modules/sales', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/modules/sales')>()),
+  ...(await importOriginal<Record<string, unknown>>()),
   readMvpCash: mocks.operation,
   openMvpCash: mocks.operation,
   closeMvpCash: mocks.operation,
   checkoutMvpAppointment: mocks.operation,
 }));
 vi.mock('@/modules/catalog', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/modules/catalog')>()),
+  ...(await importOriginal<Record<string, unknown>>()),
   listMvpCatalog: mocks.operation,
   saveMvpService: mocks.operation,
 }));
 vi.mock('@/modules/commission', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/modules/commission')>()),
+  ...(await importOriginal<Record<string, unknown>>()),
   readMvpCommissions: mocks.operation,
   setMvpCommissionRate: mocks.operation,
 }));
 vi.mock('@/modules/crm', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/modules/crm')>()),
+  ...(await importOriginal<Record<string, unknown>>()),
   createMvpCustomer: mocks.operation,
   searchMvpCustomers: mocks.operation,
   listMvpPreferredBarbers: mocks.operation,
@@ -55,7 +55,7 @@ vi.mock('@/modules/crm', async (importOriginal) => ({
   addMvpCustomerNote: mocks.operation,
 }));
 vi.mock('@/modules/core', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/modules/core')>()),
+  ...(await importOriginal<Record<string, unknown>>()),
   readMvpSettings: mocks.operation,
   writeMvpSettings: mocks.operation,
 }));
@@ -89,7 +89,9 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(mocks.operation).not.toHaveBeenCalled();
   });
   it('GET cash validates and forwards the verified actor', async () => {
-    const response = await route1(request('cash?appointmentId=11111111-1111-4111-8111-111111111111', 'GET', undefined));
+    const response = await route1(
+      request('cash?appointmentId=11111111-1111-4111-8111-111111111111', 'GET', undefined),
+    );
     expect(response.status).toBe(200);
     expect(mocks.operation.mock.calls[0]?.slice(0, 2)).toEqual([mocks.pool, actor]);
     mocks.operation.mockClear();
@@ -97,12 +99,14 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(invalid.status).toBe(400);
     expect(mocks.operation).not.toHaveBeenCalled();
     mocks.actor.mockRejectedValueOnce(new AppError('FORBIDDEN'));
-    const denied = await route1(request('cash?appointmentId=11111111-1111-4111-8111-111111111111', 'GET', undefined));
+    const denied = await route1(
+      request('cash?appointmentId=11111111-1111-4111-8111-111111111111', 'GET', undefined),
+    );
     expect(denied.status).toBe(403);
     expect(mocks.operation).not.toHaveBeenCalled();
   });
   it('POST cash/open validates and forwards the verified actor', async () => {
-    const response = await route2(request('cash/open', 'POST', {"openingFloatMinor":5000}));
+    const response = await route2(request('cash/open', 'POST', { openingFloatMinor: 5000 }));
     expect(response.status).toBe(201);
     expect(mocks.operation.mock.calls[0]?.slice(0, 2)).toEqual([mocks.pool, actor]);
     mocks.operation.mockClear();
@@ -110,12 +114,18 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(invalid.status).toBe(400);
     expect(mocks.operation).not.toHaveBeenCalled();
     mocks.actor.mockRejectedValueOnce(new AppError('FORBIDDEN'));
-    const denied = await route2(request('cash/open', 'POST', {"openingFloatMinor":5000}));
+    const denied = await route2(request('cash/open', 'POST', { openingFloatMinor: 5000 }));
     expect(denied.status).toBe(403);
     expect(mocks.operation).not.toHaveBeenCalled();
   });
   it('POST cash/close validates and forwards the verified actor', async () => {
-    const response = await route3(request('cash/close', 'POST', {"sessionId":"11111111-1111-4111-8111-111111111111","expectedVersion":1,"countedCashMinor":5000}));
+    const response = await route3(
+      request('cash/close', 'POST', {
+        sessionId: '11111111-1111-4111-8111-111111111111',
+        expectedVersion: 1,
+        countedCashMinor: 5000,
+      }),
+    );
     expect(response.status).toBe(200);
     expect(mocks.operation.mock.calls[0]?.slice(0, 2)).toEqual([mocks.pool, actor]);
     mocks.operation.mockClear();
@@ -123,12 +133,28 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(invalid.status).toBe(400);
     expect(mocks.operation).not.toHaveBeenCalled();
     mocks.actor.mockRejectedValueOnce(new AppError('FORBIDDEN'));
-    const denied = await route3(request('cash/close', 'POST', {"sessionId":"11111111-1111-4111-8111-111111111111","expectedVersion":1,"countedCashMinor":5000}));
+    const denied = await route3(
+      request('cash/close', 'POST', {
+        sessionId: '11111111-1111-4111-8111-111111111111',
+        expectedVersion: 1,
+        countedCashMinor: 5000,
+      }),
+    );
     expect(denied.status).toBe(403);
     expect(mocks.operation).not.toHaveBeenCalled();
   });
   it('POST cash/checkout validates and forwards the verified actor', async () => {
-    const response = await route4(request('cash/checkout', 'POST', {"appointmentId":"11111111-1111-4111-8111-111111111111","cashSessionId":"11111111-1111-4111-8111-111111111111","expectedAppointmentVersion":1,"expectedTotalMinor":10000,"method":"cash","tipMinor":1000,"emailReceipt":true}));
+    const response = await route4(
+      request('cash/checkout', 'POST', {
+        appointmentId: '11111111-1111-4111-8111-111111111111',
+        cashSessionId: '11111111-1111-4111-8111-111111111111',
+        expectedAppointmentVersion: 1,
+        expectedTotalMinor: 10000,
+        method: 'cash',
+        tipMinor: 1000,
+        emailReceipt: true,
+      }),
+    );
     expect(response.status).toBe(201);
     expect(mocks.operation.mock.calls[0]?.slice(0, 2)).toEqual([mocks.pool, actor]);
     mocks.operation.mockClear();
@@ -136,7 +162,17 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(invalid.status).toBe(400);
     expect(mocks.operation).not.toHaveBeenCalled();
     mocks.actor.mockRejectedValueOnce(new AppError('FORBIDDEN'));
-    const denied = await route4(request('cash/checkout', 'POST', {"appointmentId":"11111111-1111-4111-8111-111111111111","cashSessionId":"11111111-1111-4111-8111-111111111111","expectedAppointmentVersion":1,"expectedTotalMinor":10000,"method":"cash","tipMinor":1000,"emailReceipt":true}));
+    const denied = await route4(
+      request('cash/checkout', 'POST', {
+        appointmentId: '11111111-1111-4111-8111-111111111111',
+        cashSessionId: '11111111-1111-4111-8111-111111111111',
+        expectedAppointmentVersion: 1,
+        expectedTotalMinor: 10000,
+        method: 'cash',
+        tipMinor: 1000,
+        emailReceipt: true,
+      }),
+    );
     expect(denied.status).toBe(403);
     expect(mocks.operation).not.toHaveBeenCalled();
   });
@@ -151,7 +187,18 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(mocks.operation).not.toHaveBeenCalled();
   });
   it('PUT catalog validates and forwards the verified actor', async () => {
-    const response = await route6(request('catalog', 'PUT', {"id":"11111111-1111-4111-8111-111111111111","name":"Corte","description":"","category":"haircut","active":true,"durationMinutes":30,"priceMinor":10000,"resourceIds":[]}));
+    const response = await route6(
+      request('catalog', 'PUT', {
+        id: '11111111-1111-4111-8111-111111111111',
+        name: 'Corte',
+        description: '',
+        category: 'haircut',
+        active: true,
+        durationMinutes: 30,
+        priceMinor: 10000,
+        resourceIds: [],
+      }),
+    );
     expect(response.status).toBe(200);
     expect(mocks.operation.mock.calls[0]?.slice(0, 2)).toEqual([mocks.pool, actor]);
     mocks.operation.mockClear();
@@ -159,7 +206,18 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(invalid.status).toBe(400);
     expect(mocks.operation).not.toHaveBeenCalled();
     mocks.actor.mockRejectedValueOnce(new AppError('FORBIDDEN'));
-    const denied = await route6(request('catalog', 'PUT', {"id":"11111111-1111-4111-8111-111111111111","name":"Corte","description":"","category":"haircut","active":true,"durationMinutes":30,"priceMinor":10000,"resourceIds":[]}));
+    const denied = await route6(
+      request('catalog', 'PUT', {
+        id: '11111111-1111-4111-8111-111111111111',
+        name: 'Corte',
+        description: '',
+        category: 'haircut',
+        active: true,
+        durationMinutes: 30,
+        priceMinor: 10000,
+        resourceIds: [],
+      }),
+    );
     expect(denied.status).toBe(403);
     expect(mocks.operation).not.toHaveBeenCalled();
   });
@@ -177,7 +235,13 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(mocks.operation).not.toHaveBeenCalled();
   });
   it('PUT commissions validates and forwards the verified actor', async () => {
-    const response = await route8(request('commissions', 'PUT', {"resourceId":"11111111-1111-4111-8111-111111111111","rateBps":3000,"expectedVersion":0}));
+    const response = await route8(
+      request('commissions', 'PUT', {
+        resourceId: '11111111-1111-4111-8111-111111111111',
+        rateBps: 3000,
+        expectedVersion: 0,
+      }),
+    );
     expect(response.status).toBe(200);
     expect(mocks.operation.mock.calls[0]?.slice(0, 2)).toEqual([mocks.pool, actor]);
     mocks.operation.mockClear();
@@ -185,12 +249,25 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(invalid.status).toBe(400);
     expect(mocks.operation).not.toHaveBeenCalled();
     mocks.actor.mockRejectedValueOnce(new AppError('FORBIDDEN'));
-    const denied = await route8(request('commissions', 'PUT', {"resourceId":"11111111-1111-4111-8111-111111111111","rateBps":3000,"expectedVersion":0}));
+    const denied = await route8(
+      request('commissions', 'PUT', {
+        resourceId: '11111111-1111-4111-8111-111111111111',
+        rateBps: 3000,
+        expectedVersion: 0,
+      }),
+    );
     expect(denied.status).toBe(403);
     expect(mocks.operation).not.toHaveBeenCalled();
   });
   it('POST customers validates and forwards the verified actor', async () => {
-    const response = await route9(request('customers', 'POST', {"fullName":"Ana","email":"ana@example.com","phone":null,"preferredResourceId":null}));
+    const response = await route9(
+      request('customers', 'POST', {
+        fullName: 'Ana',
+        email: 'ana@example.com',
+        phone: null,
+        preferredResourceId: null,
+      }),
+    );
     expect(response.status).toBe(201);
     expect(mocks.operation.mock.calls[0]?.slice(0, 2)).toEqual([mocks.pool, actor]);
     mocks.operation.mockClear();
@@ -198,12 +275,19 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(invalid.status).toBe(400);
     expect(mocks.operation).not.toHaveBeenCalled();
     mocks.actor.mockRejectedValueOnce(new AppError('FORBIDDEN'));
-    const denied = await route9(request('customers', 'POST', {"fullName":"Ana","email":"ana@example.com","phone":null,"preferredResourceId":null}));
+    const denied = await route9(
+      request('customers', 'POST', {
+        fullName: 'Ana',
+        email: 'ana@example.com',
+        phone: null,
+        preferredResourceId: null,
+      }),
+    );
     expect(denied.status).toBe(403);
     expect(mocks.operation).not.toHaveBeenCalled();
   });
   it('POST customers/search validates and forwards the verified actor', async () => {
-    const response = await route10(request('customers/search', 'POST', {"query":"Ana"}));
+    const response = await route10(request('customers/search', 'POST', { query: 'Ana' }));
     expect(response.status).toBe(200);
     expect(mocks.operation.mock.calls[0]?.slice(0, 2)).toEqual([mocks.pool, actor]);
     mocks.operation.mockClear();
@@ -211,7 +295,7 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(invalid.status).toBe(400);
     expect(mocks.operation).not.toHaveBeenCalled();
     mocks.actor.mockRejectedValueOnce(new AppError('FORBIDDEN'));
-    const denied = await route10(request('customers/search', 'POST', {"query":"Ana"}));
+    const denied = await route10(request('customers/search', 'POST', { query: 'Ana' }));
     expect(denied.status).toBe(403);
     expect(mocks.operation).not.toHaveBeenCalled();
   });
@@ -230,7 +314,10 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(response.status).toBe(200);
     expect(mocks.operation.mock.calls[0]?.slice(0, 2)).toEqual([mocks.pool, actor]);
     mocks.operation.mockClear();
-    const invalid = await route12(request('customers/' + id + '?before=bad', 'GET', undefined), ctx);
+    const invalid = await route12(
+      request('customers/' + id + '?before=bad', 'GET', undefined),
+      ctx,
+    );
     expect(invalid.status).toBe(400);
     expect(mocks.operation).not.toHaveBeenCalled();
     mocks.actor.mockRejectedValueOnce(new AppError('FORBIDDEN'));
@@ -239,28 +326,66 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(mocks.operation).not.toHaveBeenCalled();
   });
   it('PATCH customers/[customerId] validates and forwards the verified actor', async () => {
-    const response = await route13(request('customers/' + id + '', 'PATCH', {"fullName":"Ana","email":"ana@example.com","phone":null,"preferredResourceId":null,"expectedVersion":1}), ctx);
+    const response = await route13(
+      request('customers/' + id + '', 'PATCH', {
+        fullName: 'Ana',
+        email: 'ana@example.com',
+        phone: null,
+        preferredResourceId: null,
+        expectedVersion: 1,
+      }),
+      ctx,
+    );
     expect(response.status).toBe(200);
     expect(mocks.operation.mock.calls[0]?.slice(0, 2)).toEqual([mocks.pool, actor]);
     mocks.operation.mockClear();
-    const invalid = await route13(request('customers/' + id + '', 'PATCH', { unexpected: true }), ctx);
+    const invalid = await route13(
+      request('customers/' + id + '', 'PATCH', { unexpected: true }),
+      ctx,
+    );
     expect(invalid.status).toBe(400);
     expect(mocks.operation).not.toHaveBeenCalled();
     mocks.actor.mockRejectedValueOnce(new AppError('FORBIDDEN'));
-    const denied = await route13(request('customers/' + id + '', 'PATCH', {"fullName":"Ana","email":"ana@example.com","phone":null,"preferredResourceId":null,"expectedVersion":1}), ctx);
+    const denied = await route13(
+      request('customers/' + id + '', 'PATCH', {
+        fullName: 'Ana',
+        email: 'ana@example.com',
+        phone: null,
+        preferredResourceId: null,
+        expectedVersion: 1,
+      }),
+      ctx,
+    );
     expect(denied.status).toBe(403);
     expect(mocks.operation).not.toHaveBeenCalled();
   });
   it('POST customers/[customerId]/notes validates and forwards the verified actor', async () => {
-    const response = await route14(request('customers/' + id + '/notes', 'POST', {"body":"Corte corto","purpose":"service_preference","visibility":"staff"}), ctx);
+    const response = await route14(
+      request('customers/' + id + '/notes', 'POST', {
+        body: 'Corte corto',
+        purpose: 'service_preference',
+        visibility: 'staff',
+      }),
+      ctx,
+    );
     expect(response.status).toBe(201);
     expect(mocks.operation.mock.calls[0]?.slice(0, 2)).toEqual([mocks.pool, actor]);
     mocks.operation.mockClear();
-    const invalid = await route14(request('customers/' + id + '/notes', 'POST', { unexpected: true }), ctx);
+    const invalid = await route14(
+      request('customers/' + id + '/notes', 'POST', { unexpected: true }),
+      ctx,
+    );
     expect(invalid.status).toBe(400);
     expect(mocks.operation).not.toHaveBeenCalled();
     mocks.actor.mockRejectedValueOnce(new AppError('FORBIDDEN'));
-    const denied = await route14(request('customers/' + id + '/notes', 'POST', {"body":"Corte corto","purpose":"service_preference","visibility":"staff"}), ctx);
+    const denied = await route14(
+      request('customers/' + id + '/notes', 'POST', {
+        body: 'Corte corto',
+        purpose: 'service_preference',
+        visibility: 'staff',
+      }),
+      ctx,
+    );
     expect(denied.status).toBe(403);
     expect(mocks.operation).not.toHaveBeenCalled();
   });
@@ -275,7 +400,9 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(mocks.operation).not.toHaveBeenCalled();
   });
   it('PUT settings validates and forwards the verified actor', async () => {
-    const response = await route16(request('settings', 'PUT', {"action":"public_booking","enabled":true}));
+    const response = await route16(
+      request('settings', 'PUT', { action: 'public_booking', enabled: true }),
+    );
     expect(response.status).toBe(200);
     expect(mocks.operation.mock.calls[0]?.slice(0, 2)).toEqual([mocks.pool, actor]);
     mocks.operation.mockClear();
@@ -283,7 +410,9 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect(invalid.status).toBe(400);
     expect(mocks.operation).not.toHaveBeenCalled();
     mocks.actor.mockRejectedValueOnce(new AppError('FORBIDDEN'));
-    const denied = await route16(request('settings', 'PUT', {"action":"public_booking","enabled":true}));
+    const denied = await route16(
+      request('settings', 'PUT', { action: 'public_booking', enabled: true }),
+    );
     expect(denied.status).toBe(403);
     expect(mocks.operation).not.toHaveBeenCalled();
   });
@@ -293,9 +422,14 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect((await route7(request('commissions', 'GET'))).status).toBe(200);
     const invalidContext = { params: Promise.resolve({ customerId: 'invalid' }) };
     expect((await route12(request('customers/invalid', 'GET'), invalidContext)).status).toBe(400);
-    expect((await route13(request('customers/invalid', 'PATCH', {}), invalidContext)).status).toBe(400);
-    expect((await route14(request('customers/invalid/notes', 'POST', {}), invalidContext)).status).toBe(400);
-    const malformed = () => new Request('https://example.com/api/v1/mvp', { method: 'POST', body: '{' });
+    expect((await route13(request('customers/invalid', 'PATCH', {}), invalidContext)).status).toBe(
+      400,
+    );
+    expect(
+      (await route14(request('customers/invalid/notes', 'POST', {}), invalidContext)).status,
+    ).toBe(400);
+    const malformed = () =>
+      new Request('https://example.com/api/v1/mvp', { method: 'POST', body: '{' });
     expect((await route2(malformed())).status).toBe(400);
     expect((await route3(malformed())).status).toBe(400);
     expect((await route4(malformed())).status).toBe(400);
@@ -306,8 +440,56 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect((await route13(malformed(), ctx)).status).toBe(400);
     expect((await route14(malformed(), ctx)).status).toBe(400);
     expect((await route16(malformed())).status).toBe(400);
-    const missingKey = new Request('https://example.com/api/v1/mvp/cash/open', { method: 'POST', body: JSON.stringify({ openingFloatMinor: 0 }) });
+    const missingKey = new Request('https://example.com/api/v1/mvp/cash/open', {
+      method: 'POST',
+      body: JSON.stringify({ openingFloatMinor: 0 }),
+    });
     expect((await route2(missingKey)).status).toBe(201);
     expect(mocks.operation.mock.calls.at(-1)?.[3]).toMatchObject({ idempotencyKey: '' });
+  });
+  it('forwards absent keys only to the service responsible for rejecting them', async () => {
+    const missingKey = (body: unknown) =>
+      new Request('https://example.com/api/v1/mvp', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    const contact = {
+      fullName: 'Ana',
+      email: 'ana@example.com',
+      phone: null,
+      preferredResourceId: null,
+    };
+    expect(
+      (await route3(missingKey({ sessionId: id, expectedVersion: 1, countedCashMinor: 0 })))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await route4(
+          missingKey({
+            appointmentId: id,
+            cashSessionId: id,
+            expectedAppointmentVersion: 1,
+            expectedTotalMinor: 100,
+            method: 'transfer',
+            tipMinor: 0,
+            emailReceipt: false,
+          }),
+        )
+      ).status,
+    ).toBe(201);
+    expect(
+      (await route8(missingKey({ resourceId: id, expectedVersion: 0, rateBps: 0 }))).status,
+    ).toBe(200);
+    expect((await route9(missingKey(contact))).status).toBe(201);
+    expect((await route13(missingKey({ ...contact, expectedVersion: 1 }), ctx)).status).toBe(200);
+    expect(
+      (
+        await route14(
+          missingKey({ body: 'Note', purpose: 'operational', visibility: 'staff' }),
+          ctx,
+        )
+      ).status,
+    ).toBe(201);
   });
 });

@@ -62,4 +62,17 @@ describe('MVP role boundary', () => {
     expect(() => assertMvpRequestRole(owner, '/api/v1/branches', 'POST')).toThrow('FORBIDDEN');
     expect(() => assertMvpRequestRole(owner, '/api/v1/memberships', 'POST')).toThrow('FORBIDDEN');
   });
+  it('separates platform support, owner and reception role access', () => {
+    const support = { ...actor, role: 'volantius_support' as const };
+    expect(() => assertMvpRequestRole(support, '/api/v1/iam/me', 'GET')).not.toThrow();
+    expect(() => assertMvpRequestRole(support, '/api/v1/superadmin/tenants', 'GET')).not.toThrow();
+    expect(() => assertMvpRequestRole(support, '/api/v1/mvp/cash', 'GET')).toThrow('FORBIDDEN');
+    const owner = { ...actor, role: 'owner' as const };
+    expect(() => assertMvpRequestRole(owner, '/api/v1/superadmin/tenants', 'GET')).toThrow(
+      'FORBIDDEN',
+    );
+    const reception = { ...actor, role: 'receptionist' as const };
+    expect(() => assertMvpRequestRole(reception, '/api/v1/iam/me', 'GET')).not.toThrow();
+    expect(() => assertMvpRequestRole(reception, '/api/v1/appointments', 'GET')).not.toThrow();
+  });
 });

@@ -18,16 +18,108 @@ const date = '2026-12-12';
 const timeZone = 'America/Tijuana';
 const startAt = date + 'T18:00:00Z';
 const endAt = date + 'T18:30:00Z';
-const service = { id: 's1', name: 'Corte', description: '', category: 'haircut', active: true, durationMinutes: 30, priceMinor: 10000, resourceIds: ['b1'], currency: 'MXN', branchIds: ['branch'] };
+const service = {
+  id: 's1',
+  name: 'Corte',
+  description: '',
+  category: 'haircut',
+  active: true,
+  durationMinutes: 30,
+  priceMinor: 10000,
+  resourceIds: ['b1'],
+  currency: 'MXN',
+  branchIds: ['branch'],
+};
 const barber = { id: 'b1', name: 'Luis' };
-const slot = { resourceId: barber.id, resourceName: barber.name, startAt, endAt, slotToken: 'slot-token' };
-const appointment = { ...slot, id: 'a1', customerName: 'Ana', version: 1, status: 'confirmed', serviceId: service.id, serviceName: service.name };
-const candidate = { ...appointment, totalMinor: '10000', currency: 'MXN', hasEmail: true, paid: false };
-const session = { id: 'cash1', status: 'open', businessDate: date, currency: 'MXN', openingFloatMinor: '5000', expectedCashMinor: null, countedCashMinor: null, differenceMinor: null, version: 1 };
-const dashboard = { businessDate: date, timeZone, currency: 'MXN', role: 'owner', active: null, sessions: [], payments: [], candidates: [candidate], selected: null, selectedTicket: null, expectedOpenCashMinor: null };
-const customer = { id: 'c1', fullName: 'Ana', email: 'ana@example.com', phone: '5551234567', preferredResourceId: 'b1', preferredBarber: 'Luis', version: 1 };
-const detail = { ...customer, appointments: [{ ...appointment, services: 'Corte', barbers: 'Luis' }], notes: [{ id: 'n1', body: 'Corte corto', createdAt: startAt, purpose: 'service_preference', visibility: 'manager_only' }], timeZone, nextHistoryCursor: 'a2' };
-const settings = { branchId: 'branch', profile: { publicEnabled: true, slug: 'shop', name: 'Barbería', phone: '5551234567', address: 'Calle', logoUrl: '', cancellationPolicy: '', noShowPolicy: '', timeZone, currency: 'MXN' }, hours: [{ resourceId: null, dayOfWeek: 1, startTime: '09:00', endTime: '18:00' }], closures: [{ id: 'holiday', resourceId: null, date, reason: 'Festivo' }], barbers: [barber] };
+const slot = {
+  resourceId: barber.id,
+  resourceName: barber.name,
+  startAt,
+  endAt,
+  slotToken: 'slot-token',
+};
+const appointment = {
+  ...slot,
+  id: 'a1',
+  customerName: 'Ana',
+  version: 1,
+  status: 'confirmed',
+  serviceId: service.id,
+  serviceName: service.name,
+};
+const candidate = {
+  ...appointment,
+  totalMinor: '10000',
+  currency: 'MXN',
+  hasEmail: true,
+  paid: false,
+};
+const session = {
+  id: 'cash1',
+  status: 'open',
+  businessDate: date,
+  currency: 'MXN',
+  openingFloatMinor: '5000',
+  expectedCashMinor: null,
+  countedCashMinor: null,
+  differenceMinor: null,
+  version: 1,
+};
+const dashboard = {
+  businessDate: date,
+  timeZone,
+  currency: 'MXN',
+  role: 'owner',
+  active: null,
+  sessions: [],
+  payments: [],
+  candidates: [candidate],
+  selected: null,
+  selectedTicket: null,
+  expectedOpenCashMinor: null,
+};
+const customer = {
+  id: 'c1',
+  fullName: 'Ana',
+  email: 'ana@example.com',
+  phone: '5551234567',
+  preferredResourceId: 'b1',
+  preferredBarber: 'Luis',
+  version: 1,
+};
+const detail = {
+  ...customer,
+  appointments: [{ ...appointment, services: 'Corte', barbers: 'Luis' }],
+  notes: [
+    {
+      id: 'n1',
+      body: 'Corte corto',
+      createdAt: startAt,
+      purpose: 'service_preference',
+      visibility: 'manager_only',
+    },
+  ],
+  timeZone,
+  nextHistoryCursor: 'a2',
+};
+const settings = {
+  branchId: 'branch',
+  profile: {
+    publicEnabled: true,
+    slug: 'shop',
+    name: 'Barbería',
+    phone: '5551234567',
+    address: 'Calle',
+    logoUrl: '',
+    cancellationPolicy: '',
+    noShowPolicy: '',
+    timeZone,
+    currency: 'MXN',
+  },
+  hours: [{ resourceId: null, dayOfWeek: 1, startTime: '09:00', endTime: '18:00' }],
+  closures: [{ id: 'holiday', resourceId: null, date, reason: 'Festivo' }],
+  barbers: [barber],
+};
 
 function button(name: string | RegExp) {
   return screen.getByRole('button', { name });
@@ -44,7 +136,16 @@ function submit(name: string | RegExp) {
   fireEvent.submit(form);
 }
 function sent(path: string, expected: Record<string, unknown>) {
-  expect(api.mock.calls.some(([route, init]) => route === path && init?.body && Object.entries(expected).every(([key, value]) => JSON.stringify(JSON.parse(init.body)[key]) === JSON.stringify(value)))).toBe(true);
+  expect(
+    api.mock.calls.some(
+      ([route, init]) =>
+        route === path &&
+        init?.body &&
+        Object.entries(expected).every(
+          ([key, value]) => JSON.stringify(JSON.parse(init.body)[key]) === JSON.stringify(value),
+        ),
+    ),
+  ).toBe(true);
 }
 beforeEach(() => {
   api.mockReset();
@@ -60,10 +161,37 @@ describe('simplified cash and commission workflows', () => {
     let active: typeof session | null = null;
     let paid = false;
     api.mockImplementation(async (route: string) => {
-      if (route === 'mvp/cash/open') { active = session; return {}; }
-      if (route === 'mvp/cash/checkout') { paid = true; return { saleId: 'sale1', appointmentId: 'a1', currency: 'MXN', totalMinor: '10000', tipMinor: '1000', collectedMinor: '11000', method: 'cash', receiptQueued: true }; }
-      if (route === 'mvp/cash/close') { active = { ...session, status: 'closed' }; return {}; }
-      return { ...dashboard, active, candidates: paid ? [] : [candidate], payments: paid ? [{ method: 'cash', serviceMinor: '10000', tipMinor: '1000', count: 1 }] : [], sessions: active?.status === 'closed' ? [active] : [], expectedOpenCashMinor: active ? '16000' : null };
+      if (route === 'mvp/cash/open') {
+        active = session;
+        return {};
+      }
+      if (route === 'mvp/cash/checkout') {
+        paid = true;
+        return {
+          saleId: 'sale1',
+          appointmentId: 'a1',
+          currency: 'MXN',
+          totalMinor: '10000',
+          tipMinor: '1000',
+          collectedMinor: '11000',
+          method: 'cash',
+          receiptQueued: true,
+        };
+      }
+      if (route === 'mvp/cash/close') {
+        active = { ...session, status: 'closed' };
+        return {};
+      }
+      return {
+        ...dashboard,
+        active,
+        candidates: paid ? [] : [candidate],
+        payments: paid
+          ? [{ method: 'cash', serviceMinor: '10000', tipMinor: '1000', count: 1 }]
+          : [],
+        sessions: active?.status === 'closed' ? [active] : [],
+        expectedOpenCashMinor: active ? '16000' : null,
+      };
     });
     render(<MvpCash initialAppointmentId="" />);
     await screen.findByRole('button', { name: 'Abrir caja' });
@@ -78,7 +206,12 @@ describe('simplified cash and commission workflows', () => {
     submit('Registrar cobro único');
     await screen.findByText('Cobro registrado.');
     expect(screen.getByText('Folio: sale1')).toBeTruthy();
-    sent('mvp/cash/checkout', { tipMinor: 1000, emailReceipt: true, expectedTotalMinor: 10000, method: 'cash' });
+    sent('mvp/cash/checkout', {
+      tipMinor: 1000,
+      emailReceipt: true,
+      expectedTotalMinor: 10000,
+      method: 'cash',
+    });
     change(/Efectivo contado/, '160');
     change(/Motivo si existe/, 'Cuadre');
     submit('Cerrar caja definitivamente');
@@ -86,14 +219,36 @@ describe('simplified cash and commission workflows', () => {
     sent('mvp/cash/close', { countedCashMinor: 16000, sessionId: 'cash1' });
   });
   it('prevents double charging and restricts reception closure', async () => {
-    api.mockResolvedValue({ ...dashboard, role: 'receptionist', active: session, selected: { ...candidate, paid: true } });
+    api.mockResolvedValue({
+      ...dashboard,
+      role: 'receptionist',
+      active: session,
+      selected: { ...candidate, paid: true },
+    });
     render(<MvpCash initialAppointmentId="a1" />);
     await screen.findByText(/Ya existe una venta/);
     expect(screen.queryByRole('button', { name: /Cerrar caja definitivamente/ })).toBeNull();
     expect(screen.getByText('El dueño autoriza el cierre diario.')).toBeTruthy();
   });
   it('validates the commission rate and saves a versioned percentage', async () => {
-    const view = { month: '2026-12', timeZone, currency: 'MXN', role: 'owner', totals: [{ resourceId: 'b1', barber: 'Luis', currency: 'MXN', serviceMinor: '10000', commissionMinor: '3000', tipMinor: '500', salesCount: 1 }], rates: [{ resourceId: 'b1', barber: 'Luis', rateBps: null, currency: null, version: 0 }] };
+    const view = {
+      month: '2026-12',
+      timeZone,
+      currency: 'MXN',
+      role: 'owner',
+      totals: [
+        {
+          resourceId: 'b1',
+          barber: 'Luis',
+          currency: 'MXN',
+          serviceMinor: '10000',
+          commissionMinor: '3000',
+          tipMinor: '500',
+          salesCount: 1,
+        },
+      ],
+      rates: [{ resourceId: 'b1', barber: 'Luis', rateBps: null, currency: null, version: 0 }],
+    };
     api.mockResolvedValue(view);
     render(<MvpCommissions />);
     await screen.findByRole('button', { name: 'Configurar' });
@@ -106,10 +261,19 @@ describe('simplified cash and commission workflows', () => {
     await screen.findByText(/Nueva tasa guardada/);
     sent('mvp/commissions', { resourceId: 'b1', rateBps: 3525, expectedVersion: 0 });
     change('Mes', '2026-11');
-    await waitFor(() => expect(api).toHaveBeenCalledWith('mvp/commissions?month=2026-11', expect.anything()));
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith('mvp/commissions?month=2026-11', expect.anything()),
+    );
   });
   it('shows personal commissions without configuration', async () => {
-    api.mockResolvedValue({ month: '2026-12', timeZone, currency: 'MXN', role: 'barber', totals: [], rates: [] });
+    api.mockResolvedValue({
+      month: '2026-12',
+      timeZone,
+      currency: 'MXN',
+      role: 'barber',
+      totals: [],
+      rates: [],
+    });
     render(<MvpCommissions />);
     await screen.findByText('Mis comisiones');
     expect(screen.queryByText('Tasa por barbero')).toBeNull();
@@ -122,7 +286,24 @@ describe('other MVP workflows', () => {
     api.mockImplementation(async (route: string) => {
       if (route === 'iam/me') return { role: 'owner' };
       if (route === 'branches') return [{ id: 'branch', name: 'Barbería' }];
-      return { staff: [{ userId: 'b1', displayName: 'Luis', email: 'luis@example.com', roleCode: 'barber', active: true }, { userId: 'o1', displayName: 'Dueño', email: 'owner@example.com', roleCode: 'owner', active: true }] };
+      return {
+        staff: [
+          {
+            userId: 'b1',
+            displayName: 'Luis',
+            email: 'luis@example.com',
+            roleCode: 'barber',
+            active: true,
+          },
+          {
+            userId: 'o1',
+            displayName: 'Dueño',
+            email: 'owner@example.com',
+            roleCode: 'owner',
+            active: true,
+          },
+        ],
+      };
     });
     render(<MvpStaffPanel />);
     await screen.findByText('Luis');
@@ -141,7 +322,9 @@ describe('other MVP workflows', () => {
     const first = render(<MvpBarberAgenda />);
     await screen.findByRole('alert');
     first.unmount();
-    api.mockImplementation(async (route: string) => route === 'iam/me' ? { role: 'barber' } : { appointments: [appointment] });
+    api.mockImplementation(async (route: string) =>
+      route === 'iam/me' ? { role: 'barber' } : { appointments: [appointment] },
+    );
     render(<MvpBarberAgenda />);
     await screen.findByText('Ana');
     click('Actualizar agenda');
@@ -176,7 +359,11 @@ describe('other MVP workflows', () => {
     change('Barbero preferido', '');
     submit('Guardar');
     await screen.findByText('Ficha guardada.');
-    sent('mvp/customers/c1', { fullName: 'Ana María', preferredResourceId: null, expectedVersion: 1 });
+    sent('mvp/customers/c1', {
+      fullName: 'Ana María',
+      preferredResourceId: null,
+      expectedVersion: 1,
+    });
     change('Nota', 'Preferencia');
     change('Finalidad', 'operational');
     change('Visibilidad', 'manager_only');
@@ -212,7 +399,11 @@ describe('other MVP workflows', () => {
     change('Salida', '17:00');
     click('Guardar horario');
     await screen.findByText('Cambios guardados.');
-    sent('mvp/settings', { action: 'hours', resourceId: 'b1', hours: [{ dayOfWeek: 2, startTime: '10:00', endTime: '17:00' }] });
+    sent('mvp/settings', {
+      action: 'hours',
+      resourceId: 'b1',
+      hours: [{ dayOfWeek: 2, startTime: '10:00', endTime: '17:00' }],
+    });
     change('Fecha', date);
     change('Motivo', 'Descanso');
     submit('Añadir día cerrado');
@@ -226,13 +417,26 @@ describe('other MVP workflows', () => {
   });
   it('creates, moves, changes state and cancels appointments in the calendar', async () => {
     api.mockImplementation(async (route: string) => {
-      if (route.startsWith('mvp/agenda?')) return { branchId: 'branch', timeZone, date, role: 'owner', appointments: [appointment, { ...appointment, id: 'a2', customerName: 'Beto', status: 'completed' }], services: [service] };
+      if (route.startsWith('mvp/agenda?'))
+        return {
+          branchId: 'branch',
+          timeZone,
+          date,
+          role: 'owner',
+          appointments: [
+            appointment,
+            { ...appointment, id: 'a2', customerName: 'Beto', status: 'completed' },
+          ],
+          services: [service],
+        };
       if (route.startsWith('availability?')) return [slot];
       return {};
     });
     render(<MvpAgenda expectedRole="owner" />);
     await screen.findByText(/Ana/);
-    expect(screen.getByRole('link', { name: /cobrar cita/ }).getAttribute('href')).toContain('appointmentId=a2');
+    expect(screen.getByRole('link', { name: /cobrar cita/ }).getAttribute('href')).toContain(
+      'appointmentId=a2',
+    );
     change('Vista', '7');
     await waitFor(() => expect(button('Nueva cita')).toHaveProperty('disabled', false));
     click('Siguiente');
@@ -266,9 +470,24 @@ describe('other MVP workflows', () => {
     sent('appointments/a1/cancel', { reason: 'Solicitado' });
   });
   it('books a public appointment with no account', async () => {
-    const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ data: { slots: [slot] } }))).mockResolvedValueOnce(new Response(JSON.stringify({ data: { id: 'public1', status: 'confirmed', startAt, endAt } })));
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { slots: [slot] } })))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ data: { id: 'public1', status: 'confirmed', startAt, endAt } }),
+        ),
+      );
     vi.stubGlobal('fetch', fetcher);
-    render(<MvpPublicBooking slug="shop" name="Barbería" policy="Política" timeZone={timeZone} services={[service]} />);
+    render(
+      <MvpPublicBooking
+        slug="shop"
+        name="Barbería"
+        policy="Política"
+        timeZone={timeZone}
+        services={[service]}
+      />,
+    );
     change('Servicio', 's1');
     change('Fecha', date);
     submit('Consultar horarios');
@@ -281,21 +500,34 @@ describe('other MVP workflows', () => {
     submit('Confirmar reserva');
     await screen.findByText('¡Cita confirmada!');
     expect(fetcher.mock.calls[1]?.[1]?.method).toBe('POST');
-    expect(JSON.parse(fetcher.mock.calls[1]?.[1]?.body)).toMatchObject({ slotToken: 'slot-token', notifyEmail: true });
+    expect(JSON.parse(fetcher.mock.calls[1]?.[1]?.body)).toMatchObject({
+      slotToken: 'slot-token',
+      notifyEmail: true,
+    });
   });
 });
 
 describe('MVP failure states', () => {
   it('displays authorization and loading failures without exposing controls', async () => {
     api.mockRejectedValue(new Error('Sin permiso'));
-    for (const view of [<MvpCash key="cash" initialAppointmentId="" />, <MvpCommissions key="commissions" />, <MvpCustomers key="customers" />, <MvpShopSettings key="settings" />, <MvpStaffPanel key="staff" />, <MvpAgenda key="agenda" expectedRole="owner" />]) {
+    for (const view of [
+      <MvpCash key="cash" initialAppointmentId="" />,
+      <MvpCommissions key="commissions" />,
+      <MvpCustomers key="customers" />,
+      <MvpShopSettings key="settings" />,
+      <MvpStaffPanel key="staff" />,
+      <MvpAgenda key="agenda" expectedRole="owner" />,
+    ]) {
       const result = render(view);
       expect((await screen.findByRole('alert')).textContent).toContain('Sin permiso');
       result.unmount();
     }
   });
   it('handles invalid opening amount and a rejected operation', async () => {
-    api.mockImplementation(async (route: string) => { if (route === 'mvp/cash/open') throw new Error('Caja existe'); return dashboard; });
+    api.mockImplementation(async (route: string) => {
+      if (route === 'mvp/cash/open') throw new Error('Caja existe');
+      return dashboard;
+    });
     render(<MvpCash initialAppointmentId="" />);
     await screen.findByRole('button', { name: 'Abrir caja' });
     change(/Fondo inicial/, 'bad');
@@ -306,9 +538,21 @@ describe('MVP failure states', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Caja existe');
   });
   it('handles an empty public calendar and an unavailable slot', async () => {
-    const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ data: { slots: [] } }))).mockResolvedValueOnce(new Response(JSON.stringify({ data: { slots: [slot] } }))).mockResolvedValueOnce(new Response('{}', { status: 409 }));
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { slots: [] } })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { slots: [slot] } })))
+      .mockResolvedValueOnce(new Response('{}', { status: 409 }));
     vi.stubGlobal('fetch', fetcher);
-    render(<MvpPublicBooking slug="shop" name="Barbería" policy="Política" timeZone={timeZone} services={[service]} />);
+    render(
+      <MvpPublicBooking
+        slug="shop"
+        name="Barbería"
+        policy="Política"
+        timeZone={timeZone}
+        services={[service]}
+      />,
+    );
     change('Servicio', 's1');
     change('Fecha', date);
     submit('Consultar horarios');
@@ -319,7 +563,45 @@ describe('MVP failure states', () => {
     change('Teléfono', '5551234567');
     change('Correo', 'ana@example.com');
     submit('Confirmar reserva');
-    expect((await screen.findByRole('alert')).textContent).toContain('El horario ya no está disponible');
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'El horario ya no está disponible',
+    );
     expect(screen.queryByRole('button', { name: 'Confirmar reserva' })).toBeNull();
+  });
+});
+
+describe('cash safety edge cases', () => {
+  it('rejects a stale daily session and unavailable email receipt', async () => {
+    api.mockResolvedValue({
+      ...dashboard,
+      active: { ...session, businessDate: '2026-12-11' },
+      selected: { ...candidate, hasEmail: false },
+    });
+    render(<MvpCash initialAppointmentId="a1" />);
+    await screen.findByText(/Cierra la sesión del día anterior/);
+    expect(screen.getByLabelText(/El cliente solicitó/)).toHaveProperty('disabled', true);
+    expect(button('Registrar cobro único')).toHaveProperty('disabled', true);
+    change('Método', 'transfer');
+    change(/Propina opcional/, 'invalid');
+    expect(screen.queryByText(/Total a registrar/)).toBeNull();
+  });
+  it('prevents collection in a different currency and a zero-valued service', async () => {
+    api.mockResolvedValue({
+      ...dashboard,
+      active: session,
+      selected: { ...candidate, currency: 'USD' },
+    });
+    const result = render(<MvpCash initialAppointmentId="a1" />);
+    await screen.findByRole('button', { name: 'Registrar cobro único' });
+    expect(button('Registrar cobro único')).toHaveProperty('disabled', true);
+    result.unmount();
+    api.mockResolvedValue({
+      ...dashboard,
+      active: session,
+      selected: { ...candidate, totalMinor: '0' },
+    });
+    render(<MvpCash initialAppointmentId="a1" />);
+    await screen.findByRole('button', { name: 'Registrar cobro único' });
+    expect(button('Registrar cobro único')).toHaveProperty('disabled', true);
   });
 });

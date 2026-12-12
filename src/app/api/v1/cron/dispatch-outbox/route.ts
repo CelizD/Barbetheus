@@ -3,6 +3,7 @@ import { createResendMessagingAdapter } from '@/adapters/resend/client';
 import { createWhatsAppCloudAdapter } from '@/adapters/whatsapp/client';
 import { deliverDueWebhooks, dispatchDueOutbox } from '@/modules/messaging';
 import { getServerEnv } from '@/shared/config/env';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { isAuthorizedCronRequest } from '@/shared/http/cron-auth';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
@@ -17,6 +18,7 @@ async function handleCronDispatch(request: Request) {
       throw new AppError('UNAUTHORIZED');
     }
 
+    const mvpOnly = resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
     const pool = getAppPostgresPool();
     const summary = await dispatchDueOutbox(
       pool,
@@ -25,22 +27,25 @@ async function handleCronDispatch(request: Request) {
           apiKey: env.RESEND_API_KEY,
           fromEmail: env.RESEND_FROM_EMAIL,
         }),
-        whatsapp: createWhatsAppCloudAdapter({
-          accessToken: env.WHATSAPP_ACCESS_TOKEN,
-          phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID,
-        }),
+        whatsapp: mvpOnly
+          ? undefined
+          : createWhatsAppCloudAdapter({
+              accessToken: env.WHATSAPP_ACCESS_TOKEN,
+              phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID,
+            }),
       },
-      { requestId },
+      { requestId, mvpOnly },
     );
 
-    const webhooks = await deliverDueWebhooks(pool, { requestId });
+    const webhooks = mvpOnly ? null : await deliverDueWebhooks(pool, { requestId });
 
     return jsonSuccess(
       {
         ...summary,
         webhooks,
         emailConfigured: Boolean(env.RESEND_API_KEY && env.RESEND_FROM_EMAIL),
-        whatsappConfigured: Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID),
+        whatsappConfigured:
+          !mvpOnly && Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID),
       },
       { requestId, status: 200 },
     );

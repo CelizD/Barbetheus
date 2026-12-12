@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 
 const AppEnvEnum = z.enum(['local', 'preview', 'staging', 'production']);
 const LogLevelEnum = z.enum(['debug', 'info', 'warn', 'error']);
@@ -103,6 +104,48 @@ export function parseServerEnv(
     }
     if (parsed.TENANT_HASH_SALT === 'barbetheus-local-dev-salt') {
       throw new Error('TENANT_HASH_SALT must be customized in production environment (SEC-015).');
+    }
+    if (resolveProductProfile(source.BARBETHEUS_PRODUCT_PROFILE) === 'mvp') {
+      const url = new URL(parsed.NEXT_PUBLIC_APP_URL);
+      if (
+        url.protocol !== 'https:' ||
+        url.username ||
+        url.password ||
+        url.pathname !== '/' ||
+        url.search ||
+        url.hash
+      ) {
+        throw new Error('Production MVP requires an HTTPS NEXT_PUBLIC_APP_URL origin.');
+      }
+      for (const key of [
+        'RESEND_API_KEY',
+        'RESEND_FROM_EMAIL',
+        'MFA_ENCRYPTION_KEY',
+        'CRON_SECRET',
+      ] as const) {
+        if (!parsed[key]) throw new Error(`Production MVP requires ${key}.`);
+      }
+      for (const key of [
+        'TENANT_HASH_SALT',
+        'MFA_ENCRYPTION_KEY',
+        'CRON_SECRET',
+        'RESEND_API_KEY',
+      ] as const) {
+        if (parsed[key]?.startsWith('change-me')) {
+          throw new Error(`Production MVP requires a non-placeholder ${key}.`);
+        }
+      }
+      const ids = (source.BARBETHEUS_PLATFORM_ADMIN_USER_IDS ?? '')
+        .split(',')
+        .map((id) => id.trim());
+      if (!ids.every((id) => z.string().uuid().safeParse(id).success)) {
+        throw new Error('Production MVP requires valid BARBETHEUS_PLATFORM_ADMIN_USER_IDS.');
+      }
+      if (!parsed.FF_PUBLIC_BOOKING_PORTAL || parsed.TENANT_PURGE_ENABLED === 'true') {
+        throw new Error(
+          'Production MVP requires public booking and prohibits automatic tenant purge.',
+        );
+      }
     }
   }
 

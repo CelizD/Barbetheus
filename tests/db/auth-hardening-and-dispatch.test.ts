@@ -371,6 +371,12 @@ describe.skipIf(!DATABASE_URL)(
           },
         },
       };
+      const mvp = await dispatchDueOutbox(pool, providers, {
+        requestId: randomUUID(),
+        mvpOnly: true,
+      });
+      expect(mvp.claimed).toBe(0);
+      expect(sentTo).toHaveLength(0);
       const summary = await dispatchDueOutbox(pool, providers, { requestId: randomUUID() });
       expect(summary.sent).toBe(2);
       expect(summary.suppressed).toBe(1);
@@ -435,6 +441,23 @@ describe.skipIf(!DATABASE_URL)(
       const r2 = await dispatchDueOutbox(pool, failing, { requestId: randomUUID() });
       expect(r2.failed).toBe(1);
       expect(await status(flaky.id)).toBe('failed');
+
+      // An approved MVP code is claimable, but missing appointment consent prevents delivery.
+      await pool.query(
+        `INSERT INTO messaging.templates (tenant_id, code, channel, purpose, locale, version_number, subject, body_template)
+         VALUES ($1, 'mvp-booking-confirmed', 'email', 'transactional', 'es', 1, 'Hola', 'Cita {{when}}')`,
+        [a.tenantId],
+      );
+      const approved = await enqueue(sa, 'mvp-booking-confirmed', `dk-mvp-${suffix}`);
+      const deferred = await enqueue(sa, 'tpl-transactional', `dk-legacy-${suffix}`);
+      const filtered = await dispatchDueOutbox(pool, providers, {
+        requestId: randomUUID(),
+        mvpOnly: true,
+      });
+      expect(filtered.claimed).toBe(1);
+      expect(filtered.sent).toBe(0);
+      expect(await status(approved.id)).toBe('invalidated');
+      expect(await status(deferred.id)).toBe('queued');
     });
   },
 );

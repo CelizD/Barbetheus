@@ -65,11 +65,19 @@ describe('MVP product profile (MVP-01, ADR-0015)', () => {
     '/api/v1/customers/a/loyalty',
     '/api/v1/customers',
     '/api/v1/reports',
+    '/api/v1/appointments/blocks',
+    '/api/v1/cron/billing-lifecycle',
     '/api/v1/sync/push',
     '/api/v1/unknown-future-endpoint',
   ])('rejects deferred and unreviewed routes: %s', (path) => {
     expect(isMvpRouteAvailable(path, 'POST')).toBe(false);
     expect(isMvpRouteAvailable(path, 'GET')).toBe(false);
+  });
+
+  it('disallows legacy contract mutations and preserves read access', () => {
+    expect(isMvpRouteAvailable('/api/v1/subscriptions', 'GET')).toBe(true);
+    expect(isMvpRouteAvailable('/api/v1/subscriptions', 'PUT')).toBe(false);
+    expect(isMvpRouteAvailable('/api/v1/subscriptions/check', 'POST')).toBe(false);
   });
 
   it('allows reading the existing location but blocks creating another', () => {

@@ -22,7 +22,7 @@ const MVP_API_PATHS: readonly RegExp[] = [
   /^\/api\/v1\/mvp\/cash(?:\/(open|close|checkout))?$/,
   /^\/api\/v1\/mvp\/customers(?:\/(?:search|barbers|[^/]+(?:\/notes)?))?$/,
   /^\/api\/v1\/availability$/,
-  /^\/api\/v1\/appointments(?:\/blocks|\/[^/]+\/(cancel|reschedule|status))?$/,
+  /^\/api\/v1\/appointments(?:\/[^/]+\/(cancel|reschedule|status))?$/,
   /^\/api\/v1\/customers(?:\/[^/]+\/(consents|anonymize|export))?$/,
   /^\/api\/v1\/sales(?:\/[^/]+\/(payments|receipt|refunds))?$/,
   /^\/api\/v1\/cash-sessions(?:\/[^/]+\/close)?$/,
@@ -45,6 +45,9 @@ export function isMvpRouteAvailable(pathname: string, method: string): boolean {
   if (/^\/api\/v1(?:\/|$)/.test(path)) {
     // Legacy customer intake bypasses the MVP duplicate controls.
     if (path === '/api/v1/customers' || path === '/api/v1/reports') return false;
+    // Subscription changes belong exclusively to the private platform administration API.
+    if (/^\/api\/v1\/subscriptions(?:\/check)?$/.test(path))
+      return method === 'GET' || method === 'HEAD';
     // Only the atomic MVP checkout and cash API can post MVP financial records.
     if (
       /^\/api\/v1\/(sales|cash-sessions|commission-(plans|calculations|batches))(?:\/|$)/.test(path)

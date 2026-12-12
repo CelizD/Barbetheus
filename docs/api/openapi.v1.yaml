@@ -1457,7 +1457,7 @@ paths:
           description: Estado de suscripción y uso actual
     put:
       operationId: upsertTenantSubscription
-      summary: Autoservicio acotado — bajar de plan, elegir plan durante el trial o cancelar sin suscripción de proveedor; subir de plan o reactivar solo por checkout/webhook (403). Nunca borra datos (BR-069, BR-070)
+      summary: Solo perfil legacy. Autoservicio acotado — bajar de plan, elegir plan durante el trial o cancelar sin suscripción de proveedor; subir de plan o reactivar solo por checkout/webhook (403). Nunca borra datos (BR-069, BR-070)
       tags:
         - Subscriptions
       security:
@@ -1474,7 +1474,7 @@ paths:
   /subscriptions/check:
     post:
       operationId: checkSubscriptionOperation
-      summary: Validar en servidor si el plan y estado permiten una operación o cuota (BR-003, BR-069, BR-070)
+      summary: Solo perfil legacy. Validar en servidor si el plan y estado permiten una operación o cuota (BR-003, BR-069, BR-070)
       tags:
         - Subscriptions
       security:
@@ -1565,7 +1565,7 @@ paths:
   /iam/logout:
     post:
       operationId: staffLogout
-      summary: Cierra la sesión actual (la revoca en servidor) y expira la cookie `bt_session`; siempre limpia la cookie
+      summary: Cierra la sesión actual y expira la cookie `bt_session`; no oculta errores CSRF o de revocación
       tags:
         - IAM
       parameters:
@@ -1573,6 +1573,10 @@ paths:
       responses:
         '200':
           description: '{revoked} indica si había una sesión válida que revocar'
+        '403':
+          description: Origen CSRF inválido o acceso rechazado
+        '500':
+          description: Revocación no confirmada; la cookie no se expira
   /iam/recovery:
     post:
       operationId: processRecoveryAction
@@ -1640,12 +1644,12 @@ paths:
   /cron/dispatch-outbox:
     get:
       operationId: dispatchOutboxCron
-      summary: Reclamar y ENTREGAR (Resend / WhatsApp) mensajes vencidos de audit.outbox_events, con reintentos y backoff; protegido por CRON_SECRET
+      summary: Reclamar y entregar mensajes vencidos con reintentos; en MVP solo correos transaccionales de citas y recibos, sin webhooks. Protegido por CRON_SECRET
       tags:
         - Messaging
       responses:
         '200':
-          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage, webhooks{claimed,delivered,retried,failed}}
+          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage, webhooks{claimed,delivered,retried,failed} o null en MVP}
         '401':
           description: CRON_SECRET ausente o inválido
     post:
@@ -1655,7 +1659,7 @@ paths:
         - Messaging
       responses:
         '200':
-          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage, webhooks{claimed,delivered,retried,failed}}
+          description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage, webhooks{claimed,delivered,retried,failed} o null en MVP}
         '401':
           description: CRON_SECRET ausente o inválido
   /subscriptions/checkout:
@@ -1704,7 +1708,7 @@ paths:
   /cron/billing-lifecycle:
     get:
       operationId: billingLifecycleCron
-      summary: Persistir transiciones por tiempo (trial vencido, gracia vencida, cancelación al fin del periodo), encolar recordatorios enviar los avisos de cobranza al propietario y purgar datos personales de tenants con retención vencida (solo si TENANT_PURGE_ENABLED=true; si no, dry run); protegido por CRON_SECRET
+      summary: Solo perfil legacy. Persistir transiciones por tiempo (trial vencido, gracia vencida, cancelación al fin del periodo), encolar recordatorios enviar los avisos de cobranza al propietario y purgar datos personales de tenants con retención vencida (solo si TENANT_PURGE_ENABLED=true; si no, dry run); protegido por CRON_SECRET
       tags:
         - Subscriptions
       responses:
@@ -1714,7 +1718,7 @@ paths:
           description: CRON_SECRET ausente o inválido
     post:
       operationId: billingLifecycleCronPost
-      summary: Igual que GET
+      summary: Igual que GET, solo perfil legacy
       tags:
         - Subscriptions
       responses:

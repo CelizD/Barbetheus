@@ -63,10 +63,18 @@ const MESSAGE_EVENT = 'messaging.dispatch_requested';
 export async function dispatchDueOutbox(
   pool: Pool,
   providers: DispatchProviders,
-  options: { readonly requestId: string; readonly limit?: number; readonly leaseSeconds?: number },
+  options: {
+    readonly requestId: string;
+    readonly limit?: number;
+    readonly leaseSeconds?: number;
+    readonly mvpOnly?: boolean;
+  },
 ): Promise<DispatchSummary> {
   const claimed = await withUnscopedAppTransaction(pool, async (client) => {
-    const res = await client.query<ClaimedEvent>('SELECT * FROM audit.claim_due_outbox($1, $2)', [
+    const claimSql = options.mvpOnly
+      ? 'SELECT * FROM audit.claim_mvp_due_outbox($1, $2)'
+      : 'SELECT * FROM audit.claim_due_outbox($1, $2)';
+    const res = await client.query<ClaimedEvent>(claimSql, [
       options.limit ?? 50,
       options.leaseSeconds ?? 300,
     ]);

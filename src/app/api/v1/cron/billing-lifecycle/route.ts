@@ -7,6 +7,7 @@ import {
   runBillingLifecycle,
 } from '@/modules/core';
 import { getServerEnv } from '@/shared/config/env';
+import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { isAuthorizedCronRequest } from '@/shared/http/cron-auth';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
@@ -19,6 +20,9 @@ async function handle(request: Request) {
     const env = getServerEnv();
     if (!isAuthorizedCronRequest(request, env.CRON_SECRET)) {
       throw new AppError('UNAUTHORIZED');
+    }
+    if (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp') {
+      throw new AppError('NOT_FOUND');
     }
     const pool = getAppPostgresPool();
     // Order matters: persist transitions first (their events queue notices), then reminders, then send.

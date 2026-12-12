@@ -15,6 +15,7 @@ import {
 } from '@/modules/iam';
 import { resetEnvCacheForTesting } from '@/shared/config/env';
 import { parseBranchId, parseTenantId, parseUserId } from '@/shared/kernel/ids';
+import { insertStaffCredential } from './support/staff-credential';
 
 const TEST_DB_URL =
   process.env.DATABASE_URL ||
@@ -87,6 +88,12 @@ describe('Phase 07 T-MONEY / T-CONC / T-DB / T-RLS / T-API: POS Sales, Payments,
       `INSERT INTO core.branches (id, tenant_id, code, name) VALUES ($1, $2, 'condesa', 'Sucursal Condesa')`,
       [branchId, tenantId],
     );
+    await insertStaffCredential(pool, {
+      tenantId,
+      userId: recepId,
+      branchId,
+      roleCode: 'receptionist',
+    });
 
     const recentIso = new Date(Date.now() - 60_000).toISOString();
     const inOneHour = new Date(Date.now() + 3_600_000).toISOString();
@@ -128,6 +135,7 @@ describe('Phase 07 T-MONEY / T-CONC / T-DB / T-RLS / T-API: POS Sales, Payments,
     await pool.query('DELETE FROM sales.sales WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM sales.cash_sessions WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM iam.auth_sessions WHERE tenant_id = $1', [tenantId]);
+    await pool.query('DELETE FROM iam.staff_credentials WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM core.branches WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM iam.memberships WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM iam.role_permissions WHERE tenant_id = $1', [tenantId]);

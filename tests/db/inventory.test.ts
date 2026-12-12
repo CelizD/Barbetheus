@@ -59,10 +59,10 @@ describe('Phase 09 T-INV / T-DB / T-RLS / T-API: Immutable Movements, Negative S
       [managerId],
     );
     await pool.query(
-      `INSERT INTO iam.roles (id, tenant_id, code, name, is_system) VALUES ($1, $2, 'manager', 'Gerente', true)`,
+      `INSERT INTO iam.roles (id, tenant_id, code, name, is_system) VALUES ($1, $2, 'admin', 'Administrador', true)`,
       [managerRoleId, tenantId],
     );
-    for (const perm of ROLE_PERMISSION_TEMPLATES.manager) {
+    for (const perm of ROLE_PERMISSION_TEMPLATES.admin) {
       await pool.query(
         `INSERT INTO iam.role_permissions (tenant_id, role_id, permission_code) VALUES ($1, $2, $3)`,
         [tenantId, managerRoleId, perm],

@@ -18,6 +18,7 @@ import {
 } from '@/modules/iam';
 import { resetEnvCacheForTesting } from '@/shared/config/env';
 import { createRequestId, parseTenantId, parseUserId } from '@/shared/kernel/ids';
+import { insertStaffCredential } from './support/staff-credential';
 
 const TEST_DB_URL =
   process.env.DATABASE_URL ||
@@ -128,6 +129,9 @@ describe('Phase 03 T-DB / T-RLS / T-API: IAM, MFA, RBAC, Session Revocation, Sup
     await pool.query('DELETE FROM iam.auth_sessions WHERE tenant_id = ANY($1::uuid[])', [
       [tenantA, tenantB],
     ]);
+    await pool.query('DELETE FROM iam.staff_credentials WHERE tenant_id = ANY($1::uuid[])', [
+      [tenantA, tenantB],
+    ]);
     await pool.query('DELETE FROM iam.memberships WHERE tenant_id = ANY($1::uuid[])', [
       [tenantA, tenantB],
     ]);
@@ -135,6 +139,9 @@ describe('Phase 03 T-DB / T-RLS / T-API: IAM, MFA, RBAC, Session Revocation, Sup
       [tenantA, tenantB],
     ]);
     await pool.query('DELETE FROM iam.roles WHERE tenant_id = ANY($1::uuid[])', [
+      [tenantA, tenantB],
+    ]);
+    await pool.query('DELETE FROM core.branches WHERE tenant_id = ANY($1::uuid[])', [
       [tenantA, tenantB],
     ]);
     await pool.query('DELETE FROM iam.tenants WHERE id = ANY($1::uuid[])', [[tenantA, tenantB]]);
@@ -247,13 +254,25 @@ describe('Phase 03 T-DB / T-RLS / T-API: IAM, MFA, RBAC, Session Revocation, Sup
     const { data: created } = await createRes.json();
     expect(created.membershipId).toBeTruthy();
 
-    // Create an active session for invitee and confirm /iam/me works
+    // Create an active session for invitee (pinned to a branch, SEC-002) and confirm /iam/me works
+    const inviteeBranchId = randomUUID();
     await pool.query(
-      `INSERT INTO iam.auth_sessions (tenant_id, user_id, token_hash, expires_at)
-       VALUES ($1, $2, $3, $4)`,
+      `INSERT INTO core.branches (id, tenant_id, code, name) VALUES ($1, $2, 'iam-a', 'Sucursal IAM A')`,
+      [inviteeBranchId, tenantA],
+    );
+    await insertStaffCredential(pool, {
+      tenantId: tenantA,
+      userId: inviteeUserId,
+      branchId: inviteeBranchId,
+      roleCode: 'barber',
+    });
+    await pool.query(
+      `INSERT INTO iam.auth_sessions (tenant_id, user_id, branch_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, $4, $5)`,
       [
         tenantA,
         inviteeUserId,
+        inviteeBranchId,
         hashSessionToken(inviteeToken),
         new Date(Date.now() + 3_600_000).toISOString(),
       ],

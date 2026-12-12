@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { recordAuditEvent } from '@/modules/audit';
-import { assertAuthorized, type VerifiedActorContext } from '@/modules/iam';
+import { assertAuthorized, assertBranchAccess, type VerifiedActorContext } from '@/modules/iam';
 import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
 import { SUPPORTED_CURRENCIES, type CurrencyCode } from '@/shared/kernel/money';
@@ -102,6 +102,7 @@ export async function openCashSession(
   readonly version: number;
 }> {
   assertAuthorized(actor, { action: 'cash.operate', tenantId: actor.tenantId });
+  assertBranchAccess(actor, input.branchId);
 
   try {
     return await withTenantTransaction(
@@ -305,6 +306,7 @@ export async function createSale(
   readonly paidMinor: number;
 }> {
   assertAuthorized(actor, { action: 'sales.write', tenantId: actor.tenantId });
+  assertBranchAccess(actor, input.branchId);
 
   const calculated = calculateSaleTotals({
     currency: input.currency,

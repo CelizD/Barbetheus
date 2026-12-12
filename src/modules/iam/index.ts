@@ -3,6 +3,8 @@ export {
   ROLE_PERMISSION_TEMPLATES,
   SYSTEM_ROLES,
   assertAuthorized,
+  assertBranchAccess,
+  isBranchScopedRole,
   evaluateAuthorization,
   requiresMfa,
   requiresRecentReauth,

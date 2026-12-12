@@ -122,6 +122,23 @@ const RECENT_REAUTH_ACTIONS: ReadonlySet<string> = new Set([
 
 const BRANCH_SCOPED_ROLES: ReadonlySet<SystemRole> = new Set(['manager', 'receptionist', 'barber']);
 
+export function isBranchScopedRole(role: string): boolean {
+  return (BRANCH_SCOPED_ROLES as ReadonlySet<string>).has(role);
+}
+
+/**
+ * Asserts the actor may operate on a specific branch (SEC-002). Branch-scoped roles are
+ * pinned to the branch of their verified session; tenant-wide roles may use any branch
+ * of their tenant. Throws FORBIDDEN otherwise.
+ */
+export function assertBranchAccess(actor: VerifiedActorContext, branchId: string): void {
+  if (isBranchScopedRole(actor.role) && actor.branchId !== branchId) {
+    throw new AppError('FORBIDDEN', {
+      details: [{ field: 'branchId', issue: 'Branch is outside the actor scope.' }],
+    });
+  }
+}
+
 export const DEFAULT_REAUTH_WINDOW_MS = 15 * 60 * 1000;
 
 /**

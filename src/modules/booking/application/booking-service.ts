@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { recordAuditEvent } from '@/modules/audit';
-import { assertAuthorized, type VerifiedActorContext } from '@/modules/iam';
+import { assertAuthorized, assertBranchAccess, type VerifiedActorContext } from '@/modules/iam';
 import { getServerEnv } from '@/shared/config/env';
 import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
@@ -121,6 +121,7 @@ export async function searchAvailability(
   clock: Clock = new SystemClock(),
 ): Promise<readonly AvailableSlotView[]> {
   assertAuthorized(actor, { action: 'booking.read', tenantId: actor.tenantId });
+  assertBranchAccess(actor, query.branchId);
 
   const env = getServerEnv();
   const nowMs = clock.now().getTime();
@@ -306,6 +307,7 @@ export async function confirmAppointment(
   readonly replayed: boolean;
 }> {
   assertAuthorized(actor, { action: 'booking.write', tenantId: actor.tenantId });
+  assertBranchAccess(actor, input.branchId);
 
   if (!meta.idempotencyKey || meta.idempotencyKey.length < 8) {
     throw new AppError('VALIDATION_ERROR', {

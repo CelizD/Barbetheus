@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import type { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
-import { assertAuthorized, type VerifiedActorContext } from '@/modules/iam';
+import { assertAuthorized, assertBranchAccess, type VerifiedActorContext } from '@/modules/iam';
 import { AppError } from '@/shared/http/errors';
 import {
   rankStoredBarbers,
@@ -109,6 +109,7 @@ export async function upsertBarberProfile(
   input: z.infer<typeof upsertBarberProfileSchema>,
 ): Promise<StoredBarberProfileRow> {
   assertAuthorized(actor, { action: 'catalog.manage', tenantId: actor.tenantId });
+  assertBranchAccess(actor, input.branchId);
 
   return withTenantTransaction(
     pool,

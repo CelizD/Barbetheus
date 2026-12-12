@@ -11,7 +11,12 @@ import {
   type TenantId,
 } from '@/shared/kernel/ids';
 import { SystemClock, type Clock } from '@/shared/kernel/time';
-import { SYSTEM_ROLES, type SystemRole, type VerifiedActorContext } from '../domain/rbac';
+import {
+  SYSTEM_ROLES,
+  isBranchScopedRole,
+  type SystemRole,
+  type VerifiedActorContext,
+} from '../domain/rbac';
 import { extractSessionToken, hashSessionToken, isValidCsrfOrigin } from '../domain/session';
 
 function isSystemRole(value: string): value is SystemRole {
@@ -81,7 +86,19 @@ export async function resolveRequestActor(
     throw new AppError('UNAUTHORIZED');
   }
 
-  const resolvedBranchId = row.branch_id ? parseBranchId(row.branch_id) : requestedBranchId;
+  // Branch-scoped roles are pinned to the branch stored in their verified session; the
+  // client header can only narrow, never widen, scope (SEC-002). Fail closed if unpinned.
+  let resolvedBranchId: BranchId | undefined;
+  if (isBranchScopedRole(row.role_code)) {
+    if (!row.branch_id || (requestedBranchId && requestedBranchId !== row.branch_id)) {
+      throw new AppError('FORBIDDEN', {
+        details: [{ field: 'X-Branch-Id', issue: 'Branch is outside the actor scope.' }],
+      });
+    }
+    resolvedBranchId = parseBranchId(row.branch_id);
+  } else {
+    resolvedBranchId = row.branch_id ? parseBranchId(row.branch_id) : requestedBranchId;
+  }
 
   return {
     sessionId: row.session_id,

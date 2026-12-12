@@ -18,6 +18,7 @@ import {
 } from '@/modules/iam';
 import { resetEnvCacheForTesting } from '@/shared/config/env';
 import { parseTenantId, parseUserId } from '@/shared/kernel/ids';
+import { insertStaffCredential } from './support/staff-credential';
 
 const TEST_DB_URL =
   process.env.DATABASE_URL ||
@@ -35,6 +36,7 @@ describe('Phase 06 T-PRIV / T-DB / T-RLS / T-API: CRM Privacy, Consents, Export/
   let pool: Pool;
   const originalDbUrl = process.env.DATABASE_URL;
 
+  const branchA = randomUUID();
   const tenantA = parseTenantId(randomUUID());
   const tenantB = parseTenantId(randomUUID());
   const ownerA = parseUserId(randomUUID());
@@ -95,14 +97,25 @@ describe('Phase 06 T-PRIV / T-DB / T-RLS / T-API: CRM Privacy, Consents, Export/
       [tenantA, ownerA, ownerRoleA, receptionistA, recepRoleA, tenantB, ownerB, ownerRoleB],
     );
 
+    await pool.query(
+      `INSERT INTO core.branches (id, tenant_id, code, name) VALUES ($1, $2, 'crm-a', 'Sucursal CRM A')`,
+      [branchA, tenantA],
+    );
+    await insertStaffCredential(pool, {
+      tenantId: tenantA,
+      userId: receptionistA,
+      branchId: branchA,
+      roleCode: 'receptionist',
+    });
+
     const recentIso = new Date(Date.now() - 60_000).toISOString();
     const inOneHour = new Date(Date.now() + 3_600_000).toISOString();
     await pool.query(
-      `INSERT INTO iam.auth_sessions (tenant_id, user_id, token_hash, mfa_verified_at, reauthenticated_at, expires_at)
+      `INSERT INTO iam.auth_sessions (tenant_id, user_id, token_hash, mfa_verified_at, reauthenticated_at, expires_at, branch_id)
        VALUES
-         ($1, $2, $3, $4, $4, $5),
-         ($1, $6, $7, NULL, NULL, $5),
-         ($8, $9, $10, $4, $4, $5)`,
+         ($1, $2, $3, $4, $4, $5, NULL),
+         ($1, $6, $7, NULL, NULL, $5, '${branchA}'),
+         ($8, $9, $10, $4, $4, $5, NULL)`,
       [
         tenantA,
         ownerA,
@@ -149,6 +162,9 @@ describe('Phase 06 T-PRIV / T-DB / T-RLS / T-API: CRM Privacy, Consents, Export/
     await pool.query('DELETE FROM iam.auth_sessions WHERE tenant_id = ANY($1::uuid[])', [
       [tenantA, tenantB],
     ]);
+    await pool.query('DELETE FROM iam.staff_credentials WHERE tenant_id = ANY($1::uuid[])', [
+      [tenantA, tenantB],
+    ]);
     await pool.query('DELETE FROM iam.memberships WHERE tenant_id = ANY($1::uuid[])', [
       [tenantA, tenantB],
     ]);
@@ -156,6 +172,9 @@ describe('Phase 06 T-PRIV / T-DB / T-RLS / T-API: CRM Privacy, Consents, Export/
       [tenantA, tenantB],
     ]);
     await pool.query('DELETE FROM iam.roles WHERE tenant_id = ANY($1::uuid[])', [
+      [tenantA, tenantB],
+    ]);
+    await pool.query('DELETE FROM core.branches WHERE tenant_id = ANY($1::uuid[])', [
       [tenantA, tenantB],
     ]);
     await pool.query('DELETE FROM iam.tenants WHERE id = ANY($1::uuid[])', [[tenantA, tenantB]]);

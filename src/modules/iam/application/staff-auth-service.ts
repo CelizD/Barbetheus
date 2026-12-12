@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { AppError } from '@/shared/http/errors';
 import type { TenantId, UserId } from '@/shared/kernel/ids';
-import { assertAuthorized, type VerifiedActorContext } from '../index';
+import { assertAuthorized, isBranchScopedRole, type VerifiedActorContext } from '../index';
 import {
   hashStaffPassword,
   resolveRoleHomePath,
@@ -79,6 +79,7 @@ export async function authenticateStaffByEmailPassword(
   const sessionToken = generateOpaqueSessionToken();
   const tokenHash = hashSessionToken(sessionToken);
   const nowIso = new Date().toISOString();
+  const sessionBranchId = isBranchScopedRole(row.role_code) ? row.branch_id : null;
   const expiresIso = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString();
 
   await withTenantTransaction(
@@ -86,9 +87,11 @@ export async function authenticateStaffByEmailPassword(
     { tenantId: row.tenant_id as TenantId, userId: row.user_id as UserId },
     async (client) => {
       await client.query(
-        `INSERT INTO iam.auth_sessions (tenant_id, user_id, token_hash, mfa_verified_at, reauthenticated_at, expires_at)
-         VALUES ($1, $2, $3, $4, $4, $5)`,
-        [row.tenant_id, row.user_id, tokenHash, nowIso, expiresIso],
+        // Branch-scoped roles are pinned to their credential branch (SEC-002). MFA is NOT
+        // marked verified here: the password proves only the first factor (SEC-005).
+        `INSERT INTO iam.auth_sessions (tenant_id, user_id, branch_id, token_hash, mfa_verified_at, reauthenticated_at, expires_at)
+         VALUES ($1, $2, $3, $4, NULL, $5, $6)`,
+        [row.tenant_id, row.user_id, sessionBranchId, tokenHash, nowIso, expiresIso],
       );
     },
   );

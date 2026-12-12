@@ -14,6 +14,7 @@ import {
 } from '@/modules/iam';
 import { resetEnvCacheForTesting } from '@/shared/config/env';
 import { parseBranchId, parseTenantId, parseUserId } from '@/shared/kernel/ids';
+import { insertStaffCredential } from './support/staff-credential';
 
 const TEST_DB_URL =
   process.env.DATABASE_URL ||
@@ -66,6 +67,7 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
        VALUES ($1, $2, 'roma', 'Sucursal Roma', 'UTC', 'MXN')`,
       [branchId, tenantId],
     );
+    await insertStaffCredential(pool, { tenantId, userId, branchId, roleCode: 'receptionist' });
     await pool.query(
       `INSERT INTO core.resources (id, tenant_id, branch_id, resource_type, name, active)
        VALUES ($1, $2, $3, 'barber', 'Mateo Tijeras', true)`,
@@ -128,6 +130,7 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
     await pool.query('DELETE FROM iam.auth_sessions WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM core.business_hours WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM core.resources WHERE tenant_id = $1', [tenantId]);
+    await pool.query('DELETE FROM iam.staff_credentials WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM core.branches WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM iam.memberships WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM iam.role_permissions WHERE tenant_id = $1', [tenantId]);

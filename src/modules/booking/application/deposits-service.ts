@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import type { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
-import { assertAuthorized, type VerifiedActorContext } from '@/modules/iam';
+import { assertAuthorized, assertBranchAccess, type VerifiedActorContext } from '@/modules/iam';
 import type { CurrencyCode } from '@/shared/kernel/money';
 import {
   DEFAULT_DEPOSIT_POLICY,
@@ -58,6 +58,7 @@ export async function upsertBranchDepositPolicy(
   input: z.infer<typeof upsertDepositPolicySchema>,
 ): Promise<DepositPolicy> {
   assertAuthorized(actor, { action: 'booking.write', tenantId: actor.tenantId });
+  assertBranchAccess(actor, input.branchId);
 
   return withTenantTransaction(
     pool,

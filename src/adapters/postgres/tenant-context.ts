@@ -23,9 +23,20 @@ export async function withTenantTransaction<TResult>(
     await client.query('SET LOCAL ROLE barbetheus_app');
     await client.query(`SELECT set_config('app.current_tenant_id', $1, true)`, [context.tenantId]);
     await client.query(`SELECT set_config('app.current_user_id', $1, true)`, [context.userId]);
-    if (context.branchId) {
+
+    // Branch scope is derived by PostgreSQL from the user's membership + staff credential,
+    // NEVER from a client-supplied branch (SEC-001/SEC-002; migration 0022).
+    const scopeRes = await client.query<{ scope: string }>(
+      `SELECT iam.resolve_branch_scope($1::uuid, $2::uuid) AS scope`,
+      [context.tenantId, context.userId],
+    );
+    const branchScope = scopeRes.rows[0]?.scope ?? 'none';
+    await client.query(`SELECT set_config('app.branch_scope', $1, true)`, [branchScope]);
+
+    const effectiveBranchId = isUuid(branchScope) ? branchScope : context.branchId;
+    if (effectiveBranchId) {
       await client.query(`SELECT set_config('app.current_branch_id', $1, true)`, [
-        context.branchId,
+        effectiveBranchId,
       ]);
     }
 
@@ -33,10 +44,25 @@ export async function withTenantTransaction<TResult>(
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    await rollbackQuietly(client);
     throw error;
   } finally {
     client.release();
+  }
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
+/** A failed ROLLBACK must never mask the original error. */
+async function rollbackQuietly(client: PoolClient): Promise<void> {
+  try {
+    await client.query('ROLLBACK');
+  } catch {
+    // Connection is likely broken; pg discards it on release below.
   }
 }
 

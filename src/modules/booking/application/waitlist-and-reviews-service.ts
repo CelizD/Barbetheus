@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { recordAuditEvent } from '@/modules/audit';
-import { assertAuthorized, type VerifiedActorContext } from '@/modules/iam';
+import { assertAuthorized, assertBranchAccess, type VerifiedActorContext } from '@/modules/iam';
 import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
 
@@ -47,6 +47,7 @@ export async function addToWaitlist(
   meta: WaitlistAuditMeta,
 ): Promise<{ readonly id: string; readonly status: string }> {
   assertAuthorized(actor, { action: 'booking.write', tenantId: actor.tenantId });
+  assertBranchAccess(actor, input.branchId);
   return withTenantTransaction(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },

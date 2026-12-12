@@ -127,7 +127,6 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
       }
       const payload = (await response.json()) as {
         data?: {
-          readonly sessionToken: string;
           readonly tenantId: string;
           readonly branchId?: string | null;
           readonly branchName?: string | null;
@@ -146,7 +145,6 @@ export function LoginFlow({ initialLocale = 'es' }: { readonly initialLocale?: '
       }
       saveActiveSession({
         tenantId: payload.data.tenantId,
-        bearerToken: payload.data.sessionToken,
         ...(payload.data.branchId ? { branchId: payload.data.branchId } : {}),
         ...(payload.data.branchName ? { branchName: payload.data.branchName } : {}),
         businessName: payload.data.businessName,

@@ -149,3 +149,9 @@ Cada runbook sigue la estructura obligatoria: **Señal · Impacto · Contención
 - **Detener una purga concreta:** `UPDATE core.saas_subscriptions SET legal_hold=true, legal_hold_reason='<ticket>' WHERE tenant_id=...` (con aprobación). Una purga ya hecha figura en `core.tenant_purge_log` (solo conteos) y `core.saas_subscriptions.purged_at`.
 - **Tenant no se purga:** `skipped` = `no_warning` (aviso no enviado/correo sin configurar), `legal_hold`, `retention_not_elapsed` o `not_inactive`. `failed>0` en el resumen: revisar logs; la transacción del tenant se revierte y se reintenta en la siguiente ejecución.
 - **Solicitud de reactivación tras purga:** no es posible; el cliente debe crear una cuenta nueva.
+
+## Anexo · Cookie de sesión (ADR-014)
+
+- **"Se me cierra la sesión / 401 tras iniciar sesión":** verificar que `NEXT_PUBLIC_APP_URL` coincide EXACTAMENTE con el origen del navegador (esquema, host y puerto); si no, el control CSRF rechaza las mutaciones con cookie (403) y, bajo https, la cookie `Secure` no se acepta por http.
+- **Scripts/integraciones:** usar `Authorization: Bearer` con un token pedido con `X-Return-Session-Token: 1` al iniciar sesión, o una API key (`bt_live_…`).
+- **Cerrar sesiones de un usuario:** `POST /api/v1/iam/logout` (actual) o `DELETE /api/v1/iam/sessions` (por id).

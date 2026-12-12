@@ -5,7 +5,8 @@ import {
   staffLoginSchema,
 } from '@/modules/iam/application/staff-auth-service';
 import { AppError } from '@/shared/http/errors';
-import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
+import { extractRequestContext, jsonError } from '@/shared/http/response';
+import { jsonSessionSuccess } from '@/shared/http/session-transport';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
     const result = await authenticateStaffByEmailPassword(pool, parsed.data, {
       clientIp: clientIpFromHeaders(request.headers),
     });
-    return jsonSuccess(result, { requestId });
+    return jsonSessionSuccess(request, result, { requestId });
   } catch (error) {
     return jsonError(error, { requestId, locale });
   }

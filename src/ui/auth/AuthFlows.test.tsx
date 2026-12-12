@@ -55,6 +55,11 @@ describe('LoginFlow (WCAG 2.2 AA Email+Password role login & Token+MFA)', () => 
       '/barber',
     );
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+    // The session lives in an HttpOnly cookie: no token may ever reach script-readable storage
+    const stored = window.sessionStorage.getItem('barbetheus_active_session_v1');
+    expect(stored).toContain('t-1');
+    expect(stored).not.toContain('tok-barber-123');
+    expect(JSON.stringify({ ...window.sessionStorage })).not.toContain('tok-barber-123');
   });
 
   it('asks for the authenticator code only when the server demands it, then shows the SERVER-reported MFA state', async () => {

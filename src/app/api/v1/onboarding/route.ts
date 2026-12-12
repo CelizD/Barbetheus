@@ -1,7 +1,8 @@
 import { getAppPostgresPool } from '@/adapters/postgres/client';
 import { onboardingSchema, provisionTenantOnboarding } from '@/modules/iam';
 import { AppError } from '@/shared/http/errors';
-import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
+import { extractRequestContext, jsonError } from '@/shared/http/response';
+import { jsonSessionSuccess } from '@/shared/http/session-transport';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
     }
 
     const provisioned = await provisionTenantOnboarding(pool, parsed.data, { requestId });
-    return jsonSuccess(provisioned, { requestId, status: 201 });
+    return jsonSessionSuccess(request, provisioned, { requestId, status: 201 });
   } catch (error) {
     return jsonError(error, { requestId, locale });
   }

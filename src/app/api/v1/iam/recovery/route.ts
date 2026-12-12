@@ -9,6 +9,7 @@ import {
 } from '@/modules/iam/application/wave4-security-service';
 import { getServerEnv } from '@/shared/config/env';
 import { AppError } from '@/shared/http/errors';
+import { jsonSessionSuccess } from '@/shared/http/session-transport';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
 import { getLogger } from '@/shared/observability';
 
@@ -74,6 +75,15 @@ export async function POST(request: Request) {
       } catch {
         void run(); // outside a Next request scope (unit/DB tests)
       }
+    }
+    const resultBody = result.body as { readonly sessionToken?: string };
+    if (typeof resultBody.sessionToken === 'string') {
+      // Magic-link sign-in: the session goes into the HttpOnly cookie, not into the JSON body.
+      return jsonSessionSuccess(
+        request,
+        result.body as typeof result.body & { sessionToken: string },
+        { requestId },
+      );
     }
     return jsonSuccess(result.body, { requestId });
   } catch (error) {

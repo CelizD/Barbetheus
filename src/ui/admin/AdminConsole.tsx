@@ -279,7 +279,7 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
     if (!stored) return;
     const creds: AdminSessionCredentials = {
       tenantId: stored.tenantId,
-      bearerToken: stored.bearerToken,
+      ...(stored.bearerToken ? { bearerToken: stored.bearerToken } : {}),
     };
     setLiveSession(creds);
     setActiveShopMeta({
@@ -712,6 +712,16 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
                 type="button"
                 className="bt-btn"
                 onClick={() => {
+                  void fetch('/api/v1/iam/logout', {
+                    method: 'POST',
+                    headers: {
+                      'X-Tenant-Id': liveSession.tenantId,
+                      ...(liveSession.bearerToken
+                        ? { Authorization: `Bearer ${liveSession.bearerToken}` }
+                        : {}),
+                    },
+                    credentials: 'same-origin',
+                  }).catch(() => undefined);
                   clearActiveSession();
                   setLiveSession(null);
                   setTokenInput('');

@@ -1153,7 +1153,7 @@ paths:
         - IAM
       responses:
         '201':
-          description: Tenant, propietario, sucursal y primer servicio creados atómicamente
+          description: Tenant, propietario, sucursal y primer servicio creados atómicamente; la sesión se entrega en la cookie HttpOnly `bt_session`
         '409':
           description: Slug ya registrado
   /iam/login:
@@ -1164,13 +1164,24 @@ paths:
         - IAM
       responses:
         '200':
-          description: Sesión opaca emitida. `mfaVerified` es true solo si se probó un segundo factor
+          description: Sesión emitida en una cookie `bt_session` HttpOnly; SameSite=Lax; Secure bajo https (el token NO viaja en el cuerpo salvo cabecera `X-Return-Session-Token 1` para clientes no navegador). `mfaVerified` es true solo si se probó un segundo factor
         '401':
           description: Credenciales o código TOTP inválidos (idéntico para correo inexistente)
         '403':
           description: MFA_REQUIRED, falta `totpCode` (la contraseña ya fue validada)
         '429':
           description: RATE_LIMITED, bloqueo temporal tras 5 fallos por correo / 40 por IP en 15 min
+  /iam/logout:
+    post:
+      operationId: staffLogout
+      summary: Cierra la sesión actual (la revoca en servidor) y expira la cookie `bt_session`; siempre limpia la cookie
+      tags:
+        - IAM
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: '{revoked} indica si había una sesión válida que revocar'
   /iam/recovery:
     post:
       operationId: processRecoveryAction

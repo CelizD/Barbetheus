@@ -121,14 +121,16 @@ describe.skipIf(!DATABASE_URL)(
           headers: { cookie, 'x-tenant-id': tenantId },
         }),
       );
-      expect(((await noOrigin.json()) as { data: { revoked: boolean } }).data.revoked).toBe(false);
+      expect(noOrigin.status).toBe(403);
+      expect(noOrigin.headers.get('set-cookie')).toBeNull();
       const evil = await logoutPost(
         new Request('http://localhost/api/v1/iam/logout', {
           method: 'POST',
           headers: { cookie, 'x-tenant-id': tenantId, origin: 'https://evil.example' },
         }),
       );
-      expect(((await evil.json()) as { data: { revoked: boolean } }).data.revoked).toBe(false);
+      expect(evil.status).toBe(403);
+      expect(evil.headers.get('set-cookie')).toBeNull();
       expect(
         (
           await meGet(

@@ -106,6 +106,16 @@ export async function provisionTenantOnboarding(
       }
     }
 
+    // Every tenant starts on a 14-day trial of the entry plan (limits mirror SAAS_PLAN_CATALOG.starter;
+    // a DB test keeps both in sync). Payment through the billing provider activates it (ADR-011).
+    await client.query(
+      `INSERT INTO core.saas_subscriptions (
+         tenant_id, plan_code, status, max_branches, max_staff, monthly_price_minor, currency,
+         current_period_start, current_period_end
+       ) VALUES ($1, 'starter', 'trialing', 1, 5, 49900, 'MXN', now(), now() + interval '14 days')`,
+      [tenantId],
+    );
+
     await client.query(
       `INSERT INTO iam.memberships (tenant_id, user_id, role_id, status)
        VALUES ($1, $2, $3, 'active')`,

@@ -133,3 +133,11 @@ Cada runbook sigue la estructura obligatoria: **Señal · Impacto · Contención
 - **Webhooks anteriores a 0028:** sin `signing_secret_encrypted`; eliminarlos y recrearlos para obtener un secreto nuevo (se muestra una sola vez).
 - **API key comprometida:** revocar desde `/developer/api-keys` (DELETE); el efecto es inmediato porque se resuelve por hash en cada petición.
 - **Impersonación:** requiere grant activo y MFA/reauth del agente de soporte; cerrar con `DELETE /superadmin/impersonate`. Todo queda en `audit` como `iam.impersonation.started`.
+
+## Anexo · Facturación y ciclo de vida (ADR-011)
+
+- **Cliente pagó pero sigue suspendido:** buscar el evento en `core.billing_provider_events` (`outcome`). `unknown_tenant`/`no_subscription` = falta `metadata.tenant_id` o vínculo; `subscription_mismatch` = otra suscripción de proveedor ya enlazada. Reenviar el evento desde el panel del proveedor (es idempotente).
+- **Firmas rechazadas (401) en el webhook:** verificar `STRIPE_WEBHOOK_SECRET` y que el proxy no altere el cuerpo crudo; la tolerancia de reloj es 5 min.
+- **Reactivación manual excepcional (soporte):** no editar con UPDATE ad hoc; registrar el pago en el proveedor y reenviar `invoice.paid`. Toda transición queda en `core.saas_subscription_events`.
+- **Cron `/api/v1/cron/billing-lifecycle`:** responde `{suspended, canceled}`; programado diario (vercel.json). Falla recurrente → los trials vencidos igualmente bloquean escrituras (estado efectivo), pero no se persisten.
+- **Variables:** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_STARTER|GROWTH|ENTERPRISE`. Sin ellas checkout/portal responden 503; el resto del sistema funciona.

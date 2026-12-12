@@ -102,6 +102,14 @@ export function jsonError(
   },
 ): NextResponse<ApiErrorEnvelope> {
   const catalog = getMessages(options.locale).errors;
+  // Plan/subscription gate raised by the database (core.assert_plan_allows, SQLSTATE P0402).
+  if (!(error instanceof AppError) && (error as { code?: unknown } | null)?.code === 'P0402') {
+    const raw = error instanceof Error ? error.message : '';
+    const [kind, ...rest] = raw.split(':');
+    error = new AppError(kind === 'SUSPENDED' ? 'SUBSCRIPTION_INACTIVE' : 'RULE_VIOLATION', {
+      details: [{ field: 'subscription', issue: rest.join(':') || raw }],
+    });
+  }
   if (!(error instanceof AppError)) {
     // Never swallow unexpected failures silently: log type + message only (no payloads/PII).
     getLogger().error('http.unhandled_error', {

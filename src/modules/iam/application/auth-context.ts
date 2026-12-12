@@ -69,10 +69,56 @@ async function resolveApiKeyActor(
  * NEVER trusts X-Tenant-Id from the client without proving an active session + active membership
  * in PostgreSQL via `iam.resolve_verified_session`.
  */
+/** Paths that stay usable while the subscription is suspended/canceled (BR-070). */
+const SUSPENSION_ALLOWED_PATH_PREFIXES = [
+  '/api/v1/subscriptions',
+  '/api/v1/iam/',
+  '/api/v1/exports',
+  '/api/v1/superadmin',
+];
+
+/**
+ * BR-070: a suspended/canceled tenant keeps read access, exports and the billing/login surface,
+ * but every other mutating request is refused with 402. Fails open only when no subscription
+ * row exists (legacy tenants behave as a fresh trial).
+ */
+async function assertSubscriptionAllowsRequest(
+  pool: Pool,
+  request: Request,
+  actor: VerifiedActorContext,
+): Promise<void> {
+  const method = request.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return;
+  const path = new URL(request.url).pathname;
+  if (SUSPENSION_ALLOWED_PATH_PREFIXES.some((prefix) => path.startsWith(prefix))) return;
+  const res = await pool.query<{ s: string | null }>(
+    `SELECT core.tenant_effective_subscription_status($1::uuid) AS s`,
+    [actor.tenantId],
+  );
+  const status = res.rows[0]?.s ?? null;
+  if (status === 'suspended' || status === 'canceled') {
+    throw new AppError('SUBSCRIPTION_INACTIVE', {
+      details: [
+        { field: 'subscription', issue: `Subscription is ${status}; writes are blocked (BR-070).` },
+      ],
+    });
+  }
+}
+
 export async function resolveRequestActor(
   pool: Pool,
   request: Request,
   clock: Clock = new SystemClock(),
+): Promise<VerifiedActorContext> {
+  const actor = await resolveRequestActorUnchecked(pool, request, clock);
+  await assertSubscriptionAllowsRequest(pool, request, actor);
+  return actor;
+}
+
+async function resolveRequestActorUnchecked(
+  pool: Pool,
+  request: Request,
+  clock: Clock,
 ): Promise<VerifiedActorContext> {
   const env = getServerEnv();
   if (!isValidCsrfOrigin(request, env.NEXT_PUBLIC_APP_URL)) {

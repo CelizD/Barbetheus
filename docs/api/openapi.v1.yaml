@@ -1068,7 +1068,7 @@ paths:
           description: Estado de suscripción y uso actual
     put:
       operationId: upsertTenantSubscription
-      summary: Cambiar plan o estado de suscripción sin borrar datos históricos (BR-069, BR-070)
+      summary: Autoservicio acotado — bajar de plan, elegir plan durante el trial o cancelar sin suscripción de proveedor; subir de plan o reactivar solo por checkout/webhook (403). Nunca borra datos (BR-069, BR-070)
       tags:
         - Subscriptions
       security:
@@ -1078,6 +1078,10 @@ paths:
       responses:
         '200':
           description: Suscripción actualizada y auditada
+        '403':
+          description: Intento de subir de plan o fijar estado de pago sin pasar por el proveedor
+        '409':
+          description: La suscripción facturada se cancela en el portal
   /subscriptions/check:
     post:
       operationId: checkSubscriptionOperation
@@ -1250,6 +1254,70 @@ paths:
       responses:
         '200':
           description: Resumen del lote {claimed, sent, retried, failed, suppressed, settledNonMessage, webhooks{claimed,delivered,retried,failed}}
+        '401':
+          description: CRON_SECRET ausente o inválido
+  /subscriptions/checkout:
+    post:
+      operationId: createSubscriptionCheckout
+      summary: Crear sesión de Stripe Checkout para un plan (solo owner con MFA/reauth; precios y límites salen del servidor)
+      tags:
+        - Subscriptions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: '{url} de pago alojado'
+        '409':
+          description: Ya existe una suscripción facturada; usar el portal
+        '503':
+          description: Facturación no configurada para el plan
+  /subscriptions/portal:
+    post:
+      operationId: createBillingPortalSession
+      summary: Crear sesión del portal de facturación (método de pago, facturas, cambio de plan, cancelación)
+      tags:
+        - Subscriptions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '201':
+          description: '{url} del portal'
+        '409':
+          description: Sin cuenta de facturación vinculada
+  /webhooks/billing:
+    post:
+      operationId: ingestBillingWebhook
+      summary: Webhook de Stripe (invoice.paid, invoice.payment_failed, customer.subscription.updated|deleted, checkout.session.completed); autenticado solo por firma HMAC del cuerpo crudo; idempotente por id de evento
+      tags:
+        - Subscriptions
+      responses:
+        '200':
+          description: '{outcome} (applied, duplicate, ignored_type, unknown_tenant, ...)'
+        '401':
+          description: Firma ausente, inválida o fuera de tolerancia
+  /cron/billing-lifecycle:
+    get:
+      operationId: billingLifecycleCron
+      summary: Persistir transiciones por tiempo (trial vencido, gracia vencida, cancelación al fin del periodo); protegido por CRON_SECRET
+      tags:
+        - Subscriptions
+      responses:
+        '200':
+          description: '{suspended, canceled}'
+        '401':
+          description: CRON_SECRET ausente o inválido
+    post:
+      operationId: billingLifecycleCronPost
+      summary: Igual que GET
+      tags:
+        - Subscriptions
+      responses:
+        '200':
+          description: '{suspended, canceled}'
         '401':
           description: CRON_SECRET ausente o inválido
   /gift-cards:

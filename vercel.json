@@ -28,6 +28,10 @@
     {
       "path": "/api/v1/cron/dispatch-outbox",
       "schedule": "0 14 * * *"
+    },
+    {
+      "path": "/api/v1/cron/billing-lifecycle",
+      "schedule": "30 6 * * *"
     }
   ]
 }

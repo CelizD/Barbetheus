@@ -80,3 +80,14 @@ export {
   type WorkedDurationInput,
   type WorkedDurationResult,
 } from './domain/attendance-and-leave';
+
+export {
+  checkoutSchema,
+  createCheckoutSession,
+  createPortalSession,
+  ingestStripeWebhook,
+  priceToPlanFrom,
+  runBillingLifecycle,
+  type StripeConfig,
+} from './application/billing-service';
+export { TRIAL_DAYS } from './application/subscription-service';

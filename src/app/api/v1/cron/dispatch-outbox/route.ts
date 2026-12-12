@@ -1,30 +1,13 @@
-import { timingSafeEqual } from 'node:crypto';
 import { getAppPostgresPool } from '@/adapters/postgres/client';
 import { createResendMessagingAdapter } from '@/adapters/resend/client';
 import { createWhatsAppCloudAdapter } from '@/adapters/whatsapp/client';
 import { deliverDueWebhooks, dispatchDueOutbox } from '@/modules/messaging';
 import { getServerEnv } from '@/shared/config/env';
+import { isAuthorizedCronRequest } from '@/shared/http/cron-auth';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
 
 export const dynamic = 'force-dynamic';
-
-function isAuthorizedCronRequest(request: Request, expectedSecret: string | undefined): boolean {
-  if (!expectedSecret || expectedSecret.length < 16) {
-    return false;
-  }
-  const authHeader = request.headers.get('authorization');
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return false;
-  }
-  const provided = authHeader.slice('Bearer '.length);
-  const expectedBuf = Buffer.from(expectedSecret, 'utf8');
-  const providedBuf = Buffer.from(provided, 'utf8');
-  if (expectedBuf.length !== providedBuf.length) {
-    return false;
-  }
-  return timingSafeEqual(expectedBuf, providedBuf);
-}
 
 async function handleCronDispatch(request: Request) {
   const { requestId, locale } = extractRequestContext(request);

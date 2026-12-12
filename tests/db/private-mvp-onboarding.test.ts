@@ -16,6 +16,7 @@ import {
 } from '@/modules/crm';
 import { openMvpCash, closeMvpCash, checkoutMvpAppointment, readMvpCash } from '@/modules/sales';
 import { setMvpCommissionRate, readMvpCommissions } from '@/modules/commission';
+import { readMvpReport } from '@/modules/finance';
 import {
   searchAvailability,
   publicAvailability,
@@ -983,6 +984,117 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
       expect(my.totals[0]?.tipMinor).toBe('600');
       expect((await readMvpCommissions(pool, financeOwner, undefined)).totals).toHaveLength(2);
       expect((await readMvpCommissions(pool, otherFinanceOwner, undefined)).totals).toEqual([]);
+      const reportOwner = {
+        ...financeOwner,
+        permissions: new Set([...financeOwner.permissions, 'report.read']),
+      };
+      const otherReportOwner = {
+        ...otherFinanceOwner,
+        permissions: reportOwner.permissions,
+      };
+      const salesReport = await readMvpReport(pool, reportOwner, { period: 'month' });
+      expect(salesReport.reconciled).toBe(true);
+      expect(salesReport.financial).toHaveLength(1);
+      expect(salesReport.financial[0]).toMatchObject({
+        currency: 'MXN',
+        salesCount: 3,
+        serviceMinor: '30003',
+        tipMinor: '600',
+        collectedMinor: '30603',
+        commissionMinor: '10834',
+      });
+      expect(salesReport.financial[0]?.methods).toHaveLength(3);
+      expect(salesReport.financial[0]?.barbers).toHaveLength(2);
+      expect(salesReport.financial[0]?.services[0]).toMatchObject({
+        id: service,
+        salesCount: 3,
+        serviceMinor: '30003',
+      });
+      expect((await readMvpReport(pool, otherReportOwner, { period: 'month' })).financial).toEqual(
+        [],
+      );
+      for (const denied of [
+        { ...financeBarber, permissions: reportOwner.permissions },
+        { ...financeReception, permissions: reportOwner.permissions },
+        { ...reportOwner, permissions: new Set<string>() },
+        { ...reportOwner, apiKeyId: randomUUID() },
+      ]) {
+        await expect(readMvpReport(pool, denied, { period: 'day' })).rejects.toThrow('FORBIDDEN');
+      }
+      await expect(
+        readMvpReport(
+          pool,
+          { ...reportOwner, branchId: parseBranchId(bBranch.id) },
+          { period: 'day' },
+        ),
+      ).rejects.toThrow('CONFLICT');
+
+      // Real PostgreSQL: local midnight and 23-hour DST day, unique linked clients, tenant isolation.
+      for (const start of [
+        '2026-03-08T07:59:59Z',
+        '2026-03-08T08:00:00Z',
+        '2026-03-09T06:59:59Z',
+        '2026-03-09T07:00:00Z',
+      ]) {
+        await pool.query(
+          "INSERT INTO booking.appointments(tenant_id,branch_id,customer_id,customer_name,status,start_at,end_at) VALUES($1,$2,$3,'Report fixture','completed',$4::timestamptz,$4::timestamptz+interval '30 minutes')",
+          [a.tenantId, branch.id, guestId, start],
+        );
+      }
+      await pool.query(
+        "INSERT INTO booking.appointments(tenant_id,branch_id,customer_name,status,start_at,end_at) VALUES($1,$2,'Other tenant fixture','completed','2026-03-08T18:00:00Z','2026-03-08T18:30:00Z')",
+        [b.tenantId, bBranch.id],
+      );
+      const localDay = await readMvpReport(pool, reportOwner, {
+        period: 'day',
+        date: '2026-03-08',
+      });
+      expect(localDay.periodStartUtc).toBe('2026-03-08T08:00:00.000Z');
+      expect(localDay.periodEndUtc).toBe('2026-03-09T07:00:00.000Z');
+      expect(localDay.appointments).toMatchObject({
+        total: 2,
+        completed: 2,
+        clientsAttended: 1,
+        completedWithoutClient: 0,
+      });
+      const otherDay = await readMvpReport(pool, otherReportOwner, {
+        period: 'day',
+        date: '2026-03-08',
+      });
+      expect(otherDay.appointments).toMatchObject({
+        total: 1,
+        completed: 1,
+        clientsAttended: 0,
+        completedWithoutClient: 1,
+      });
+      const week = await readMvpReport(pool, reportOwner, {
+        period: 'week',
+        date: '2026-03-08',
+      });
+      expect(week.localStart).toBe('2026-03-02');
+      expect(week.localEndExclusive).toBe('2026-03-09');
+      expect(week.appointments.total).toBe(3);
+      const month = await readMvpReport(pool, reportOwner, {
+        period: 'month',
+        date: '2026-03-08',
+      });
+      expect(month.localStart).toBe('2026-03-01');
+      expect(month.localEndExclusive).toBe('2026-04-01');
+      expect(month.appointments.total).toBe(4);
+
+      // Tamper only with a synthetic payment, then restore it even if the assertion fails.
+      await pool.query('UPDATE sales.payments SET tip_minor=tip_minor+1 WHERE sale_id=$1', [
+        paid[0].saleId,
+      ]);
+      try {
+        await expect(readMvpReport(pool, reportOwner, { period: 'month' })).rejects.toThrow(
+          'RULE_VIOLATION',
+        );
+      } finally {
+        await pool.query('UPDATE sales.payments SET tip_minor=tip_minor-1 WHERE sale_id=$1', [
+          paid[0].saleId,
+        ]);
+      }
       await expect(readMvpCash(pool, financeBarber)).rejects.toThrow('FORBIDDEN');
       expect(
         (

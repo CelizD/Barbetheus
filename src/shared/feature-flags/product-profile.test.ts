@@ -27,7 +27,7 @@ describe('MVP product profile (MVP-01, ADR-0015)', () => {
     '/api/v1/mvp/cash',
     '/api/v1/mvp/cash/checkout',
     '/api/v1/mvp/commissions',
-    '/api/v1/reports',
+    '/api/v1/mvp/reports',
     '/api/v1/public/my-barber/catalog',
     '/api/v1/superadmin/tenants',
     '/api/v1/cron/dispatch-outbox',
@@ -61,6 +61,7 @@ describe('MVP product profile (MVP-01, ADR-0015)', () => {
     '/api/v1/commission-calculations',
     '/api/v1/customers/a/loyalty',
     '/api/v1/customers',
+    '/api/v1/reports',
     '/api/v1/sync/push',
     '/api/v1/unknown-future-endpoint',
   ])('rejects deferred and unreviewed routes: %s', (path) => {
@@ -72,5 +73,6 @@ describe('MVP product profile (MVP-01, ADR-0015)', () => {
     expect(isMvpRouteAvailable('/api/v1/branches', 'GET')).toBe(true);
     expect(isMvpRouteAvailable('/api/v1/branches', 'HEAD')).toBe(true);
     expect(isMvpRouteAvailable('/api/v1/branches', 'POST')).toBe(false);
+    expect(isMvpRouteAvailable('/api/v1/mvp/reports', 'POST')).toBe(false);
   });
 });

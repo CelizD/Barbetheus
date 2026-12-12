@@ -7,6 +7,7 @@ import { MvpStaffPanel } from './MvpStaffPanel';
 import { MvpCustomers } from './MvpCustomers';
 import { MvpShopSettings } from './MvpShopSettings';
 import { MvpAgenda } from './MvpAgenda';
+import { MvpReports } from './MvpReports';
 import { MvpBarberAgenda } from '../barber/MvpBarberAgenda';
 import { MvpPublicBooking } from '../portal/MvpPublicBooking';
 
@@ -715,5 +716,101 @@ describe('commission visibility and optional values', () => {
     submit('Guardar tasa');
     await screen.findByText('Version conflict');
     sent('mvp/commissions', { rateBps: 0, expectedVersion: 1 });
+  });
+});
+
+describe('MVP-08 reporting screen', () => {
+  const row = {
+    id: 'cash',
+    name: 'Cash',
+    salesCount: 1,
+    serviceMinor: '10001',
+    tipMinor: '500',
+    commissionMinor: '3333',
+    collectedMinor: '10501',
+  };
+  const report = {
+    period: 'day',
+    date,
+    localStart: date,
+    localEndExclusive: '2026-12-13',
+    periodStartUtc: '2026-12-12T08:00:00Z',
+    periodEndUtc: '2026-12-13T08:00:00Z',
+    asOfUtc: startAt,
+    timeZone,
+    status: 'snapshot',
+    reconciled: true,
+    appointments: {
+      total: 2,
+      completed: 1,
+      clientsAttended: 1,
+      completedWithoutClient: 0,
+      statuses: [{ status: 'completed', count: 1 }, { status: 'confirmed', count: 1 }],
+      daily: [{ date, count: 2 }],
+    },
+    financial: [
+      {
+        ...row,
+        currency: 'MXN',
+        methods: [row, { ...row, id: 'transfer', name: 'Transfer' }],
+        services: [{ ...row, id: 'cut', name: 'Corte' }],
+        barbers: [{ ...row, id: 'b1', name: 'Luis' }],
+      },
+      {
+        ...row,
+        currency: 'USD',
+        methods: [{ ...row, id: 'card_tokenized', name: 'Card' }],
+        services: [{ ...row, id: 'beard', name: 'Barba' }],
+        barbers: [{ ...row, id: 'b2', name: 'Ana' }],
+      },
+    ],
+  };
+  it('renders each currency separately, date filters, all three groupings and reconciliation', async () => {
+    api.mockResolvedValue(report);
+    render(<MvpReports />);
+    await screen.findByText('Ventas y comisiones — MXN');
+    expect(screen.getByText('Ventas y comisiones — USD')).toBeTruthy();
+    expect(screen.getByRole('rowheader', { name: 'Efectivo' })).toBeTruthy();
+    expect(screen.getByRole('rowheader', { name: 'Tarjeta externa' })).toBeTruthy();
+    expect(screen.getByRole('rowheader', { name: 'Transferencia' })).toBeTruthy();
+    expect(screen.getByRole('rowheader', { name: 'Corte' })).toBeTruthy();
+    expect(screen.getByRole('rowheader', { name: 'Luis' })).toBeTruthy();
+    expect(screen.getByText(/Integridad verificada/)).toBeTruthy();
+    change('Periodo', 'week');
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith('mvp/reports?period=week', expect.anything()),
+    );
+    change('Fecha', '2026-12-10');
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith(
+        'mvp/reports?period=week&date=2026-12-10',
+        expect.anything(),
+      ),
+    );
+    await waitFor(() => expect(button('Actualizar')).toHaveProperty('disabled', false));
+    click('Actualizar');
+    await screen.findByText('Ventas y comisiones — MXN');
+  });
+  it('shows a genuine empty period and suppresses stale totals after a rejected refresh', async () => {
+    api.mockResolvedValueOnce({
+      ...report,
+      appointments: {
+        total: 0,
+        completed: 0,
+        clientsAttended: 0,
+        completedWithoutClient: 0,
+        statuses: [],
+        daily: [],
+      },
+      financial: [],
+    });
+    api.mockRejectedValueOnce(new Error('Registros sin conciliar'));
+    render(<MvpReports />);
+    await screen.findByText('No hay cobros MVP registrados.');
+    expect(screen.getByText('Sin citas registradas para este periodo.')).toBeTruthy();
+    click('Actualizar');
+    await screen.findByRole('alert');
+    expect(screen.getByText('Registros sin conciliar')).toBeTruthy();
+    expect(screen.queryByText('No hay cobros MVP registrados.')).toBeNull();
   });
 });

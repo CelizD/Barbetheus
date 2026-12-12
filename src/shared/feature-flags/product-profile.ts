@@ -18,7 +18,7 @@ const MVP_API_PATHS: readonly RegExp[] = [
   /^\/api\/v1\/branches\/[^/]+\/(hours|closures|resources)$/,
   /^\/api\/v1\/services(?:\/[^/]+\/versions)?$/,
   /^\/api\/v1\/staff$/,
-  /^\/api\/v1\/mvp\/(settings|catalog|agenda|commissions)$/,
+  /^\/api\/v1\/mvp\/(settings|catalog|agenda|commissions|reports)$/,
   /^\/api\/v1\/mvp\/cash(?:\/(open|close|checkout))?$/,
   /^\/api\/v1\/mvp\/customers(?:\/(?:search|barbers|[^/]+(?:\/notes)?))?$/,
   /^\/api\/v1\/availability$/,
@@ -27,7 +27,6 @@ const MVP_API_PATHS: readonly RegExp[] = [
   /^\/api\/v1\/sales(?:\/[^/]+\/(payments|receipt|refunds))?$/,
   /^\/api\/v1\/cash-sessions(?:\/[^/]+\/close)?$/,
   /^\/api\/v1\/commission-(plans|calculations|batches)$/,
-  /^\/api\/v1\/reports$/,
   /^\/api\/v1\/public\/[^/]+\/(catalog|availability|appointments)$/,
   /^\/api\/v1\/subscriptions(?:\/check)?$/,
   /^\/api\/v1\/superadmin\/(tenants|support-grants)$/,
@@ -45,12 +44,13 @@ export function isMvpRouteAvailable(pathname: string, method: string): boolean {
 
   if (/^\/api\/v1(?:\/|$)/.test(path)) {
     // Legacy customer intake bypasses the MVP duplicate controls.
-    if (path === '/api/v1/customers') return false;
+    if (path === '/api/v1/customers' || path === '/api/v1/reports') return false;
     // Only the atomic MVP checkout and cash API can post MVP financial records.
     if (
       /^\/api\/v1\/(sales|cash-sessions|commission-(plans|calculations|batches))(?:\/|$)/.test(path)
     )
       return false;
+    if (path === '/api/v1/mvp/reports') return method === 'GET';
     // A single existing location remains readable. Do not create more locations in MVP.
     if (path === '/api/v1/branches') return method === 'GET' || method === 'HEAD';
     if (

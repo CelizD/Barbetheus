@@ -17,6 +17,7 @@ import { PATCH as route13 } from './customers/[customerId]/route';
 import { POST as route14 } from './customers/[customerId]/notes/route';
 import { GET as route15 } from './settings/route';
 import { PUT as route16 } from './settings/route';
+import { GET as reports } from './reports/route';
 
 const mocks = vi.hoisted(() => ({ actor: vi.fn(), operation: vi.fn(), pool: {} }));
 vi.mock('@/adapters/postgres/client', () => ({ getAppPostgresPool: () => mocks.pool }));
@@ -58,6 +59,11 @@ vi.mock('@/modules/core', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   readMvpSettings: mocks.operation,
   writeMvpSettings: mocks.operation,
+}));
+
+vi.mock('@/modules/finance', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readMvpReport: mocks.operation,
 }));
 
 const actor = { tenantId: 'tenant-a', userId: 'actor-a', role: 'owner' };
@@ -478,5 +484,28 @@ describe('MVP HTTP boundaries with real request schemas', () => {
     expect((await route9(missingKey(contact))).status).toBe(201);
     expect((await route13(missingKey(update), ctx)).status).toBe(200);
     expect((await route14(missingKey(note), ctx)).status).toBe(201);
+  });
+  it('reports reject arbitrary scope and use only the authenticated actor', async () => {
+    expect((await reports(request('reports?period=month&date=2026-12-01', 'GET'))).status).toBe(
+      200,
+    );
+    expect(mocks.operation).toHaveBeenCalledWith(mocks.pool, actor, {
+      period: 'month',
+      date: '2026-12-01',
+    });
+    mocks.operation.mockClear();
+    for (const query of [
+      'period=year',
+      'date=2026-02-30',
+      'tenantId=other',
+      'branchId=other',
+      'period=day&period=month',
+    ]) {
+      expect((await reports(request('reports?' + query, 'GET'))).status).toBe(400);
+    }
+    expect(mocks.operation).not.toHaveBeenCalled();
+    mocks.actor.mockRejectedValueOnce(new AppError('FORBIDDEN'));
+    expect((await reports(request('reports', 'GET'))).status).toBe(403);
+    expect(mocks.operation).not.toHaveBeenCalled();
   });
 });

@@ -808,6 +808,47 @@ paths:
           description: Nueva versión de tasa
         '409':
           description: Versión o clave incompatible
+  /mvp/reports:
+    get:
+      operationId: readMvpReport
+      summary: Reportes básicos de una barbería (solo dueño, perfil MVP)
+      description: >-
+        Citas según fecha de inicio y ventas MVP según fecha de cobro en la zona IANA de la ubicación.
+        Importes en unidades menores como cadenas enteras, separados por moneda. Solo devuelve una
+        instantánea conciliada, no una declaración fiscal ni una liquidación de comisiones.
+      tags: [MVP]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: period
+          in: query
+          schema: { type: string, enum: [day, week, month], default: day }
+        - name: date
+          in: query
+          description: Fecha local de referencia; por defecto hoy en la ubicación.
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Instantánea con totales y desgloses conciliados
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MvpReport'
+                  meta:
+                    $ref: '#/components/schemas/ApiMeta'
+        '400':
+          description: Fecha, periodo o parámetro no admitido
+        '403':
+          description: Acceso no autorizado
+        '409':
+          description: Ubicación única no válida
+        '422':
+          description: Datos financieros inconsistentes o periodo demasiado voluminoso
   /mvp/customers:
     post:
       operationId: createMvpCustomer
@@ -2046,6 +2087,96 @@ components:
         resourceId: { type: string, format: uuid }
         rateBps: { type: integer, minimum: 0, maximum: 10000 }
         expectedVersion: { type: integer, minimum: 0 }
+    MvpReportAmount:
+      type: string
+      pattern: '^[0-9]+$'
+      description: Importe entero no negativo en unidades menores, sin pérdida de precisión.
+    MvpReportTotals:
+      type: object
+      required: [salesCount, serviceMinor, tipMinor, commissionMinor, collectedMinor]
+      properties:
+        salesCount: { type: integer, minimum: 0 }
+        serviceMinor: { $ref: '#/components/schemas/MvpReportAmount' }
+        tipMinor: { $ref: '#/components/schemas/MvpReportAmount' }
+        commissionMinor: { $ref: '#/components/schemas/MvpReportAmount' }
+        collectedMinor: { $ref: '#/components/schemas/MvpReportAmount' }
+    MvpReportGroup:
+      allOf:
+        - $ref: '#/components/schemas/MvpReportTotals'
+        - type: object
+          required: [id, name]
+          properties:
+            id: { type: string }
+            name: { type: string }
+    MvpReportCurrency:
+      allOf:
+        - $ref: '#/components/schemas/MvpReportTotals'
+        - type: object
+          required: [currency, methods, services, barbers]
+          properties:
+            currency: { type: string, enum: [MXN, USD] }
+            methods:
+              type: array
+              items: { $ref: '#/components/schemas/MvpReportGroup' }
+            services:
+              type: array
+              items: { $ref: '#/components/schemas/MvpReportGroup' }
+            barbers:
+              type: array
+              items: { $ref: '#/components/schemas/MvpReportGroup' }
+    MvpReport:
+      type: object
+      required:
+        - period
+        - date
+        - localStart
+        - localEndExclusive
+        - periodStartUtc
+        - periodEndUtc
+        - asOfUtc
+        - timeZone
+        - status
+        - appointments
+        - financial
+        - reconciled
+      properties:
+        period: { type: string, enum: [day, week, month] }
+        date: { type: string, format: date }
+        localStart: { type: string, format: date }
+        localEndExclusive: { type: string, format: date }
+        periodStartUtc: { type: string, format: date-time }
+        periodEndUtc: { type: string, format: date-time }
+        asOfUtc: { type: string, format: date-time }
+        timeZone: { type: string }
+        status: { type: string, const: snapshot }
+        reconciled: { type: boolean, const: true }
+        appointments:
+          type: object
+          required: [total, completed, clientsAttended, completedWithoutClient, statuses, daily]
+          properties:
+            total: { type: integer, minimum: 0 }
+            completed: { type: integer, minimum: 0 }
+            clientsAttended: { type: integer, minimum: 0 }
+            completedWithoutClient: { type: integer, minimum: 0 }
+            statuses:
+              type: array
+              items:
+                type: object
+                required: [status, count]
+                properties:
+                  status: { type: string }
+                  count: { type: integer, minimum: 0 }
+            daily:
+              type: array
+              items:
+                type: object
+                required: [date, count]
+                properties:
+                  date: { type: string, format: date }
+                  count: { type: integer, minimum: 0 }
+        financial:
+          type: array
+          items: { $ref: '#/components/schemas/MvpReportCurrency' }
     MvpCustomerContact:
       type: object
       additionalProperties: false

@@ -21,7 +21,7 @@ export default function AdminPage() {
           <Link href="/admin/equipo">Equipo</Link> ·{' '}
           <Link href="/admin/configuracion">Configuración</Link> ·{' '}
           <Link href="/clientes">Clientes</Link> · <Link href="/caja">Caja</Link> ·{' '}
-          <Link href="/comisiones">Comisiones</Link>
+          <Link href="/comisiones">Comisiones</Link> · <Link href="/reportes">Reportes</Link>
         </nav>
         <MvpAgenda expectedRole="owner" />
       </>

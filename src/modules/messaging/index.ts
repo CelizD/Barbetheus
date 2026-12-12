@@ -55,3 +55,5 @@ export {
   unregisterPushSubscriptionSchema,
   upsertPushSubscription,
 } from './application/push-service';
+
+export { replaceBookingEmails } from './application/booking-email';

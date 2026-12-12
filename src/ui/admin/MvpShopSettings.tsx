@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { mvpApi } from '@/ui/auth/mvp-api';
 
-type Profile = { slug:string; name:string; phone:string; address:string; logoUrl:string; cancellationPolicy:string; noShowPolicy:string; timeZone:string; currency:string };
+type Profile = { publicEnabled:boolean; slug:string; name:string; phone:string; address:string; logoUrl:string; cancellationPolicy:string; noShowPolicy:string; timeZone:string; currency:string };
 type Hour={ resourceId:string|null; dayOfWeek:number; startTime:string; endTime:string };
 type Closure={ id:string; resourceId:string|null; date:string; reason:string };
 type Barber={id:string;name:string};
@@ -69,10 +69,14 @@ export function MvpShopSettings(){
             <label>Moneda <select name="currency" defaultValue={settings.profile.currency}><option value="MXN">MXN</option><option value="USD">USD</option></select></label>
             <label>Política de cancelación <textarea name="cancellationPolicy" maxLength={500} defaultValue={settings.profile.cancellationPolicy}/></label>
             <label>Política de inasistencia <textarea name="noShowPolicy" maxLength={500} defaultValue={settings.profile.noShowPolicy}/></label>
-            <p>Enlace de reserva previsto: /book/{settings.profile.slug}. Se habilitará en el siguiente bloque.</p>
+            <p>Enlace de reserva: /book/{settings.profile.slug}.</p>
             <button type="submit">Guardar datos</button>
           </fieldset>
         </form>
+        <div className="bt-stack"><strong>Reserva pública: {settings.profile.publicEnabled?'Activa':'Desactivada'}</strong>
+          <button type="button" disabled={busy} onClick={()=>void save('mvp/settings',{action:'public_booking',enabled:!settings.profile.publicEnabled})}>{settings.profile.publicEnabled?'Desactivar reservas públicas':'Habilitar reservas públicas'}</button>
+          {settings.profile.publicEnabled&&<a href={'/book/'+settings.profile.slug} target="_blank" rel="noreferrer">Abrir enlace de reserva</a>}
+        </div>
       </section>
       <section className="bt-card bt-stack"><h2>Horarios y descansos</h2>
         <label>Horario de <select disabled={busy} value={scope} onChange={e=>setScope(e.target.value)}><option value="">Barbería</option>{settings.barbers.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>

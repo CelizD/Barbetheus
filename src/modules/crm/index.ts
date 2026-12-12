@@ -32,3 +32,5 @@ export {
   type CustomerExportBundle,
   type UpdateConsentInput,
 } from './application/crm-service';
+
+export { resolveBookingCustomer } from './application/booking-customer';

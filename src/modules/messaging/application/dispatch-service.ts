@@ -114,19 +114,32 @@ export async function dispatchDueOutbox(
           email: string | null;
           phone: string | null;
           customer_status: string | null;
+          appointment_status: string | null;
+          appointment_start: Date | null;
+          notify_email: boolean | null;
         }>(
           `SELECT m.id, m.status, m.channel, m.purpose, m.customer_id, m.rendered_subject,
                   m.rendered_body, m.attempts, t.code AS template_code, t.locale,
-                  c.email, c.phone, c.status AS customer_status
+                  c.email, c.phone, c.status AS customer_status, a.status AS appointment_status, a.start_at AS appointment_start, a.notify_email
            FROM messaging.messages m
            JOIN messaging.templates t ON t.tenant_id = m.tenant_id AND t.id = m.template_id
            LEFT JOIN crm.customers c ON c.tenant_id = m.tenant_id AND c.id = m.customer_id
+           LEFT JOIN booking.appointments a ON a.tenant_id=m.tenant_id AND a.id=m.appointment_id
            WHERE m.tenant_id = $1 AND m.outbox_event_id = $2`,
           [tenantId, event.id],
         );
         const m = res.rows[0];
         if (!m || m.status !== 'queued') return { kind: 'skip' };
 
+        if(m.template_code.startsWith('mvp-booking-')){
+          const reminder=m.template_code==='mvp-booking-reminder';
+          const cancellation=m.template_code==='mvp-booking-cancelled';
+          const eligible=m.notify_email && (cancellation?m.appointment_status==='cancelled':m.appointment_status==='confirmed') && (!reminder || (m.appointment_start && m.appointment_start.getTime()>Date.now()));
+          if(!eligible){
+            await client.query("UPDATE messaging.messages SET status='invalidated' WHERE tenant_id=$1 AND id=$2 AND status='queued'",[tenantId,m.id]);
+            return {kind:'skip'};
+          }
+        }
         if (m.purpose === 'marketing') {
           const consent = await client.query<{ granted: boolean }>(
             `SELECT granted FROM crm.consents
@@ -180,7 +193,7 @@ export async function dispatchDueOutbox(
           to: plan.to,
           subject: plan.subject,
           textBody: plan.body,
-          idempotencyKey: `msg-${plan.messageId}-${plan.attempt}`,
+          idempotencyKey: plan.templateCode.startsWith('mvp-booking-') ? `msg-${plan.messageId}` : `msg-${plan.messageId}-${plan.attempt}`,
         });
         outcome = {
           messageId: plan.messageId,

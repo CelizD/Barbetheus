@@ -40,6 +40,7 @@ export async function POST(
     const updated = await transitionAppointmentStatus(pool, actor, appointmentId, 'cancelled', {
       requestId,
       reason: parsed.data.reason,
+      ...(parsed.data.expectedVersion!==undefined?{expectedVersion:parsed.data.expectedVersion}:{}),
       clientIp: request.headers.get('x-forwarded-for'),
     });
     return jsonSuccess(updated, { requestId });

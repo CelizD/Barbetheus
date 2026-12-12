@@ -5,7 +5,7 @@ import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/cl
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { readMvpSettings, writeMvpSettings, upsertTenantSubscription } from '@/modules/core';
 import { saveMvpService, listMvpCatalog } from '@/modules/catalog';
-import { searchAvailability } from '@/modules/booking';
+import { searchAvailability, publicAvailability, reserveGuest, readMvpAgenda, transitionAppointmentStatus } from '@/modules/booking';
 import { FixedClock } from '@/shared/kernel/time';
 import { parseBranchId } from '@/shared/kernel/ids';
 import { POST as publicOnboarding } from '@/app/api/v1/onboarding/route';
@@ -55,8 +55,15 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
           'iam.auth_action_tokens',
           'iam.auth_sessions',
           'iam.staff_credentials',
+          'messaging.messages',
+          'messaging.templates',
+          'audit.outbox_events',
+          'audit.idempotency_keys',
+          'booking.resource_allocations',
           'booking.appointment_items',
           'booking.appointments',
+          'booking.public_rate_buckets',
+          'crm.customers',
           'catalog.barber_profiles',
           'catalog.resource_skills',
           'catalog.service_branches',
@@ -293,6 +300,39 @@ describe.skipIf(!DATABASE_URL)('MVP-02 private onboarding and manual access', ()
       await setStaffActive(pool, manager, {userId:first.userId,active:true},meta.requestId);
       expect((await listAppointments(req(firstSession.sessionToken))).status).toBe(401);
       expect(await visible((await login(first.email)).sessionToken)).toEqual([ids[0]]);
+      // Synthetic contact only: no provider dispatch, no external email.
+      const slug = input('Alpha').slug;
+      const date = new Date(Date.now() + 14 * 86400000);
+      date.setUTCDate(date.getUTCDate() + ((1 - date.getUTCDay() + 7) % 7));
+      const day = date.toISOString().slice(0, 10);
+      await expect(publicAvailability(pool, slug, { serviceId: service, date: day }, null)).rejects.toThrow('NOT_FOUND');
+      await writeMvpSettings(pool, settingsOwner, { action: 'public_booking', enabled: true }, meta.requestId);
+      const guestSlots = await publicAvailability(pool, slug, { serviceId: service, date: day }, null);
+      expect(guestSlots.length).toBeGreaterThan(0);
+      const guest = { slotToken: guestSlots[0]!.slotToken, customerName: 'Synthetic Guest', customerEmail: `guest-${suffix}@example.test`, customerPhone: '5550001234', notifyEmail: true };
+      await expect(reserveGuest(pool, input('Beta').slug, guest, randomUUID(), meta.requestId, null)).rejects.toThrow('NOT_FOUND');
+      const keys = Array.from({ length: 3 }, () => randomUUID());
+      const raced = await Promise.allSettled(keys.map(key => reserveGuest(pool, slug, guest, key, meta.requestId, null)));
+      const winners = raced.filter(result => result.status === 'fulfilled');
+      expect(winners).toHaveLength(1);
+      const winner = winners[0]!;
+      if (winner.status !== 'fulfilled') throw new Error('Expected winning reservation');
+      const appointmentId = winner.value.body.id;
+      const replay = await reserveGuest(pool, slug, guest, keys[raced.indexOf(winner)]!, meta.requestId, null);
+      expect(replay.replayed).toBe(true);
+      expect(replay.body.id).toBe(appointmentId);
+      const linked = await pool.query('SELECT customer_id,version FROM booking.appointments WHERE tenant_id=$1 AND id=$2', [a.tenantId,appointmentId]);
+      expect(linked.rows[0]?.customer_id).toBeTruthy();
+      expect((await pool.query('SELECT id FROM crm.customers WHERE tenant_id=$1 AND email=$2',[a.tenantId,guest.customerEmail])).rowCount).toBe(1);
+      expect((await pool.query("SELECT id FROM messaging.messages WHERE tenant_id=$1 AND appointment_id=$2 AND status='queued'",[a.tenantId,appointmentId])).rowCount).toBe(2);
+      const agenda = await readMvpAgenda(pool,settingsOwner,{date:day,days:7});
+      expect(agenda.appointments.map(row=>row.id)).toContain(appointmentId);
+      const bookingOwner = {...settingsOwner,permissions:new Set([...settingsOwner.permissions,'booking.write'])};
+      await transitionAppointmentStatus(pool,bookingOwner,appointmentId,'cancelled',{requestId:meta.requestId,reason:'Synthetic test',expectedVersion:linked.rows[0]?.version});
+      expect((await pool.query("SELECT id FROM messaging.messages WHERE tenant_id=$1 AND appointment_id=$2 AND status='queued'",[a.tenantId,appointmentId])).rowCount).toBe(1);
+      await writeMvpSettings(pool,settingsOwner,{action:'public_booking',enabled:false},meta.requestId);
+      await expect(publicAvailability(pool,slug,{serviceId:service,date:day},null)).rejects.toThrow('NOT_FOUND');
+
     } finally {
       vi.unstubAllEnvs();
     }

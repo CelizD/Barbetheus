@@ -33,6 +33,7 @@ export const mvpSettingsSchema = z.discriminatedUnion('action', [
   }).strict(),
   z.object({ action: z.literal('hours'), resourceId: z.string().uuid().nullable(), hours: weeklyHoursSchema }).strict(),
   z.object({ action: z.literal('closure'), id: z.string().uuid(), resourceId: z.string().uuid().nullable(), date: validDate, reason: z.string().trim().min(2).max(200) }).strict(),
+  z.object({ action: z.literal('public_booking'), enabled:z.boolean() }).strict(),
   z.object({ action: z.literal('remove_closure'), id: z.string().uuid() }).strict(),
 ]);
 export type MvpSettingsInput = z.infer<typeof mvpSettingsSchema>;

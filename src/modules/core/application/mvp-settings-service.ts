@@ -33,7 +33,7 @@ export async function readMvpSettings(pool: Pool, actor: VerifiedActorContext) {
     const branch = await lockLocation(client, actor);
     const profile = await client.query(
       `SELECT t.slug, p.display_name AS "name", p.contact_phone AS phone, p.contact_address AS address,
-        COALESCE(p.logo_url,'') AS "logoUrl", p.booking_policy_text AS "cancellationPolicy", p.no_show_policy_text AS "noShowPolicy"
+        COALESCE(p.logo_url,'') AS "logoUrl", p.booking_policy_text AS "cancellationPolicy", p.no_show_policy_text AS "noShowPolicy",p.public_enabled AS "publicEnabled"
        FROM iam.tenants t JOIN core.portal_branding p ON p.tenant_id=t.id WHERE t.id=$1`, [actor.tenantId],
     );
     if (!profile.rows[0]) throw new AppError('NOT_FOUND');
@@ -83,6 +83,8 @@ export async function writeMvpSettings(pool: Pool, actor: VerifiedActorContext, 
          WHERE core.closures.tenant_id=EXCLUDED.tenant_id AND core.closures.branch_id=EXCLUDED.branch_id`,
         [input.id,actor.tenantId,branch.id,input.resourceId,input.date,branch.time_zone,input.reason],
       );
+    } else if(input.action==='public_booking') {
+      await client.query('UPDATE core.portal_branding SET public_enabled=$2 WHERE tenant_id=$1',[actor.tenantId,input.enabled]);
     } else {
       await client.query('DELETE FROM core.closures WHERE tenant_id=$1 AND branch_id=$2 AND id=$3',[actor.tenantId,branch.id,input.id]);
     }

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import type { Metadata } from 'next';
+import { MvpAgenda } from '@/ui/admin/MvpAgenda';
 import { AdminConsole } from '@/ui/admin/AdminConsole';
 
 export const metadata: Metadata = {
@@ -13,5 +14,6 @@ export const dynamic = 'force-dynamic';
 
 export default function AdminPage() {
   const mvpMode = resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
-  return <>{mvpMode && <nav aria-label="Administración"><Link href="/admin/equipo">Equipo de trabajo</Link> · <Link href="/admin/configuracion">Configuración y servicios</Link></nav>}<AdminConsole initialLocale="es" mvpMode={mvpMode} /></>;
+  if(mvpMode)return <><nav aria-label="Administración"><Link href="/admin/equipo">Equipo</Link> · <Link href="/admin/configuracion">Configuración</Link></nav><MvpAgenda expectedRole="owner"/></>;
+  return <AdminConsole initialLocale="es"/>;
 }

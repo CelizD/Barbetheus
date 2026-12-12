@@ -22,9 +22,10 @@ export function assertMvpRequestRole(actor: VerifiedActorContext, path: string, 
     return;
   }
   if (actor.role === 'barber') {
-    if (path === '/api/v1/appointments' && method === 'GET') return;
+    if ((path === '/api/v1/appointments' || path === '/api/v1/mvp/agenda') && method === 'GET') return;
     throw new AppError('FORBIDDEN');
   }
+  if (path === '/api/v1/mvp/agenda' && method === 'GET') return;
   if (/^\/api\/v1\/(appointments|availability|customers|sales|cash-sessions|services)(?:\/|$)/.test(path)) {
     return;
   }

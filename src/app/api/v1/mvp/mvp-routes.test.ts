@@ -459,37 +459,24 @@ describe('MVP HTTP boundaries with real request schemas', () => {
       phone: null,
       preferredResourceId: null,
     };
-    expect(
-      (await route3(missingKey({ sessionId: id, expectedVersion: 1, countedCashMinor: 0 })))
-        .status,
-    ).toBe(200);
-    expect(
-      (
-        await route4(
-          missingKey({
-            appointmentId: id,
-            cashSessionId: id,
-            expectedAppointmentVersion: 1,
-            expectedTotalMinor: 100,
-            method: 'transfer',
-            tipMinor: 0,
-            emailReceipt: false,
-          }),
-        )
-      ).status,
-    ).toBe(201);
-    expect(
-      (await route8(missingKey({ resourceId: id, expectedVersion: 0, rateBps: 0 }))).status,
-    ).toBe(200);
+    const close = { sessionId: id, expectedVersion: 1, countedCashMinor: 0 };
+    const checkout = {
+      appointmentId: id,
+      cashSessionId: id,
+      expectedAppointmentVersion: 1,
+      expectedTotalMinor: 100,
+      method: 'transfer',
+      tipMinor: 0,
+      emailReceipt: false,
+    };
+    const rate = { resourceId: id, expectedVersion: 0, rateBps: 0 };
+    const note = { body: 'Note', purpose: 'operational', visibility: 'staff' };
+    const update = { ...contact, expectedVersion: 1 };
+    expect((await route3(missingKey(close))).status).toBe(200);
+    expect((await route4(missingKey(checkout))).status).toBe(201);
+    expect((await route8(missingKey(rate))).status).toBe(200);
     expect((await route9(missingKey(contact))).status).toBe(201);
-    expect((await route13(missingKey({ ...contact, expectedVersion: 1 }), ctx)).status).toBe(200);
-    expect(
-      (
-        await route14(
-          missingKey({ body: 'Note', purpose: 'operational', visibility: 'staff' }),
-          ctx,
-        )
-      ).status,
-    ).toBe(201);
+    expect((await route13(missingKey(update), ctx)).status).toBe(200);
+    expect((await route14(missingKey(note), ctx)).status).toBe(201);
   });
 });

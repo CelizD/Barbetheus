@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/client';
+import { GET as billingGet, POST as billingPost } from '@/app/api/v1/cron/billing-lifecycle/route';
+import { GET as dispatchGet, POST as dispatchPost } from '@/app/api/v1/cron/dispatch-outbox/route';
 import { GET as customRolesGet } from '@/app/api/v1/iam/custom-roles/route';
 import { POST as loginPost } from '@/app/api/v1/iam/login/route';
 import { POST as reauthPost } from '@/app/api/v1/iam/reauth/route';
@@ -10,6 +12,7 @@ import { POST as onboardingPost } from '@/app/api/v1/onboarding/route';
 import { ROLE_PERMISSION_TEMPLATES, type VerifiedActorContext } from '@/modules/iam';
 import { generateTotpCode } from '@/modules/iam/domain/totp';
 import { dispatchDueOutbox, enqueueMessage, type DispatchProviders } from '@/modules/messaging';
+import { resetEnvCacheForTesting } from '@/shared/config/env';
 import { parseTenantId, parseUserId } from '@/shared/kernel/ids';
 import { enrollOwnerMfa } from './helpers/mfa';
 
@@ -297,6 +300,34 @@ describe.skipIf(!DATABASE_URL)(
         [t.tenantId],
       );
       expect(row.rows[0]!.reauthenticated_at).toBeNull();
+    });
+
+    it('blocks billing and authenticates the transactional cron directly under the MVP profile', async () => {
+      vi.stubEnv('APP_ENV', 'local');
+      vi.stubEnv('BARBETHEUS_PRODUCT_PROFILE', 'mvp');
+      vi.stubEnv('CRON_SECRET', 'synthetic-cron-secret');
+      vi.stubEnv('RESEND_API_KEY', '');
+      vi.stubEnv('RESEND_FROM_EMAIL', '');
+      resetEnvCacheForTesting();
+      try {
+        const request = (path: string, method: string, authorized = true) =>
+          new Request('http://localhost/api/v1/cron/' + path, {
+            method,
+            headers: authorized ? { authorization: 'Bearer synthetic-cron-secret' } : {},
+          });
+        expect((await billingGet(request('billing-lifecycle', 'GET'))).status).toBe(404);
+        expect((await billingPost(request('billing-lifecycle', 'POST'))).status).toBe(404);
+        expect((await billingGet(request('billing-lifecycle', 'GET', false))).status).toBe(401);
+        expect((await dispatchPost(request('dispatch-outbox', 'POST', false))).status).toBe(401);
+        const result = await dispatchGet(request('dispatch-outbox', 'GET'));
+        expect(result.status).toBe(200);
+        expect(await result.json()).toMatchObject({
+          data: { claimed: 0, emailConfigured: false, whatsappConfigured: false, webhooks: null },
+        });
+      } finally {
+        vi.unstubAllEnvs();
+        resetEnvCacheForTesting();
+      }
     });
 
     it('dispatches queued messages for real, per tenant, with retry/permanent-failure and consent re-check', async () => {

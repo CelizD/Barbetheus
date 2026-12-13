@@ -12,7 +12,7 @@ Scope: FR-017, BR-069/070, SEC-001/002/004/005, FIN-001; extension of ADR 0030. 
 
 ## Migration/rollback
 
-0047–0049 are additive except the compatible replacement of the existing billing event function. Apply in order to staging with a restored, disposable backup, then verify RLS, test suite, existing pending Stripe sessions, and accounting. The schema must be migrated before accepting new SaaS checkouts. Roll back through forward corrective migration; never remove refund or checkout history. Maintain the test-only deposit gate in production.
+0047–0049 are additive except the compatible replacement of the existing billing event function. Apply in order to staging with a restored, disposable backup, then verify RLS, test suite, existing pending Stripe sessions, and accounting. The schema must be migrated before accepting new SaaS checkouts (otherwise return 503). Reading a legacy tenant with no persisted subscription returns 404, not a fabricated trial; provision the chosen plan through an authorized onboarding/administrative flow. Roll back through forward corrective migration; never remove refund or checkout history. Maintain the test-only deposit gate in production.
 
 ## Deployment gates
 

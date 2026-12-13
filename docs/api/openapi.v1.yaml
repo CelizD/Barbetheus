@@ -1871,6 +1871,8 @@ paths:
       responses:
         '200':
           description: Estado de suscripción y uso actual
+        '404':
+          description: No existe una suscripción registrada para esta cuenta
     put:
       operationId: upsertTenantSubscription
       summary: Solo perfil legacy. Autoservicio acotado — bajar de plan, elegir plan durante el trial o cancelar sin suscripción de proveedor; subir de plan o reactivar solo por checkout/webhook (403). Nunca borra datos (BR-069, BR-070)

@@ -198,6 +198,16 @@ async function readOrCreateIntent(
   input: z.infer<typeof checkoutSchema>,
   priceId: string,
 ) {
+  const schema = (
+    await c.query<{ present: boolean }>(
+      "SELECT to_regclass('core.billing_checkout_intents') IS NOT NULL AS present",
+    )
+  ).rows[0]?.present;
+  if (!schema) {
+    throw new AppError('SERVICE_UNAVAILABLE', {
+      details: [{ issue: 'Billing checkout migration is required.' }],
+    });
+  }
   const sub = (
     await c.query<{
       provider_subscription_id: string | null;

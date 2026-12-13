@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   PASSWORD_MIN_LENGTH,
   PASSWORD_MAX_LENGTH,
@@ -41,6 +41,12 @@ const COPY = {
     submitBtn: 'Crear barbería',
     submitting: 'Creando espacio…',
     errorGeneric: 'No se pudo completar el alta. Verifica los campos.',
+    slugConflict:
+      'Ese identificador público ya está ocupado. Elige otro para tu nueva barbería. Si ya registraste tu negocio, inicia sesión en lugar de crear otra cuenta.',
+    registrationConflict:
+      'No se pudo completar el registro con esos datos. Si ya tienes una cuenta, inicia sesión o recupera tu contraseña; si estás registrando otra barbería, revisa el identificador público y el correo de acceso.',
+    recoverAccess: 'Recuperar contraseña',
+    slugHint: 'De 4 a 50 caracteres: letras minúsculas, números y guiones, sin espacios.',
     credentialsPair: 'Para crear el acceso del dueño, completa el correo y la contraseña juntos.',
     passwordPolicy:
       'La contraseña debe tener entre 10 y 128 caracteres, no ser común ni repetitiva.',
@@ -74,6 +80,12 @@ const COPY = {
     submitBtn: 'Create barbershop',
     submitting: 'Provisioning workspace…',
     errorGeneric: 'Unable to complete onboarding. Check all fields.',
+    slugConflict:
+      'This public identifier is already taken. Choose another one for your new barbershop. If your business is already registered, sign in instead of creating another account.',
+    registrationConflict:
+      'Registration could not be completed with those details. If you already have an account, sign in or recover your password; if you are registering a new barbershop, check the public identifier and login email.',
+    recoverAccess: 'Recover password',
+    slugHint: '4 to 50 characters: lowercase letters, numbers and hyphens, no spaces.',
     credentialsPair: 'To create owner access, provide both an email and a password.',
     passwordPolicy:
       'The password must have 10 to 128 characters and must not be common or repetitive.',
@@ -112,6 +124,14 @@ export function OnboardingWizard({
   const [firstServiceDurationMinutes, setFirstServiceDurationMinutes] = useState(45);
   const [firstServicePriceMinor, setFirstServicePriceMinor] = useState(35_000);
   const [submitting, setSubmitting] = useState(false);
+  const submissionInFlight = useRef(false);
+  const [conflict, setConflict] = useState<'slug' | 'registration' | null>(null);
+  const slugInput = useRef<HTMLInputElement>(null);
+  const conflictAlert = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (conflict === 'slug') slugInput.current?.focus();
+    if (conflict === 'registration') conflictAlert.current?.focus();
+  }, [conflict]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [result, setResult] = useState<ProvisionedWorkspace | null>(null);
 
@@ -131,7 +151,9 @@ export function OnboardingWizard({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submissionInFlight.current) return;
     setErrorMessage(null);
+    setConflict(null);
     if (!checkCredentials()) {
       setStep(1);
       return;
@@ -147,6 +169,7 @@ export function OnboardingWizard({
       );
       return;
     }
+    submissionInFlight.current = true;
     setSubmitting(true);
     try {
       const response = await fetch('/api/v1/onboarding', {
@@ -201,6 +224,16 @@ export function OnboardingWizard({
                 : [],
             )
           : [];
+        if (response.status === 409) {
+          // Only the already-public identifier is named. Other uniqueness conflicts
+          // remain generic so we do not disclose whether an email belongs to an account.
+          const slugTaken =
+            Array.isArray(failure?.error?.details) &&
+            failure.error.details.some((detail) => detail?.field === 'slug');
+          setStep(1);
+          setConflict(slugTaken ? 'slug' : 'registration');
+          return;
+        }
         if (response.status === 400 && entries.length) {
           setStep(Math.min(...entries.map((entry) => entry[1])) as 1 | 2 | 3);
           setErrorMessage(
@@ -233,6 +266,7 @@ export function OnboardingWizard({
     } catch {
       setErrorMessage(t.errorGeneric);
     } finally {
+      submissionInFlight.current = false;
       setSubmitting(false);
     }
   }
@@ -274,7 +308,19 @@ export function OnboardingWizard({
           })}
         </nav>
 
-        {errorMessage ? (
+        {conflict ? (
+          <div id="ob-conflict" role="alert" className="bt-alert" tabIndex={-1} ref={conflictAlert}>
+            <p>{conflict === 'slug' ? t.slugConflict : t.registrationConflict}</p>
+            <div className="bt-row" style={{ flexWrap: 'wrap' }}>
+              <Link href="/login" className="bt-btn">
+                {t.openLogin}
+              </Link>
+              <Link href="/recover" className="bt-btn">
+                {t.recoverAccess}
+              </Link>
+            </div>
+          </div>
+        ) : errorMessage ? (
           <div role="alert" className="bt-alert">
             {errorMessage}
           </div>
@@ -316,12 +362,27 @@ export function OnboardingWizard({
                   </label>
                   <input
                     id="ob-slug"
+                    ref={slugInput}
                     required
                     type="text"
+                    pattern="[a-z0-9][a-z0-9\-]{2,48}[a-z0-9]"
+                    minLength={4}
+                    maxLength={50}
+                    autoComplete="off"
+                    aria-invalid={conflict === 'slug'}
+                    aria-describedby={
+                      conflict === 'slug' ? 'ob-slug-hint ob-conflict' : 'ob-slug-hint'
+                    }
                     value={slug}
-                    onChange={(e) => setSlug(e.target.value)}
+                    onChange={(e) => {
+                      setSlug(e.target.value.toLowerCase());
+                      if (conflict === 'slug') setConflict(null);
+                    }}
                     className="bt-input"
                   />
+                  <small id="ob-slug-hint" className="bt-muted">
+                    {t.slugHint}
+                  </small>
                 </div>
                 <div className="bt-field">
                   <label htmlFor="ob-owner" className="bt-label">
@@ -371,8 +432,10 @@ export function OnboardingWizard({
                   style={{ width: '100%' }}
                   onClick={(event) => {
                     setErrorMessage(null);
-                    if (checkCredentials() && event.currentTarget.form?.reportValidity())
+                    if (checkCredentials() && event.currentTarget.form?.reportValidity()) {
+                      setConflict(null);
                       setStep(2);
+                    }
                   }}
                 >
                   {t.nextBtn}
@@ -536,7 +599,12 @@ export function OnboardingWizard({
                   </div>
                 </fieldset>
                 <div className="bt-row" style={{ justifyContent: 'space-between' }}>
-                  <button type="button" className="bt-btn bt-btn-ghost" onClick={() => setStep(2)}>
+                  <button
+                    type="button"
+                    className="bt-btn bt-btn-ghost"
+                    disabled={submitting}
+                    onClick={() => setStep(2)}
+                  >
                     {t.backBtn}
                   </button>
                   <button type="submit" className="bt-btn bt-btn-primary" disabled={submitting}>

@@ -44,6 +44,7 @@ export function isMvpRouteAvailable(pathname: string, method: string): boolean {
   const path = pathname.replace(/\/+$/, '') || '/';
 
   if (/^\/api\/v1(?:\/|$)/.test(path)) {
+    if (path === '/api/v1/owner/growth') return method === 'GET' || method === 'POST';
     if (path === '/api/v1/customers/retention' || path === '/api/v1/customers/retention/action')
       return method === 'POST';
     if (

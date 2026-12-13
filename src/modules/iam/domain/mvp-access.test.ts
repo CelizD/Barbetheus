@@ -75,6 +75,15 @@ describe('MVP role boundary', () => {
     expect(() => assertMvpRequestRole(reception, '/api/v1/iam/me', 'GET')).not.toThrow();
     expect(() => assertMvpRequestRole(reception, '/api/v1/appointments', 'GET')).not.toThrow();
   });
+  it('restricts growth to verified owner role', () => {
+    const owner = { ...actor, role: 'owner' as const };
+    expect(() => assertMvpRequestRole(owner, '/api/v1/owner/growth', 'GET')).not.toThrow();
+    expect(() => assertMvpRequestRole(owner, '/api/v1/owner/growth', 'POST')).not.toThrow();
+    for (const role of ['barber', 'receptionist', 'volantius_support'] as const)
+      expect(() =>
+        assertMvpRequestRole({ ...actor, role }, '/api/v1/owner/growth', 'POST'),
+      ).toThrow('FORBIDDEN');
+  });
   it('restricts business reports to owners and eliminates the legacy route', () => {
     const owner = { ...actor, role: 'owner' as const };
     expect(() => assertMvpRequestRole(owner, '/api/v1/mvp/reports', 'GET')).not.toThrow();

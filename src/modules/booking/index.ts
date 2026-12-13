@@ -55,3 +55,8 @@ export {
 } from './application/public-booking-service';
 
 export { agendaQuerySchema, readMvpAgenda } from './application/mvp-agenda';
+export {
+  reconcileDepositSession,
+  startDepositCheckout,
+  ingestDepositWebhook,
+} from './application/stripe-deposit-service';

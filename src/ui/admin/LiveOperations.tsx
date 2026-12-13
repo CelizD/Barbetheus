@@ -111,7 +111,17 @@ type Message = {
   attempts: number;
   createdAt: string;
 };
+type DepositDue = {
+  appointmentId: string;
+  startAt: string;
+  appointmentStatus: string;
+  state: string;
+  currency: CurrencyCode;
+  creditMinor: string;
+  totalMinor: string;
+};
 type Workspace = {
+  deposits?: DepositDue[];
   sessions?: Cash[];
   sales?: Sale[];
   locations?: Location[];
@@ -807,6 +817,85 @@ export function LiveOperations({
                     </p>
                     <Submit busy={busy || !liveServices.length}>Crear venta</Submit>
                   </form>
+                </Panel>
+              )}
+              {!!workspace.deposits?.length && (
+                <Panel title="Citas con anticipo">
+                  <Rows headers={['Cita', 'Anticipo', 'Saldo', 'Estado']} empty={false}>
+                    {workspace.deposits.map((d) => (
+                      <tr key={d.appointmentId}>
+                        <td>{new Date(d.startAt).toLocaleString('es-MX')}</td>
+                        <td>{fmt(d.creditMinor, d.currency)}</td>
+                        <td>
+                          {fmt(String(Number(d.totalMinor) - Number(d.creditMinor)), d.currency)}
+                        </td>
+                        <td>
+                          {d.state === 'paid'
+                            ? 'Verificado'
+                            : d.state === 'review'
+                              ? 'Requiere revisión'
+                              : 'Pendiente de pago'}
+                        </td>
+                      </tr>
+                    ))}
+                  </Rows>
+                  {workspace.deposits.some(
+                    (d) =>
+                      d.state === 'paid' &&
+                      ['checked_in', 'in_service', 'completed'].includes(d.appointmentStatus),
+                  ) && (
+                    <form
+                      className="bt-stack"
+                      onSubmit={(e) =>
+                        void run(
+                          e,
+                          (f) =>
+                            request('/sales/deposit-checkout', 'POST', {
+                              appointmentId: txt(f, 'appointment'),
+                              taxRateBps: money(f.get('taxRate')),
+                            }),
+                          'Anticipo aplicado. Registra únicamente el saldo que falta.',
+                        )
+                      }
+                    >
+                      <label>
+                        Cita con anticipo verificado
+                        <select required name="appointment">
+                          <option value="">Seleccionar</option>
+                          {workspace.deposits
+                            .filter(
+                              (d) =>
+                                d.state === 'paid' &&
+                                ['checked_in', 'in_service', 'completed'].includes(
+                                  d.appointmentStatus,
+                                ),
+                            )
+                            .map((d) => (
+                              <option key={d.appointmentId} value={d.appointmentId}>
+                                {new Date(d.startAt).toLocaleString('es-MX')} ·{' '}
+                                {fmt(d.creditMinor, d.currency)} · {d.appointmentId.slice(0, 8)}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <label>
+                        Impuesto incluido en el precio (%){' '}
+                        <input
+                          name="taxRate"
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.01"
+                          required
+                        />
+                      </label>
+                      <p>
+                        No vuelvas a cobrar el anticipo. Stripe se consulta antes de aplicar el
+                        crédito.
+                      </p>
+                      <Submit busy={busy}>Aplicar anticipo y crear venta</Submit>
+                    </form>
+                  )}
                 </Panel>
               )}
               <Panel title="Ventas registradas">

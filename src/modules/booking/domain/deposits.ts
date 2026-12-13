@@ -42,7 +42,19 @@ export const upsertDepositPolicySchema = z.object({
   currency: z.enum(['MXN', 'USD']).default('MXN'),
   freeCancelHours: z.number().int().min(0).max(168),
   noShowForfeit: z.boolean().default(true),
+  paidBookingOptIn: z.boolean().optional(),
 });
+
+export const acceptedDepositSchema = z
+  .object({
+    depositMinor: z.number().int().positive().max(100_000_000),
+    serviceTotalMinor: z.number().int().positive().max(100_000_000),
+    currency: z.enum(['MXN', 'USD']),
+    freeCancelHours: z.number().int().min(0).max(168),
+    noShowForfeit: z.boolean(),
+  })
+  .strict();
+export type AcceptedDeposit = z.infer<typeof acceptedDepositSchema>;
 
 export const calculateDepositSchema = z.object({
   serviceTotalMinor: z.number().int().min(0).max(100_000_000),

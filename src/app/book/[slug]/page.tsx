@@ -27,10 +27,13 @@ export async function generateMetadata({
 
 export default async function PublicBookingPage({
   params,
+  searchParams,
 }: {
   readonly params: Promise<{ readonly slug: string }>;
+  readonly searchParams?: Promise<{ deposit?: string }>;
 }) {
   const { slug } = await params;
+  const depositReturn = (await searchParams)?.deposit;
 
   try {
     const pool = getAppPostgresPool();
@@ -57,6 +60,13 @@ export default async function PublicBookingPage({
       .catch(() => false);
     return (
       <>
+        {(depositReturn === 'returned' || depositReturn === 'cancelled') && (
+          <section className="bt-shell bt-card" role="status">
+            {depositReturn === 'returned'
+              ? 'Regresaste de Stripe. Esto no confirma el pago ni la cita. Consulta Mis citas o comunícate con recepción.'
+              : 'Saliste del proceso de pago. Consulta con recepción antes de volver a reservar; el horario puede seguir retenido hasta verificar su vencimiento.'}
+          </section>
+        )}
         {portalAvailable && (
           <nav className="bt-shell">
             <Link className="bt-btn" href={'/book/' + encodeURIComponent(slug) + '/client'}>

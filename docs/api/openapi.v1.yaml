@@ -1155,6 +1155,40 @@ paths:
       responses:
         '201':
           description: Venta creada
+  /sales/deposit-checkout:
+    post:
+      operationId: applyVerifiedBookingDeposit
+      summary: Aplicar en caja un anticipo verificado de una cita, sin volver a cobrarlo
+      tags: [Sales]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [appointmentId, taxRateBps]
+              properties:
+                appointmentId: { type: string, format: uuid }
+                taxRateBps: { type: integer, minimum: 0, maximum: 10000 }
+      responses:
+        '201': { description: Venta con crédito verificado y saldo restante }
+        '200': { description: Resultado idempotente }
+        '409': { description: Conflicto o pago requiere revisión }
+        '503': { description: Verificación de Stripe no disponible }
+  /webhooks/stripe-connect:
+    post:
+      operationId: reconcileConnectedDeposit
+      summary: Notificación firmada de Stripe Connect; verifica el objeto de pago directamente
+      security: []
+      responses:
+        '200': { description: Evento conciliado o ajeno a los anticipos }
+        '400': { description: Firma o evento inválido }
+        '503': { description: Proveedor no disponible }
   /sales/{saleId}/payments:
     post:
       operationId: captureSalePayment
@@ -1359,7 +1393,7 @@ paths:
   /public/{slug}/appointments:
     post:
       operationId: reservePublicAppointment
-      summary: Confirmar reserva pública con token firmado; legacy solo sin anticipo autorizado por dueño
+      summary: Reservar con token firmado; pago en barbería o piloto de Stripe de prueba autorizado por sucursal
       tags: [PublicPortal]
       parameters:
         - name: slug
@@ -1383,8 +1417,22 @@ paths:
                 customerEmail: { type: string, format: email }
                 customerPhone: { type: string }
                 notifyEmail: { type: boolean }
+                acceptedDeposit:
+                  type: object
+                  additionalProperties: false
+                  required:
+                    [depositMinor, serviceTotalMinor, currency, freeCancelHours, noShowForfeit]
+                  properties:
+                    depositMinor: { type: integer, minimum: 1 }
+                    serviceTotalMinor: { type: integer, minimum: 1 }
+                    currency: { type: string, enum: [MXN, USD] }
+                    freeCancelHours: { type: integer, minimum: 0, maximum: 168 }
+                    noShowForfeit: { type: boolean }
       responses:
-        '201': { description: Cita confirmada en PostgreSQL }
+        '201':
+          {
+            description: Cita confirmada sin anticipo o pendiente en piloto Stripe; incluye enlace de Checkout y testMode para piloto,
+          }
         '200': { description: Resultado idempotente }
         '404': { description: Portal o sucursal no habilitados }
         '409': { description: Conflicto de reserva }

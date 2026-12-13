@@ -121,7 +121,7 @@ describe('Live waiting-room screen and guest surfaces', () => {
     render(<LegacyPublicBooking catalog={catalog} eligibleIds={['branch-one', 'branch-two']} />);
     const branch = screen.getByLabelText('Sucursal');
     expect(within(branch).queryByText('Not eligible')).not.toBeInTheDocument();
-    expect(screen.getByText(/Pago en la barbería/)).toBeInTheDocument();
+    expect(screen.getByText(/La forma de pago se muestra/)).toBeInTheDocument();
     fireEvent.change(branch, { target: { value: 'branch-two' } });
     const service = screen.getByLabelText('Servicio');
     expect(within(service).queryByText(/Haircut/)).not.toBeInTheDocument();
@@ -130,6 +130,58 @@ describe('Live waiting-room screen and guest surfaces', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Consultar horarios' }));
     await screen.findByText('No hay horarios para esta fecha.');
     expect(String(mock.mock.calls[0]?.[0])).toContain('branchId=branch-two');
+  });
+  it('shows the quote for a Stripe test reservation and rejects a redirect to a foreign host', async () => {
+    const depositQuote = {
+      depositMinor: 8750,
+      serviceTotalMinor: 35000,
+      currency: 'MXN',
+      freeCancelHours: 4,
+      noShowForfeit: true,
+      testMode: true,
+    };
+    const slot = {
+      resourceId: 'barber-test',
+      resourceName: 'Test barber',
+      startAt: '2030-01-01T18:00:00Z',
+      endAt: '2030-01-01T18:30:00Z',
+      slotToken: 'synthetic-slot-token',
+      depositQuote,
+    };
+    const mock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(json({ slots: [slot] }))
+      .mockResolvedValueOnce(
+        json({
+          id: 'pending',
+          status: 'pending',
+          testMode: true,
+          checkoutUrl: 'https://example.test/unsafe',
+        }),
+      );
+    render(<LegacyPublicBooking catalog={catalog} eligibleIds={['branch-one']} />);
+    fireEvent.change(screen.getByLabelText('Servicio'), { target: { value: 'service-one' } });
+    fireEvent.change(screen.getByLabelText('Fecha'), { target: { value: '2030-01-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Consultar horarios' }));
+    fireEvent.click(await screen.findByRole('radio'));
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Synthetic guest' } });
+    fireEvent.change(screen.getByLabelText('Teléfono'), { target: { value: '5550001234' } });
+    fireEvent.change(screen.getByLabelText('Correo'), { target: { value: 'guest@example.test' } });
+    expect(screen.getByText('Anticipo · Stripe en modo de prueba')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/Acepto el importe/));
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar a Stripe (prueba)' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No se recibió un enlace de pago válido.',
+    );
+    expect(screen.queryByText('¡Cita confirmada!')).not.toBeInTheDocument();
+    const acceptedDeposit = {
+      depositMinor: 8750,
+      serviceTotalMinor: 35000,
+      currency: 'MXN',
+      freeCancelHours: 4,
+      noShowForfeit: true,
+    };
+    expect(JSON.parse(String(mock.mock.calls[1]?.[1]?.body))).toMatchObject({ acceptedDeposit });
   });
   it('kiosk resets successfully confirmed reservation and does not promise notifications', async () => {
     const slot = {

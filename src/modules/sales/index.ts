@@ -90,3 +90,4 @@ export {
   checkoutMvpAppointment,
   readMvpCash,
 } from './application/mvp-cash-service';
+export { createDepositSale, depositSaleSchema } from './application/deposit-pos-service';

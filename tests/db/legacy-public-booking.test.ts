@@ -11,6 +11,17 @@ import {
 import { createBranchStaffAccount } from '@/modules/iam/application/staff-auth-service';
 import { createBranch } from '@/modules/core';
 import {
+  confirmAppointment,
+  transitionAppointmentStatus,
+} from '@/modules/booking/application/booking-service';
+import {
+  startDepositCheckout,
+  reconcileDepositSession,
+} from '@/modules/booking/application/stripe-deposit-service';
+import { createDepositSale } from '@/modules/sales/application/deposit-pos-service';
+import { captureSalePayment } from '@/modules/sales/application/pos-service';
+import type { DepositCheckoutProvider, DepositSession } from '@/adapters/stripe/deposit-checkout';
+import {
   listLegacyPublicBookingBranches,
   publicAvailability,
   reserveGuest,
@@ -342,6 +353,224 @@ describe.skipIf(!disposable)('Legacy real public booking and queue isolation', (
       });
       resetEnvCacheForTesting();
     }
+  });
+  it('holds a real allocation until a verified deposit and applies the credit exactly once in POS', async () => {
+    const { t, actor } = await provision();
+    const other = await provision();
+    const requestId = createRequestId();
+    const account = 'acct_' + randomUUID().replace(/-/g, '');
+    const sid = 'cs_test_' + randomUUID().replace(/-/g, '');
+    const pi = 'pi_' + randomUUID().replace(/-/g, '');
+    const date = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    const dayOfWeek = new Date(date + 'T00:00:00Z').getUTCDay();
+    await createBranchStaffAccount(
+      pool,
+      actor,
+      {
+        branchId: t.branchId,
+        displayName: 'Synthetic barber',
+        email: randomUUID() + '@example.test',
+        password: 'Test!' + randomUUID(),
+        roleCode: 'barber',
+        chairLabel: 'Test chair',
+        specialization: 'Synthetic services',
+      },
+      requestId,
+    );
+    const resourceId = (await readBookingSetup(pool, actor, t.branchId)).barbers[0]!.id;
+    const hours = [{ dayOfWeek, startTime: '09:00', endTime: '17:00' }];
+    await writeBookingSetup(
+      pool,
+      actor,
+      t.branchId,
+      { action: 'hours', resourceId: null, hours },
+      requestId,
+    );
+    await writeBookingSetup(
+      pool,
+      actor,
+      t.branchId,
+      { action: 'hours', resourceId, hours },
+      requestId,
+    );
+    await writeBookingSetup(
+      pool,
+      actor,
+      t.branchId,
+      { action: 'skills', resourceIds: [resourceId], serviceId: t.serviceId },
+      requestId,
+    );
+    const policy = await getBranchDepositPolicy(pool, actor, t.branchId);
+    await upsertBranchDepositPolicy(
+      pool,
+      actor,
+      { ...policy, branchId: t.branchId, enabled: false },
+      requestId,
+    );
+    const slots = await publicAvailability(
+      pool,
+      t.slug,
+      { serviceId: t.serviceId, date, branchId: t.branchId },
+      null,
+    );
+    const slot = slots[0]!;
+    await pool.query(
+      "INSERT INTO core.stripe_connect_accounts(tenant_id,stripe_account_id,country,livemode,linked_at) VALUES($1,$2,'MX',false,now())",
+      [t.tenantId, account],
+    );
+    await pool.query(
+      'UPDATE booking.deposit_policies SET enabled=true,public_booking_opt_in=false,paid_booking_opt_in=true WHERE tenant_id=$1 AND branch_id=$2',
+      [t.tenantId, t.branchId],
+    );
+    const accepted = {
+      depositMinor: 8750,
+      serviceTotalMinor: 35000,
+      currency: 'MXN' as const,
+      freeCancelHours: policy.freeCancelHours,
+      noShowForfeit: policy.noShowForfeit,
+    };
+    const guest: VerifiedActorContext = {
+      tenantId: actor.tenantId,
+      userId: parseUserId('00000000-0000-4000-8000-000000000001'),
+      branchId: parseBranchId(t.branchId),
+      sessionId: 'guest-booking',
+      role: 'customer',
+      permissions: new Set(['booking.read', 'booking.write']),
+    };
+    const input = {
+      branchId: t.branchId,
+      resourceId,
+      serviceId: t.serviceId,
+      source: 'public' as const,
+      startAt: slot.startAt,
+      endAt: slot.endAt,
+      customerName: 'Synthetic deposit guest',
+      customerEmail: randomUUID() + '@example.test',
+      customerPhone: '5550000123',
+      notifyEmail: false,
+    };
+    const meta = {
+      requestId,
+      publicSlug: t.slug,
+      idempotencyKey: randomUUID(),
+      depositCheckout: { accountId: account, livemode: false, accepted },
+    };
+    const booking = await confirmAppointment(pool, guest, input, meta);
+    expect(booking.body.status).toBe('pending');
+    const oid = booking.body.depositOrderId!;
+    expect(oid).toBeTruthy();
+    await expect(
+      confirmAppointment(pool, guest, input, { ...meta, idempotencyKey: randomUUID() }),
+    ).rejects.toThrow();
+    await expect(
+      transitionAppointmentStatus(pool, actor, booking.body.id, 'confirmed', { requestId }),
+    ).rejects.toThrow();
+    let session: DepositSession;
+    const provider: DepositCheckoutProvider = {
+      livemode: false,
+      create: async (i) => {
+        expect(i.accountId).toBe(account);
+        expect(i.amountMinor).toBe(8750);
+        session = {
+          id: sid,
+          orderId: i.orderId,
+          livemode: false,
+          expiresAt: i.expiresAt,
+          currency: i.currency,
+          amountMinor: i.amountMinor,
+          status: 'open',
+          paymentStatus: 'unpaid',
+          checkoutUrl: 'https://checkout.stripe.com/c/pay/synthetic',
+          paymentIntentId: null,
+          paymentVerified: false,
+          refundedMinor: 0,
+          disputed: false,
+        };
+        return session;
+      },
+      retrieve: async () => session,
+      expire: async () => session,
+    };
+    expect(
+      await startDepositCheckout(pool, t.tenantId, oid, t.slug, provider, requestId),
+    ).toMatchObject({ amountMinor: 8750 });
+    expect(
+      await reconcileDepositSession(pool, t.tenantId, oid, provider, account, sid, requestId),
+    ).toMatchObject({ state: 'open' });
+    session = {
+      ...session!,
+      status: 'complete',
+      paymentStatus: 'paid',
+      checkoutUrl: null,
+      paymentIntentId: pi,
+      paymentVerified: true,
+    };
+    await expect(
+      reconcileDepositSession(pool, other.t.tenantId, oid, provider, account, sid, requestId),
+    ).rejects.toThrow('NOT_FOUND');
+    await expect(
+      reconcileDepositSession(pool, t.tenantId, oid, provider, 'acct_wrong', sid, requestId),
+    ).rejects.toThrow('CONFLICT');
+    const reconcile = () =>
+      reconcileDepositSession(pool, t.tenantId, oid, provider, account, sid, requestId);
+    expect(await reconcile()).toMatchObject({ state: 'paid' });
+    expect(await reconcile()).toMatchObject({ state: 'paid' });
+    expect(
+      (await pool.query('SELECT status FROM booking.appointments WHERE id=$1', [booking.body.id]))
+        .rows[0],
+    ).toMatchObject({ status: 'confirmed' });
+    expect(
+      (
+        await pool.query(
+          "SELECT id FROM finance.journal_entries WHERE tenant_id=$1 AND source_type='booking.deposit.received' AND source_id=$2",
+          [t.tenantId, oid],
+        )
+      ).rowCount,
+    ).toBe(1);
+    await transitionAppointmentStatus(pool, actor, booking.body.id, 'checked_in', { requestId });
+    const sale = await createDepositSale(
+      pool,
+      actor,
+      { appointmentId: booking.body.id, taxRateBps: 1600 },
+      provider,
+      requestId,
+    );
+    expect(sale).toMatchObject({
+      paidMinor: 8750,
+      totalMinor: 35000,
+      remainingMinor: 26250,
+      status: 'open',
+    });
+    expect(
+      await createDepositSale(
+        pool,
+        actor,
+        { appointmentId: booking.body.id, taxRateBps: 1600 },
+        provider,
+        requestId,
+      ),
+    ).toMatchObject({ id: sale.id, replayed: true });
+    expect(
+      (
+        await pool.query(
+          "SELECT id FROM sales.payments WHERE sale_id=$1 AND method='deposit_credit'",
+          [sale.id],
+        )
+      ).rowCount,
+    ).toBe(1);
+    const payment = await captureSalePayment(
+      pool,
+      actor,
+      sale.id,
+      { method: 'transfer', amountMinor: 26250, tipMinor: 0, currency: 'MXN' },
+      { requestId, idempotencyKey: randomUUID(), depositProvider: provider },
+    );
+    expect(payment).toMatchObject({ saleStatus: 'paid', paidMinor: 35000, remainingMinor: 0 });
+    session = { ...session!, refundedMinor: 8750 };
+    expect(await reconcile()).toMatchObject({ state: 'review' });
+    expect(
+      (await pool.query('SELECT paid_minor::text FROM sales.sales WHERE id=$1', [sale.id])).rows[0],
+    ).toMatchObject({ paid_minor: '35000' });
   });
   it('requires real opt-in, only permits configured branch, creates collision-safe appointments and shows anonymous queue', async () => {
     const { t, actor } = await provision();

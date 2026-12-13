@@ -82,7 +82,9 @@ test('owner CRM retention dashboard and draft are accessible on desktop and mobi
   await page.goto('/admin');
   await page.getByRole('button', { name: 'Clientes y CRM', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Fidelización de clientes' });
-  await expect(panel.getByRole('heading', { name: 'Cliente de prueba' })).toBeVisible();
+  await expect(
+    panel.getByRole('heading', { name: 'Cliente de prueba', exact: true }),
+  ).toBeVisible();
   await testInfo.attach('retention-desktop', {
     body: await panel.screenshot(),
     contentType: 'image/png',
@@ -93,7 +95,9 @@ test('owner CRM retention dashboard and draft are accessible on desktop and mobi
   await expect(link).toHaveAttribute('href', /^https:\/\/wa\.me\/525500000001\?text=/);
   await expect(panel.getByRole('button', { name: 'Registrar contacto' })).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(panel.getByRole('heading', { name: 'Cliente de prueba' })).toBeVisible();
+  await expect(
+    panel.getByRole('heading', { name: 'Cliente de prueba', exact: true }),
+  ).toBeVisible();
   const dimensions = await panel.evaluate((e) => ({
     width: e.clientWidth,
     scrollWidth: e.scrollWidth,

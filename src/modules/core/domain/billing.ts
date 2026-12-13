@@ -56,11 +56,15 @@ export interface BillingEventInput {
   readonly periodStart?: string;
   readonly periodEnd?: string;
   readonly cancelAtPeriodEnd?: boolean;
+  readonly providerCreatedAt?: string;
 }
 
 export interface StripeEnvelope {
   readonly id: string;
   readonly type: string;
+  readonly livemode?: boolean;
+  readonly account?: string;
+  readonly created?: number;
   readonly data?: { readonly object?: Record<string, unknown> };
 }
 
@@ -98,7 +102,16 @@ export function parseStripeEnvelope(rawBody: string): StripeEnvelope {
     throw new AppError('VALIDATION_ERROR', { details: [{ issue: 'Malformed provider event.' }] });
   }
   const dataObject = rec(rec(obj.data)?.object);
-  return { id, type, ...(dataObject ? { data: { object: dataObject } } : {}) };
+  return {
+    id,
+    type,
+    ...(typeof obj.livemode === 'boolean' ? { livemode: obj.livemode } : {}),
+    ...(str(obj.account) ? { account: str(obj.account)! } : {}),
+    ...(typeof obj.created === 'number' && Number.isSafeInteger(obj.created) && obj.created > 0
+      ? { created: obj.created }
+      : {}),
+    ...(dataObject ? { data: { object: dataObject } } : {}),
+  };
 }
 
 export type PriceToPlan = (priceId: string | undefined) => SaasPlanCode | undefined;
@@ -133,16 +146,24 @@ export function mapStripeEvent(
   priceToPlan: PriceToPlan,
 ): BillingEventInput | null {
   const o = event.data?.object;
-  if (!o) return null;
+  if (!o || event.account) return null;
+  const created = isoFromUnix(event.created);
+  const timestamp = created ? { providerCreatedAt: created } : {};
 
   switch (event.type) {
     case 'checkout.session.completed': {
       const tenantId = tenantFrom(rec(o.metadata), { tenant_id: o.client_reference_id });
       const providerSubscriptionId = idOf(o.subscription);
-      if (!tenantId || !providerSubscriptionId) return null;
+      if (
+        !tenantId ||
+        !providerSubscriptionId ||
+        (o.mode !== undefined && o.mode !== 'subscription')
+      )
+        return null;
       const providerCustomerId = idOf(o.customer);
       return {
         type: 'linked',
+        ...timestamp,
         tenantId,
         providerSubscriptionId,
         ...(providerCustomerId ? { providerCustomerId } : {}),
@@ -158,22 +179,42 @@ export function mapStripeEvent(
         rec(parentDetails?.metadata),
       );
       const providerCustomerId = idOf(o.customer);
-      const lines = o.lines as { data?: unknown[] } | undefined;
-      const line = rec(lines?.data?.[0]);
-      const period = rec(line?.period);
-      const priceId =
-        idOf(rec(line?.price)?.id) ?? str(rec(rec(line?.pricing)?.price_details)?.price);
-      const plan = event.type === 'invoice.paid' ? priceToPlan(priceId) : undefined;
-      const periodStart = isoFromUnix(period?.start);
-      const periodEnd = isoFromUnix(period?.end);
+      const lines = rec(o.lines);
+      const candidates = Array.isArray(lines?.data)
+        ? lines.data.flatMap((value) => {
+            const line = rec(value);
+            if (!line) return [];
+            const details = rec(rec(line.parent)?.subscription_item_details);
+            if (line.proration === true || details?.proration === true) return [];
+            const priceId =
+              idOf(rec(line.price)?.id) ?? idOf(rec(rec(line.pricing)?.price_details)?.price);
+            const plan = priceToPlan(priceId);
+            const period = rec(line.period);
+            const periodStart = isoFromUnix(period?.start),
+              periodEnd = isoFromUnix(period?.end);
+            return plan && periodStart && periodEnd && periodEnd > periodStart
+              ? [{ plan, periodStart, periodEnd }]
+              : [];
+          })
+        : [];
+      const paid = event.type === 'invoice.paid';
+      // Only a mapped recurring plan with a complete paid billing period can grant access.
+      if (
+        paid &&
+        ((o.status !== undefined && o.status !== 'paid') ||
+          lines?.has_more === true ||
+          candidates.length !== 1)
+      )
+        return null;
+      const line = candidates.length === 1 ? candidates[0] : undefined;
       return {
-        type: event.type === 'invoice.paid' ? 'payment_succeeded' : 'payment_failed',
+        type: paid ? 'payment_succeeded' : 'payment_failed',
+        ...timestamp,
         ...(tenantId ? { tenantId } : {}),
         providerSubscriptionId,
         ...(providerCustomerId ? { providerCustomerId } : {}),
-        ...(event.type === 'invoice.paid' && periodStart ? { periodStart } : {}),
-        ...(event.type === 'invoice.paid' && periodEnd ? { periodEnd } : {}),
-        ...planFields(plan),
+        ...(line ? { periodStart: line.periodStart, periodEnd: line.periodEnd } : {}),
+        ...planFields(paid ? line?.plan : undefined),
       };
     }
     case 'customer.subscription.updated':
@@ -185,20 +226,19 @@ export function mapStripeEvent(
       if (event.type === 'customer.subscription.deleted') {
         return {
           type: 'subscription_canceled',
+          ...timestamp,
           ...(tenantId ? { tenantId } : {}),
           providerSubscriptionId,
           ...(providerCustomerId ? { providerCustomerId } : {}),
         };
       }
-      const item = rec((rec(o.items)?.data as unknown[] | undefined)?.[0]);
-      const plan = priceToPlan(idOf(rec(item?.price)?.id));
       return {
         type: 'subscription_updated',
+        ...timestamp,
         ...(tenantId ? { tenantId } : {}),
         providerSubscriptionId,
         ...(providerCustomerId ? { providerCustomerId } : {}),
         cancelAtPeriodEnd: o.cancel_at_period_end === true,
-        ...planFields(plan),
       };
     }
     default:

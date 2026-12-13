@@ -44,6 +44,7 @@ export interface SubscriptionView {
   readonly cancelAtPeriodEnd: boolean;
   readonly billingProvider: string | null;
   readonly hasProviderSubscription: boolean;
+  readonly pendingCheckout?: { readonly planCode: SaasPlanCode; readonly expiresAt: string };
   readonly maxBranches: number;
   readonly maxStaff: number;
   readonly monthlyPriceMinor: number;
@@ -156,33 +157,30 @@ export async function getTenantSubscription(
       );
       const usage = await queryUsage(client, actor.tenantId);
       const row = subRes.rows[0];
-      if (!row) {
-        // Legacy tenant without a row: behaves as a fresh trial on the entry plan.
-        const def = SAAS_PLAN_CATALOG.starter;
-        const now = new Date();
-        return toView(
-          {
-            tenant_id: actor.tenantId,
-            plan_code: def.code,
-            status: 'trialing',
-            effective_status: 'trialing',
-            max_branches: def.maxBranches,
-            max_staff: def.maxStaff,
-            monthly_price_minor: String(def.monthlyPriceMinor),
-            currency: def.currency,
-            current_period_start: now,
-            current_period_end: new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000),
-            retention_until: null,
-            suspended_reason: null,
-            cancel_at_period_end: false,
-            billing_provider: null,
-            provider_subscription_id: null,
-            manual_valid_until: null,
-          },
-          usage,
-        );
-      }
-      return toView(row, usage);
+      if (!row) throw new AppError('NOT_FOUND');
+      const view = toView(row, usage);
+      if (view.hasProviderSubscription || row.manual_valid_until) return view;
+      const schema = (
+        await client.query<{ present: boolean }>(
+          "SELECT to_regclass('core.billing_checkout_intents') IS NOT NULL AS present",
+        )
+      ).rows[0]?.present;
+      if (!schema) return view;
+      const pending = (
+        await client.query<{ plan_code: SaasPlanCode; expires_at: Date }>(
+          "SELECT plan_code,expires_at FROM core.billing_checkout_intents WHERE tenant_id=$1 AND state='pending'",
+          [actor.tenantId],
+        )
+      ).rows[0];
+      return pending
+        ? {
+            ...view,
+            pendingCheckout: {
+              planCode: pending.plan_code,
+              expiresAt: pending.expires_at.toISOString(),
+            },
+          }
+        : view;
     },
   );
 }

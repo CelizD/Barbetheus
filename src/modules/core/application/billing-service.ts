@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
   withTenantTransaction,
@@ -37,7 +37,10 @@ export function priceToPlanFrom(
 ): PriceToPlan {
   return (priceId) => {
     if (!priceId) return undefined;
-    return (Object.keys(priceIds) as SaasPlanCode[]).find((code) => priceIds[code] === priceId);
+    const matches = (Object.keys(priceIds) as SaasPlanCode[]).filter(
+      (code) => priceIds[code] === priceId,
+    );
+    return matches.length === 1 ? matches[0] : undefined;
   };
 }
 
@@ -54,6 +57,8 @@ export async function ingestStripeWebhook(
     readonly webhookSecret: string;
     readonly priceToPlan: PriceToPlan;
     readonly nowSeconds?: number;
+    readonly expectedLivemode?: boolean;
+    readonly requireProviderEnvelope?: boolean;
   },
 ): Promise<{ readonly outcome: string }> {
   const valid = verifyStripeSignature({
@@ -66,6 +71,14 @@ export async function ingestStripeWebhook(
     throw new AppError('UNAUTHORIZED');
   }
   const envelope = parseStripeEnvelope(params.rawBody);
+  if (
+    envelope.account ||
+    (params.expectedLivemode !== undefined &&
+      envelope.livemode !== undefined &&
+      envelope.livemode !== params.expectedLivemode) ||
+    (params.requireProviderEnvelope && (envelope.livemode === undefined || !envelope.created))
+  )
+    return { outcome: 'ignored_provider_context' };
   const mapped = mapStripeEvent(envelope, params.priceToPlan);
   if (!mapped) {
     return { outcome: 'ignored_type' };
@@ -84,6 +97,7 @@ async function stripePost(
   config: StripeConfig,
   path: string,
   form: Record<string, string>,
+  idempotencyKey?: string,
 ): Promise<Record<string, unknown>> {
   const doFetch = config.fetchImpl ?? fetch;
   const res = await doFetch(`https://api.stripe.com/v1/${path}`, {
@@ -91,9 +105,12 @@ async function stripePost(
     headers: {
       authorization: `Bearer ${config.secretKey}`,
       'content-type': 'application/x-www-form-urlencoded',
+      ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
     },
     body: new URLSearchParams(form).toString(),
     redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
   });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
@@ -105,6 +122,21 @@ async function stripePost(
   return json;
 }
 
+function validStripeUrl(value: string | null, host: string): value is string {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      url.hostname === host &&
+      !url.username &&
+      !url.password &&
+      !url.port
+    );
+  } catch {
+    return false;
+  }
+}
 async function readLink(
   pool: Pool,
   actor: VerifiedActorContext,
@@ -139,6 +171,97 @@ async function readLink(
   );
 }
 
+type CheckoutIntent = {
+  id: string;
+  plan_code: SaasPlanCode;
+  price_id: string;
+  customer_id: string | null;
+  expires_at: Date;
+  stripe_session_id: string | null;
+};
+const saasCheckoutSchema = z.object({
+  id: z.string().regex(/^cs_(test|live)_[A-Za-z0-9_]+$/),
+  object: z.literal('checkout.session'),
+  mode: z.literal('subscription'),
+  livemode: z.boolean(),
+  status: z.enum(['open', 'complete', 'expired']),
+  payment_status: z.enum(['paid', 'unpaid', 'no_payment_required']),
+  client_reference_id: z.string().uuid(),
+  metadata: z.object({ tenant_id: z.string().uuid(), bt_billing_intent: z.string().uuid() }),
+  expires_at: z.number().int(),
+  subscription: z.string().nullable(),
+  url: z.string().nullable(),
+});
+async function readOrCreateIntent(
+  c: PoolClient,
+  actor: VerifiedActorContext,
+  input: z.infer<typeof checkoutSchema>,
+  priceId: string,
+) {
+  const sub = (
+    await c.query<{
+      provider_subscription_id: string | null;
+      provider_customer_id: string | null;
+      purged_at: Date | null;
+      manual_valid_until: Date | null;
+    }>(
+      'SELECT provider_subscription_id,provider_customer_id,purged_at,manual_valid_until FROM core.saas_subscriptions WHERE tenant_id=$1 FOR UPDATE',
+      [actor.tenantId],
+    )
+  ).rows[0];
+  if (!sub || sub.purged_at || sub.manual_valid_until || sub.provider_subscription_id)
+    throw new AppError('CONFLICT');
+  const prior = (
+    await c.query<CheckoutIntent>(
+      "SELECT * FROM core.billing_checkout_intents WHERE tenant_id=$1 AND state='pending'",
+      [actor.tenantId],
+    )
+  ).rows[0];
+  if (prior) return prior;
+  const row = (
+    await c.query<CheckoutIntent>(
+      "INSERT INTO core.billing_checkout_intents(tenant_id,plan_code,price_id,customer_id,expires_at) VALUES($1,$2,$3,$4,date_trunc('second',now())+interval '45 minutes') RETURNING *",
+      [actor.tenantId, input.planCode, priceId, sub.provider_customer_id],
+    )
+  ).rows[0];
+  if (!row) throw new AppError('INTERNAL_ERROR');
+  return row;
+}
+function verifySaasCheckout(
+  value: unknown,
+  actor: VerifiedActorContext,
+  intent: CheckoutIntent,
+  config: StripeConfig,
+) {
+  const parsed = saasCheckoutSchema.safeParse(value);
+  if (!parsed.success) throw new AppError('SERVICE_UNAVAILABLE');
+  const s = parsed.data;
+  if (
+    s.livemode !== /^(?:sk|rk)_live_/.test(config.secretKey) ||
+    !s.id.startsWith(s.livemode ? 'cs_live_' : 'cs_test_') ||
+    s.client_reference_id !== actor.tenantId ||
+    s.metadata.tenant_id !== actor.tenantId ||
+    s.metadata.bt_billing_intent !== intent.id ||
+    s.expires_at !== Math.floor(intent.expires_at.getTime() / 1000) ||
+    (intent.stripe_session_id && s.id !== intent.stripe_session_id)
+  )
+    throw new AppError('SERVICE_UNAVAILABLE');
+  return s;
+}
+async function retrieveSaasCheckout(config: StripeConfig, id: string) {
+  if (!/^cs_(test|live)_[A-Za-z0-9_]+$/.test(id)) throw new AppError('SERVICE_UNAVAILABLE');
+  const res = await (config.fetchImpl ?? fetch)(
+    'https://api.stripe.com/v1/checkout/sessions/' + id,
+    {
+      headers: { authorization: 'Bearer ' + config.secretKey },
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+    },
+  );
+  if (!res.ok) throw new AppError('SERVICE_UNAVAILABLE');
+  return res.json() as Promise<unknown>;
+}
 /**
  * Creates a hosted Stripe Checkout session for a plan. The tenant id travels as metadata we
  * control; limits/prices are NEVER taken from the client, only the plan code.
@@ -158,37 +281,94 @@ export async function createCheckoutSession(
       details: [{ issue: 'Billing is not configured for this plan.' }],
     });
   }
-  const link = await readLink(pool, actor);
-  if (link.purged) {
+  const ctx = { tenantId: actor.tenantId, userId: actor.userId };
+  let intent = await withTenantTransaction(pool, ctx, (c) =>
+    readOrCreateIntent(c, actor, input, priceId),
+  );
+  let session: z.infer<typeof saasCheckoutSchema> | null = null;
+  if (intent.stripe_session_id) {
+    session = verifySaasCheckout(
+      await retrieveSaasCheckout(config, intent.stripe_session_id),
+      actor,
+      intent,
+      config,
+    );
+    // An explicit provider-expired unpaid session is the only safe way to permit another attempt.
+    if (
+      session.status === 'expired' &&
+      session.payment_status === 'unpaid' &&
+      session.subscription === null
+    ) {
+      const expired = intent.id;
+      intent = await withTenantTransaction(pool, ctx, async (c) => {
+        await c.query(
+          'SELECT tenant_id FROM core.saas_subscriptions WHERE tenant_id=$1 FOR UPDATE',
+          [actor.tenantId],
+        );
+        await c.query(
+          "UPDATE core.billing_checkout_intents SET state='expired' WHERE tenant_id=$1 AND id=$2 AND state='pending'",
+          [actor.tenantId, expired],
+        );
+        return readOrCreateIntent(c, actor, input, priceId);
+      });
+      session = null;
+    }
+  }
+  if (intent.plan_code !== input.planCode || intent.price_id !== priceId)
     throw new AppError('CONFLICT', {
       details: [
-        { issue: 'This account was purged after its retention window and cannot be reactivated.' },
+        {
+          issue:
+            'Another Checkout is pending. Finish it or wait for Stripe to confirm its expiration.',
+        },
       ],
     });
+  if (!session) {
+    if (intent.expires_at.getTime() - Date.now() < 30 * 60_000)
+      throw new AppError('CONFLICT', {
+        details: [
+          {
+            issue: 'The original checkout requires provider recovery. No new checkout was created.',
+          },
+        ],
+      });
+    const form: Record<string, string> = {
+      mode: 'subscription',
+      'line_items[0][price]': intent.price_id,
+      'line_items[0][quantity]': '1',
+      client_reference_id: actor.tenantId,
+      'metadata[tenant_id]': actor.tenantId,
+      'metadata[bt_billing_intent]': intent.id,
+      'subscription_data[metadata][tenant_id]': actor.tenantId,
+      expires_at: String(Math.floor(intent.expires_at.getTime() / 1000)),
+      success_url: config.appUrl + '/dashboard?billing=success',
+      cancel_url: config.appUrl + '/dashboard?billing=cancelled',
+    };
+    if (intent.customer_id) form.customer = intent.customer_id;
+    session = verifySaasCheckout(
+      await stripePost(config, 'checkout/sessions', form, 'bt-billing-' + intent.id),
+      actor,
+      intent,
+      config,
+    );
+    const sid = session.id;
+    await withTenantTransaction(pool, ctx, (c) =>
+      c.query(
+        "UPDATE core.billing_checkout_intents SET stripe_session_id=$2 WHERE id=$1 AND tenant_id=$3 AND state='pending' AND (stripe_session_id IS NULL OR stripe_session_id=$2)",
+        [intent.id, sid, actor.tenantId],
+      ),
+    );
   }
-  if (link.hasSubscription && link.status !== 'canceled') {
+  const url = session.url;
+  if (
+    session.status !== 'open' ||
+    session.payment_status !== 'unpaid' ||
+    session.subscription !== null ||
+    !validStripeUrl(url, 'checkout.stripe.com')
+  )
     throw new AppError('CONFLICT', {
-      details: [{ issue: 'A billed subscription already exists; use the billing portal.' }],
+      details: [{ issue: 'Checkout is no longer payable. Wait for provider confirmation.' }],
     });
-  }
-  const form: Record<string, string> = {
-    mode: 'subscription',
-    'line_items[0][price]': priceId,
-    'line_items[0][quantity]': '1',
-    client_reference_id: actor.tenantId,
-    'metadata[tenant_id]': actor.tenantId,
-    'subscription_data[metadata][tenant_id]': actor.tenantId,
-    success_url: `${config.appUrl}/dashboard?billing=success`,
-    cancel_url: `${config.appUrl}/dashboard?billing=cancelled`,
-  };
-  if (link.customerId) form.customer = link.customerId;
-  const session = await stripePost(config, 'checkout/sessions', form);
-  const url = typeof session.url === 'string' ? session.url : null;
-  if (!url || !url.startsWith('https://')) {
-    throw new AppError('SERVICE_UNAVAILABLE', {
-      details: [{ issue: 'Invalid provider response.' }],
-    });
-  }
   await withTenantTransaction(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
@@ -228,12 +408,147 @@ export async function createPortalSession(
     return_url: `${config.appUrl}/dashboard`,
   });
   const url = typeof session.url === 'string' ? session.url : null;
-  if (!url || !url.startsWith('https://')) {
+  if (!validStripeUrl(url, 'billing.stripe.com')) {
     throw new AppError('SERVICE_UNAVAILABLE', {
       details: [{ issue: 'Invalid provider response.' }],
     });
   }
   return { url };
+}
+
+/** Read-only recovery for missed Stripe Billing events. The tenant/subscription/customer binding
+ * comes from the database; only a verified provider invoice can submit a payment transition. */
+export async function reconcileStripeSubscriptions(pool: Pool, config: StripeConfig, limit = 10) {
+  const due = await withUnscopedAppTransaction(
+    pool,
+    async (c) =>
+      (
+        await c.query<{ tenant_id: string; subscription_id: string; customer_id: string | null }>(
+          'SELECT * FROM core.claim_due_stripe_subscriptions($1)',
+          [Math.max(1, Math.min(10, limit))],
+        )
+      ).rows,
+  );
+  const live = /^(?:sk|rk)_live_/.test(config.secretKey);
+  const mapping = priceToPlanFrom(config.priceIds);
+  const results = await Promise.allSettled(
+    due.map(async (row) => {
+      if (!/^sub_[A-Za-z0-9_]+$/.test(row.subscription_id))
+        throw new AppError('SERVICE_UNAVAILABLE');
+      const r = await (config.fetchImpl ?? fetch)(
+        'https://api.stripe.com/v1/subscriptions/' +
+          row.subscription_id +
+          '?expand%5B%5D=latest_invoice',
+        {
+          headers: { authorization: 'Bearer ' + config.secretKey },
+          cache: 'no-store',
+          redirect: 'error',
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+      if (!r.ok) throw new AppError('SERVICE_UNAVAILABLE');
+      const parsed = z
+        .object({
+          id: z.string(),
+          object: z.literal('subscription'),
+          livemode: z.boolean(),
+          customer: z.string(),
+          status: z.string(),
+          metadata: z.record(z.string(), z.string()),
+          latest_invoice: z.unknown(),
+          canceled_at: z.number().nullable().optional(),
+        })
+        .safeParse(await r.json());
+      if (!parsed.success) throw new AppError('SERVICE_UNAVAILABLE');
+      const sub = parsed.data;
+      if (
+        sub.id !== row.subscription_id ||
+        sub.livemode !== live ||
+        (row.customer_id && sub.customer !== row.customer_id) ||
+        sub.metadata.tenant_id !== row.tenant_id
+      )
+        throw new AppError('CONFLICT');
+      let eventId: string;
+      let mapped;
+      if (sub.status === 'canceled' || sub.status === 'incomplete_expired') {
+        if (!sub.canceled_at) return 'ignored';
+        eventId = 'reconcile-sub-' + sub.id + '-' + sub.canceled_at;
+        mapped = mapStripeEvent(
+          {
+            id: eventId,
+            type: 'customer.subscription.deleted',
+            created: sub.canceled_at,
+            data: { object: sub },
+          },
+          mapping,
+        );
+      } else {
+        const invoice = z
+          .object({
+            id: z.string().regex(/^in_[A-Za-z0-9_]+$/),
+            object: z.literal('invoice'),
+            livemode: z.boolean(),
+            customer: z.string(),
+            status: z.string(),
+            attempted: z.boolean().optional(),
+            status_transitions: z.object({ paid_at: z.number().nullable() }).optional(),
+          })
+          .passthrough()
+          .safeParse(sub.latest_invoice);
+        if (!invoice.success) return 'ignored';
+        const v = invoice.data;
+        if (v.customer !== sub.customer || v.livemode !== live) throw new AppError('CONFLICT');
+        const paid = v.status === 'paid';
+        if (
+          !paid &&
+          !(
+            v.status === 'open' &&
+            v.attempted === true &&
+            ['past_due', 'unpaid'].includes(sub.status)
+          )
+        )
+          return 'ignored';
+        if (paid && !v.status_transitions?.paid_at) return 'ignored';
+        eventId = 'reconcile-invoice-' + v.id + (paid ? '-paid' : '-failed');
+        mapped = mapStripeEvent(
+          {
+            id: eventId,
+            type: paid ? 'invoice.paid' : 'invoice.payment_failed',
+            ...(paid ? { created: v.status_transitions!.paid_at! } : {}),
+            data: { object: v },
+          },
+          mapping,
+        );
+        if (!mapped?.periodEnd || mapped.providerSubscriptionId !== sub.id) return 'ignored';
+      }
+      if (!mapped || mapped.providerSubscriptionId !== row.subscription_id) return 'ignored';
+      return withUnscopedAppTransaction(
+        pool,
+        async (c) =>
+          (
+            await c.query<{ outcome: string }>(
+              'SELECT core.billing_apply_event($1,$2,$3::jsonb) AS outcome',
+              [
+                'stripe',
+                eventId,
+                JSON.stringify({
+                  ...mapped,
+                  tenantId: row.tenant_id,
+                  providerCustomerId: sub.customer,
+                }),
+              ],
+            )
+          ).rows[0]?.outcome ?? 'unknown',
+      );
+    }),
+  );
+  return {
+    checked: due.length,
+    applied: results.filter(
+      (r) => r.status === 'fulfilled' && ['applied', 'linked', 'updated'].includes(r.value),
+    ).length,
+    failed: results.filter((r) => r.status === 'rejected').length,
+  };
 }
 
 /** Cron: persists time-based transitions (expired trials, overdue payments, scheduled cancels). */

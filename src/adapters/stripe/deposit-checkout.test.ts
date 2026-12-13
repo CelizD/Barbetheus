@@ -48,9 +48,16 @@ const complete = {
   url: null,
   payment_intent: pi,
 };
-function setup(value: unknown, status = 200) {
+function setup(
+  value: unknown,
+  status = 200,
+  refundData: unknown = { object: 'list', has_more: false, data: [] },
+) {
   const fetchImpl = vi.fn<typeof fetch>(
-    async () => new Response(JSON.stringify(value), { status }),
+    async (url) =>
+      new Response(JSON.stringify(String(url).includes('/refunds?') ? refundData : value), {
+        status,
+      }),
   );
   const provider = createDepositCheckoutProvider({
     secretKey: 'synthetic-test-only',
@@ -131,18 +138,148 @@ describe('Stripe Connect deposit checkout', () => {
       ).toMatchObject({ paymentVerified: false });
     }
     expect(
-      await setup({
-        ...complete,
-        payment_intent: {
-          ...pi,
-          latest_charge: { ...pi.latest_charge, amount_refunded: 100, disputed: true },
+      await setup(
+        {
+          ...complete,
+          payment_intent: {
+            ...pi,
+            latest_charge: { ...pi.latest_charge, amount_refunded: 100, disputed: true },
+          },
         },
-      }).provider.retrieve(account, id),
+        200,
+        {
+          object: 'list',
+          has_more: false,
+          data: [
+            {
+              id: 're_External',
+              object: 'refund',
+              payment_intent: pi.id,
+              amount: 100,
+              currency: 'mxn',
+              status: 'succeeded',
+            },
+          ],
+        },
+      ).provider.retrieve(account, id),
     ).toMatchObject({ paymentVerified: true, refundedMinor: 100, disputed: true });
     expect(
       await setup({ ...open, status: 'expired', url: null }).provider.expire(account, id),
     ).toMatchObject({ status: 'expired' });
     await expect(provider.expire(account, id)).rejects.toThrow('SERVICE_UNAVAILABLE');
+  });
+  it('does not treat a pending or mismatched refund as returned money', async () => {
+    const refund = {
+      id: 're_External',
+      object: 'refund',
+      payment_intent: pi.id,
+      amount: 8750,
+      currency: 'mxn',
+      status: 'pending',
+    };
+    const snapshot = {
+      ...complete,
+      payment_intent: { ...pi, latest_charge: { ...pi.latest_charge, amount_refunded: 8750 } },
+    };
+    const list = (data: unknown[]) => ({ object: 'list', has_more: false, data });
+    expect(await setup(snapshot, 200, list([refund])).provider.retrieve(account, id)).toMatchObject(
+      { refundedMinor: 0, refundPending: true },
+    );
+    expect(
+      await setup(snapshot, 200, list([{ ...refund, status: 'succeeded' }])).provider.retrieve(
+        account,
+        id,
+      ),
+    ).toMatchObject({ refundedMinor: 8750, refundPending: false });
+    await expect(
+      setup(snapshot, 200, list([{ ...refund, payment_intent: 'pi_Other' }])).provider.retrieve(
+        account,
+        id,
+      ),
+    ).rejects.toThrow('SERVICE_UNAVAILABLE');
+    await expect(
+      setup(complete, 200, { object: 'list', has_more: true, data: [] }).provider.retrieve(
+        account,
+        id,
+      ),
+    ).rejects.toThrow('SERVICE_UNAVAILABLE');
+    await expect(
+      setup(complete, 200, list([{ ...refund, status: 'succeeded' }])).provider.retrieve(
+        account,
+        id,
+      ),
+    ).rejects.toThrow('SERVICE_UNAVAILABLE');
+  });
+  it('finds only the original Checkout and never creates another when lookup is uncertain', async () => {
+    const item = { id, client_reference_id: orderId, metadata };
+    const list = (data: unknown[], has_more = false) => ({ object: 'list', has_more, data });
+    const { provider, fetchImpl } = setup(
+      list([item, { id: 'cs_test_Other', metadata: {}, client_reference_id: null }]),
+    );
+    expect(await provider.findCheckout(account, orderId, expiry - 2700, expiry)).toBe(id);
+    expect(fetchImpl.mock.calls[0]![1]?.headers).toMatchObject({ 'Stripe-Account': account });
+    expect(
+      await setup(list([])).provider.findCheckout(account, orderId, expiry - 2700, expiry),
+    ).toBeNull();
+    await expect(
+      setup(list([item, { ...item, id: 'cs_test_Second' }])).provider.findCheckout(
+        account,
+        orderId,
+        expiry - 2700,
+        expiry,
+      ),
+    ).rejects.toThrow('CONFLICT');
+    await expect(
+      setup(list([], true)).provider.findCheckout(account, orderId, expiry - 2700, expiry),
+    ).rejects.toThrow('SERVICE_UNAVAILABLE');
+    await expect(provider.findCheckout(account, orderId, expiry, expiry)).rejects.toThrow(
+      'VALIDATION_ERROR',
+    );
+    const paged = setup(list([item], true));
+    paged.fetchImpl
+      .mockResolvedValueOnce(new Response(JSON.stringify(list([{ id: 'cs_test_Other' }], true))))
+      .mockResolvedValueOnce(new Response(JSON.stringify(list([item]))));
+    expect(await paged.provider.findCheckout(account, orderId, expiry - 2700, expiry)).toBe(id);
+  });
+  it('requests a single full test-only refund using the persisted identity', async () => {
+    const requestId = '33333333-3333-4333-8333-333333333333';
+    const refund = {
+      id: 're_Test',
+      object: 'refund',
+      payment_intent: pi.id,
+      amount: 8750,
+      currency: 'mxn',
+      status: 'pending',
+      metadata: { bt_deposit_order: orderId, bt_refund_request: requestId },
+    };
+    const { provider, fetchImpl } = setup(refund);
+    const req = {
+      accountId: account,
+      orderId,
+      requestId,
+      paymentIntentId: pi.id,
+      amountMinor: 8750,
+      currency: 'MXN' as const,
+    };
+    expect(await provider.refundFull(req)).toEqual({ id: 're_Test', status: 'pending' });
+    expect(fetchImpl.mock.calls[0]![1]?.headers).toMatchObject({
+      'Stripe-Account': account,
+      'Idempotency-Key': 'bt-refund-' + requestId,
+    });
+    expect((fetchImpl.mock.calls[0]![1]?.body as URLSearchParams).get('amount')).toBe('8750');
+    await expect(provider.refundFull({ ...req, amountMinor: 0 })).rejects.toThrow(
+      'VALIDATION_ERROR',
+    );
+    await expect(setup({ ...refund, amount: 1 }).provider.refundFull(req)).rejects.toThrow(
+      'SERVICE_UNAVAILABLE',
+    );
+    const live = createDepositCheckoutProvider({
+      secretKey: 'synthetic',
+      appUrl: 'https://example.test',
+      livemode: true,
+      fetchImpl,
+    });
+    await expect(live.refundFull(req)).rejects.toThrow('VALIDATION_ERROR');
   });
   it('rejects wrong account response, unsafe checkout URL, wrong mode and provider errors', async () => {
     for (const response of [

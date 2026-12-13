@@ -1,5 +1,7 @@
 import { getAppPostgresPool } from '@/adapters/postgres/client';
 import { createResendMessagingAdapter } from '@/adapters/resend/client';
+import { depositProviderFromEnv } from '@/adapters/stripe/deposit-checkout';
+import { reconcileDueDeposits } from '@/modules/booking';
 import { createWhatsAppCloudAdapter } from '@/adapters/whatsapp/client';
 import { deliverDueWebhooks, dispatchDueOutbox } from '@/modules/messaging';
 import { getServerEnv } from '@/shared/config/env';
@@ -39,10 +41,24 @@ async function handleCronDispatch(request: Request) {
 
     const webhooks = mvpOnly ? null : await deliverDueWebhooks(pool, { requestId });
 
+    // Independent, bounded daily fallback. A provider outage must not prevent message dispatch.
+    let depositRecovery:
+      | { checked: number; reconciled: number; needsReview: number; failed: number }
+      | { unavailable: true }
+      | null = null;
+    if (!mvpOnly && env.STRIPE_CONNECT_SECRET_KEY && env.STRIPE_CONNECT_WEBHOOK_SECRET) {
+      try {
+        const provider = depositProviderFromEnv();
+        if (provider) depositRecovery = await reconcileDueDeposits(pool, provider, requestId, 2);
+      } catch {
+        depositRecovery = { unavailable: true };
+      }
+    }
     return jsonSuccess(
       {
         ...summary,
         webhooks,
+        depositRecovery,
         emailConfigured: Boolean(env.RESEND_API_KEY && env.RESEND_FROM_EMAIL),
         whatsappConfigured:
           !mvpOnly && Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID),

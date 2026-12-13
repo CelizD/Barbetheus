@@ -1594,6 +1594,61 @@ paths:
         '403': { description: Requiere propietario con MFA }
         '422': { description: Solicitud inválida }
         '503': { description: Proveedor no habilitado por la plataforma }
+  /bookings/deposit-recovery:
+    post:
+      operationId: reconcileOwnerDeposit
+      summary: Verificar un anticipo con su cuenta Stripe y Checkout original (propietario con MFA)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [appointmentId]
+              properties:
+                appointmentId: { type: string, format: uuid }
+      responses:
+        '200': { description: Estado conciliado o sesión que requiere revisión }
+        '403': { description: No autorizado }
+        '503': { description: Stripe no disponible }
+  /bookings/deposit-refund:
+    post:
+      operationId: requestTestDepositRefund
+      summary: Solicitar devolución íntegra de un anticipo de prueba no aplicado; requiere MFA y reautenticación
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [appointmentId, reason, confirmed]
+              properties:
+                appointmentId: { type: string, format: uuid }
+                reason: { type: string, enum: [customer_request, shop_cancellation, duplicate] }
+                confirmed: { type: boolean, const: true }
+      responses:
+        '200': { description: Estado verificado; review no confirma devolución }
+        '403': { description: No autorizado }
+        '409': { description: Conflicto o devolución no elegible }
+        '503': { description: Proveedor no disponible }
+  /cron/deposit-reconciliation:
+    get:
+      operationId: reconcileDepositCron
+      summary: Conciliar lote acotado de anticipos por proveedor; protegido por CRON_SECRET
+      responses:
+        '200': { description: Contadores checked, reconciled, needsReview y failed }
+        '401': { description: Cron no autorizado }
+        '503': { description: Proveedor no habilitado }
+    post:
+      operationId: reconcileDepositCronPost
+      summary: Igual que GET
+      responses:
+        '200': { description: Contadores del lote }
+        '401': { description: Cron no autorizado }
   /bookings/deposit-policy:
     get:
       operationId: getBranchDepositPolicy
@@ -2158,7 +2213,7 @@ paths:
   /cron/billing-lifecycle:
     get:
       operationId: billingLifecycleCron
-      summary: Solo perfil legacy. Persistir transiciones por tiempo (trial vencido, gracia vencida, cancelación al fin del periodo), encolar recordatorios enviar los avisos de cobranza al propietario y purgar datos personales de tenants con retención vencida (solo si TENANT_PURGE_ENABLED=true; si no, dry run); protegido por CRON_SECRET
+      summary: Solo perfil legacy. Conciliar renovaciones con Stripe y persistir transiciones por tiempo (trial vencido, gracia vencida, cancelación al fin del periodo), encolar recordatorios enviar los avisos de cobranza al propietario y purgar datos personales de tenants con retención vencida (solo si TENANT_PURGE_ENABLED=true; si no, dry run); protegido por CRON_SECRET
       tags:
         - Subscriptions
       responses:

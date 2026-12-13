@@ -74,6 +74,78 @@ describe('mapStripeEvent', () => {
     });
   });
 
+  it('accepts modern Stripe recurring invoice lines, rejects unknown and ambiguous paid plans', () => {
+    const line = {
+      pricing: { price_details: { price: 'price_g' } },
+      period: { start: 1700000000, end: 1702592000 },
+      parent: { subscription_item_details: { proration: false } },
+    };
+    const object = {
+      status: 'paid',
+      customer: 'cus_1',
+      parent: { subscription_details: { subscription: 'sub_1', metadata: { tenant_id: tenant } } },
+      lines: {
+        data: [{ ...line, parent: { subscription_item_details: { proration: true } } }, line],
+        has_more: false,
+      },
+    };
+    expect(mapStripeEvent(env('invoice.paid', object), priceToPlan)).toMatchObject({
+      type: 'payment_succeeded',
+      planCode: 'growth',
+      providerSubscriptionId: 'sub_1',
+      periodEnd: new Date(1702592000 * 1000).toISOString(),
+    });
+    expect(
+      mapStripeEvent(
+        env('invoice.paid', { ...object, lines: { data: [line, line] } }),
+        priceToPlan,
+      ),
+    ).toBeNull();
+    expect(
+      mapStripeEvent(
+        env('invoice.paid', {
+          ...object,
+          lines: { data: [{ ...line, pricing: { price_details: { price: 'unknown' } } }] },
+        }),
+        priceToPlan,
+      ),
+    ).toBeNull();
+    expect(
+      mapStripeEvent(env('invoice.paid', { ...object, status: 'open' }), priceToPlan),
+    ).toBeNull();
+    expect(
+      mapStripeEvent(
+        env('invoice.paid', { ...object, lines: { data: [line], has_more: true } }),
+        priceToPlan,
+      ),
+    ).toBeNull();
+    expect(
+      mapStripeEvent({ ...env('invoice.paid', object), account: 'acct_other' }, priceToPlan),
+    ).toBeNull();
+    const timestamp = 1702592000;
+    const parsed = parseStripeEnvelope(
+      JSON.stringify({
+        id: 'evt_x',
+        type: 'invoice.paid',
+        created: timestamp,
+        livemode: true,
+        data: { object },
+      }),
+    );
+    expect(mapStripeEvent(parsed, priceToPlan)).toMatchObject({
+      providerCreatedAt: new Date(timestamp * 1000).toISOString(),
+    });
+    expect(
+      mapStripeEvent(
+        env('customer.subscription.updated', {
+          id: 'sub_1',
+          items: { data: [{ price: { id: 'price_g' } }] },
+          cancel_at_period_end: true,
+        }),
+        priceToPlan,
+      ),
+    ).not.toHaveProperty('planCode');
+  });
   it('ignores a malformed tenant id and unknown event types', () => {
     const mapped = mapStripeEvent(
       env('invoice.payment_failed', {

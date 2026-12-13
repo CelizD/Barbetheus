@@ -15,9 +15,7 @@ import {
 import { resetEnvCacheForTesting } from '@/shared/config/env';
 import { parseBranchId, parseTenantId, parseUserId } from '@/shared/kernel/ids';
 
-const TEST_DB_URL =
-  process.env.DATABASE_URL ||
-  'postgresql://barbetheus:barbetheus_local@127.0.0.1:5432/barbetheus_local';
+const TEST_DB_URL = process.env.DATABASE_URL;
 
 const INVENTORY_TABLES = [
   'inventory.suppliers',
@@ -33,6 +31,7 @@ describe('Phase 09 T-INV / T-DB / T-RLS / T-API: Immutable Movements, Negative S
 
   const tenantId = parseTenantId(randomUUID());
   const managerId = parseUserId(randomUUID());
+  const managerBId = parseUserId(randomUUID());
   const managerRoleId = randomUUID();
   const branchA = parseBranchId(randomUUID());
   const branchB = parseBranchId(randomUUID());
@@ -41,8 +40,16 @@ describe('Phase 09 T-INV / T-DB / T-RLS / T-API: Immutable Movements, Negative S
   const supplierId = randomUUID();
   const stockItemId = randomUUID();
   const token = generateOpaqueSessionToken();
+  const tokenB = generateOpaqueSessionToken();
 
   beforeAll(async () => {
+    if (!TEST_DB_URL) throw new Error('DATABASE_URL must identify an isolated test database.');
+    const connection = new URL(TEST_DB_URL);
+    if (
+      !['127.0.0.1', 'localhost', '[::1]'].includes(connection.hostname) ||
+      !/_(ci|test|local)$/.test(connection.pathname)
+    )
+      throw new Error('Inventory tests require an isolated local database.');
     process.env.DATABASE_URL = TEST_DB_URL;
     resetEnvCacheForTesting();
 
@@ -55,8 +62,8 @@ describe('Phase 09 T-INV / T-DB / T-RLS / T-API: Immutable Movements, Negative S
       `inv-${suffix}`,
     ]);
     await pool.query(
-      `INSERT INTO iam.users_profile (id, display_name) VALUES ($1, 'Manager Inv')`,
-      [managerId],
+      `INSERT INTO iam.users_profile (id, display_name) VALUES ($1, 'Manager A test'), ($2, 'Manager B test')`,
+      [managerId, managerBId],
     );
     await pool.query(
       `INSERT INTO iam.roles (id, tenant_id, code, name, is_system) VALUES ($1, $2, 'manager', 'Gerente', true)`,
@@ -69,8 +76,8 @@ describe('Phase 09 T-INV / T-DB / T-RLS / T-API: Immutable Movements, Negative S
       );
     }
     await pool.query(
-      `INSERT INTO iam.memberships (tenant_id, user_id, role_id, status) VALUES ($1, $2, $3, 'active')`,
-      [tenantId, managerId, managerRoleId],
+      `INSERT INTO iam.memberships (tenant_id, user_id, role_id, status) VALUES ($1, $2, $3, 'active'), ($1, $4, $3, 'active')`,
+      [tenantId, managerId, managerRoleId, managerBId],
     );
     await pool.query(
       `INSERT INTO core.branches (id, tenant_id, code, name)
@@ -95,13 +102,23 @@ describe('Phase 09 T-INV / T-DB / T-RLS / T-API: Immutable Movements, Negative S
     const inOneHour = new Date(Date.now() + 3_600_000).toISOString();
     await pool.query(
       `INSERT INTO iam.auth_sessions (tenant_id, user_id, branch_id, token_hash, expires_at)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [tenantId, managerId, branchA, hashSessionToken(token), inOneHour],
+       VALUES ($1, $2, $3, $4, $5), ($1, $6, $7, $8, $5)`,
+      [
+        tenantId,
+        managerId,
+        branchA,
+        hashSessionToken(token),
+        inOneHour,
+        managerBId,
+        branchB,
+        hashSessionToken(tokenB),
+      ],
     );
   });
 
   afterAll(async () => {
     await closeAppPostgresPool();
+    if (!pool) return;
     await pool.query('DELETE FROM inventory.transfers WHERE tenant_id = $1', [tenantId]);
     await pool.query(
       'ALTER TABLE inventory.stock_movements DISABLE TRIGGER trg_inventory_stock_movements_immutable',
@@ -122,7 +139,7 @@ describe('Phase 09 T-INV / T-DB / T-RLS / T-API: Immutable Movements, Negative S
     await pool.query('DELETE FROM iam.role_permissions WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM iam.roles WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM iam.tenants WHERE id = $1', [tenantId]);
-    await pool.query('DELETE FROM iam.users_profile WHERE id = $1', [managerId]);
+    await pool.query('DELETE FROM iam.users_profile WHERE id IN ($1,$2)', [managerId, managerBId]);
     await pool.end();
 
     if (originalDbUrl === undefined) {
@@ -280,9 +297,15 @@ describe('Phase 09 T-INV / T-DB / T-RLS / T-API: Immutable Movements, Negative S
     expect(itemA.onHandQuantity).toBe(4);
     expect(itemA.lowStockAlert).toBe(true);
 
-    const stockBInTransit = await stockRoute(
+    const deniedCrossBranch = await stockRoute(
       new Request(`http://localhost:3000/api/v1/inventory?locationId=${locB}`, {
         headers: { authorization: `Bearer ${token}`, 'x-tenant-id': tenantId },
+      }),
+    );
+    expect(deniedCrossBranch.status).toBe(403);
+    const stockBInTransit = await stockRoute(
+      new Request(`http://localhost:3000/api/v1/inventory?locationId=${locB}`, {
+        headers: { authorization: `Bearer ${tokenB}`, 'x-tenant-id': tenantId },
       }),
     );
     const itemB = (await stockBInTransit.json()).data[0];
@@ -295,7 +318,7 @@ describe('Phase 09 T-INV / T-DB / T-RLS / T-API: Immutable Movements, Negative S
         `http://localhost:3000/api/v1/inventory/transfers/${transfer.transferId}/receive`,
         {
           method: 'POST',
-          headers: { authorization: `Bearer ${token}`, 'x-tenant-id': tenantId },
+          headers: { authorization: `Bearer ${tokenB}`, 'x-tenant-id': tenantId },
         },
       ),
       { params: Promise.resolve({ transferId: transfer.transferId }) },
@@ -307,7 +330,7 @@ describe('Phase 09 T-INV / T-DB / T-RLS / T-API: Immutable Movements, Negative S
         `http://localhost:3000/api/v1/inventory/transfers/${transfer.transferId}/receive`,
         {
           method: 'POST',
-          headers: { authorization: `Bearer ${token}`, 'x-tenant-id': tenantId },
+          headers: { authorization: `Bearer ${tokenB}`, 'x-tenant-id': tenantId },
         },
       ),
       { params: Promise.resolve({ transferId: transfer.transferId }) },
@@ -316,7 +339,7 @@ describe('Phase 09 T-INV / T-DB / T-RLS / T-API: Immutable Movements, Negative S
 
     const stockBAfter = await stockRoute(
       new Request(`http://localhost:3000/api/v1/inventory?locationId=${locB}`, {
-        headers: { authorization: `Bearer ${token}`, 'x-tenant-id': tenantId },
+        headers: { authorization: `Bearer ${tokenB}`, 'x-tenant-id': tenantId },
       }),
     );
     const itemBAfter = (await stockBAfter.json()).data[0];

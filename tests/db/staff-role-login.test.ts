@@ -19,6 +19,11 @@ describe.skipIf(!RUN_DB_TESTS)(
     const createdUserIds: string[] = [];
 
     const suffix = randomUUID().slice(0, 8);
+    const testPassword1 = `Test-${randomUUID()}-Aa!`;
+    const testPassword2 = `Test-${randomUUID()}-Aa!`;
+    const testPassword3 = `Test-${randomUUID()}-Aa!`;
+    const testPassword4 = `Test-${randomUUID()}-Aa!`;
+    const testPassword5 = `Test-${randomUUID()}-Aa!`;
     const ownerEmailA = `owner-a-${suffix}@barbetheus.test`;
     const barberEmailA = `barber-a-${suffix}@barbetheus.test`;
     const receptionEmailA = `reception-a-${suffix}@barbetheus.test`;
@@ -32,6 +37,13 @@ describe.skipIf(!RUN_DB_TESTS)(
     let ownerTokenB = '';
 
     beforeAll(async () => {
+      const connection = new URL(DATABASE_URL!);
+      if (
+        !['127.0.0.1', 'localhost', '[::1]'].includes(connection.hostname) ||
+        !/_(ci|test|local)$/.test(connection.pathname)
+      ) {
+        throw new Error('Staff cleanup tests require an isolated local test database.');
+      }
       pool = createPostgresPool(DATABASE_URL!);
     });
 
@@ -52,6 +64,7 @@ describe.skipIf(!RUN_DB_TESTS)(
             await client.query('DELETE FROM catalog.service_versions WHERE tenant_id = $1', [tid]);
             await client.query('DELETE FROM catalog.services WHERE tenant_id = $1', [tid]);
             await client.query('DELETE FROM core.portal_branding WHERE tenant_id = $1', [tid]);
+            await client.query('DELETE FROM core.resources WHERE tenant_id = $1', [tid]);
             await client.query('DELETE FROM core.branches WHERE tenant_id = $1', [tid]);
             await client.query('DELETE FROM iam.tenants WHERE id = $1', [tid]);
           }
@@ -76,9 +89,9 @@ describe.skipIf(!RUN_DB_TESTS)(
           body: JSON.stringify({
             businessName: `Barbería Staff A ${suffix}`,
             slug: `staff-a-${suffix}`,
-            ownerName: 'Owner Alpha',
+            ownerName: 'Owner test A',
             ownerEmail: ownerEmailA,
-            ownerPassword: 'OwnerPassword2026!',
+            ownerPassword: testPassword1,
             branchName: 'Sucursal Centro',
             branchCode: 'centro',
             currency: 'MXN',
@@ -105,7 +118,7 @@ describe.skipIf(!RUN_DB_TESTS)(
         new Request('http://localhost/api/v1/iam/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: ownerEmailA, password: 'OwnerPassword2026!' }),
+          body: JSON.stringify({ email: ownerEmailA, password: testPassword1 }),
         }),
       );
       expect(noTotpLogin.status).toBe(403);
@@ -121,7 +134,7 @@ describe.skipIf(!RUN_DB_TESTS)(
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             email: ownerEmailA,
-            password: 'OwnerPassword2026!',
+            password: testPassword1,
             totpCode: nextStepCode,
           }),
         }),
@@ -147,9 +160,9 @@ describe.skipIf(!RUN_DB_TESTS)(
           },
           body: JSON.stringify({
             branchId: branchA,
-            displayName: 'Luis Barbero',
+            displayName: 'Barbero de prueba',
             email: barberEmailA,
-            password: 'BarberPassword2026!',
+            password: testPassword2,
             roleCode: 'barber',
             chairLabel: 'Silla 2',
             specialization: 'Skin Fade',
@@ -170,9 +183,9 @@ describe.skipIf(!RUN_DB_TESTS)(
           },
           body: JSON.stringify({
             branchId: branchA,
-            displayName: 'Valeria Recepción',
+            displayName: 'Recepción de prueba',
             email: receptionEmailA,
-            password: 'ReceptionPassword2026!',
+            password: testPassword3,
             roleCode: 'receptionist',
           }),
         }),
@@ -186,7 +199,7 @@ describe.skipIf(!RUN_DB_TESTS)(
         new Request('http://localhost/api/v1/iam/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: barberEmailA, password: 'BarberPassword2026!' }),
+          body: JSON.stringify({ email: barberEmailA, password: testPassword2 }),
         }),
       );
       expect(barberLogin.status).toBe(200);
@@ -195,14 +208,14 @@ describe.skipIf(!RUN_DB_TESTS)(
       };
       expect(barberLoginJson.data.roleCode).toBe('barber');
       expect(barberLoginJson.data.redirectPath).toBe('/barber');
-      expect(barberLoginJson.data.displayName).toBe('Luis Barbero');
+      expect(barberLoginJson.data.displayName).toBe('Barbero de prueba');
 
       // Receptionist logs in -> /reception
       const receptionLogin = await loginPost(
         new Request('http://localhost/api/v1/iam/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: receptionEmailA, password: 'ReceptionPassword2026!' }),
+          body: JSON.stringify({ email: receptionEmailA, password: testPassword3 }),
         }),
       );
       expect(receptionLogin.status).toBe(200);
@@ -217,7 +230,7 @@ describe.skipIf(!RUN_DB_TESTS)(
         new Request('http://localhost/api/v1/iam/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: barberEmailA, password: 'WrongPassword!' }),
+          body: JSON.stringify({ email: barberEmailA, password: testPassword4 }),
         }),
       );
       expect(badLogin.status).toBe(401);
@@ -231,9 +244,9 @@ describe.skipIf(!RUN_DB_TESTS)(
           body: JSON.stringify({
             businessName: `Barbería Staff B ${suffix}`,
             slug: `staff-b-${suffix}`,
-            ownerName: 'Owner Beta',
+            ownerName: 'Owner test B',
             ownerEmail: ownerEmailB,
-            ownerPassword: 'OwnerBetaPassword2026!',
+            ownerPassword: testPassword5,
             branchName: 'Sucursal Norte',
             branchCode: 'norte',
             currency: 'MXN',

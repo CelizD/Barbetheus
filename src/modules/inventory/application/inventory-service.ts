@@ -294,12 +294,17 @@ export async function initiateTransfer(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
-      const locRes = await client.query<{ allow_negative_stock: boolean }>(
-        `SELECT allow_negative_stock FROM inventory.locations WHERE id = $1 FOR UPDATE`,
+      const locRes = await client.query<{ allow_negative_stock: boolean; branch_id: string }>(
+        `SELECT allow_negative_stock, branch_id FROM inventory.locations WHERE id = $1 AND status='active' FOR UPDATE`,
         [input.fromLocationId],
       );
       const loc = locRes.rows[0];
       if (!loc) throw new AppError('NOT_FOUND');
+      assertAuthorized(actor, {
+        action: 'inventory.write',
+        tenantId: actor.tenantId,
+        branchId: parseBranchId(loc.branch_id),
+      });
 
       const balRes = await client.query<{ bal: string }>(
         `SELECT COALESCE(SUM(quantity_delta), 0)::text AS bal
@@ -415,6 +420,16 @@ export async function receiveTransfer(
 
       const tr = trRes.rows[0];
       if (!tr) throw new AppError('NOT_FOUND');
+      const destination = await client.query<{ branch_id: string }>(
+        "SELECT branch_id FROM inventory.locations WHERE id=$1 AND status='active' FOR UPDATE",
+        [tr.to_location_id],
+      );
+      if (!destination.rows[0]) throw new AppError('NOT_FOUND');
+      assertAuthorized(actor, {
+        action: 'inventory.write',
+        tenantId: actor.tenantId,
+        branchId: parseBranchId(destination.rows[0].branch_id),
+      });
       if (tr.status !== 'in_transit') {
         throw new AppError('CONFLICT', {
           details: [{ field: 'status', issue: 'Transfer is no longer in transit.' }],

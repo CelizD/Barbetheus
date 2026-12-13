@@ -96,6 +96,7 @@ export {
   ingestStripeWebhook,
   priceToPlanFrom,
   runBillingLifecycle,
+  reconcileStripeSubscriptions,
   type StripeConfig,
 } from './application/billing-service';
 export { TRIAL_DAYS } from './application/subscription-service';

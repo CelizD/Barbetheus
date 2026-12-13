@@ -310,7 +310,21 @@ describe('Phase 13 T-DB / T-RLS / T-API: SaaS Subscriptions, Plan Limits & Data-
     );
     expect(exportAllowedRes.status).toBe(200);
 
-    // 5. Tenant B is isolated (no row: behaves as a fresh trial, zero usage)
+    // 5. Tenant B is isolated: no persisted subscription means no invented trial.
+    const missingSubscription = await getSubscription(
+      new Request('http://localhost/api/v1/subscriptions', {
+        method: 'GET',
+        headers: authHeaders(ownerBToken, tenantB),
+      }),
+    );
+    expect(missingSubscription.status).toBe(404);
+    await pool.query(
+      `INSERT INTO core.saas_subscriptions (tenant_id, plan_code, status, max_branches, max_staff,
+        monthly_price_minor, currency, current_period_start, current_period_end)
+       VALUES ($1, 'starter', 'trialing', 1, 5, 89000, 'MXN', now(), now() + interval '14 days')`,
+      [tenantB],
+    );
+    // A genuinely provisioned trial has its own plan and zero branch usage.
     const tenantBSubRes = await getSubscription(
       new Request('http://localhost/api/v1/subscriptions', {
         method: 'GET',
@@ -319,8 +333,9 @@ describe('Phase 13 T-DB / T-RLS / T-API: SaaS Subscriptions, Plan Limits & Data-
     );
     expect(tenantBSubRes.status).toBe(200);
     const tenantBSub = (await tenantBSubRes.json()) as {
-      data: { status: string; usage: { activeBranches: number } };
+      data: { planCode: string; status: string; usage: { activeBranches: number } };
     };
+    expect(tenantBSub.data.planCode).toBe('starter');
     expect(tenantBSub.data.status).toBe('trialing');
     expect(tenantBSub.data.usage.activeBranches).toBe(0);
 

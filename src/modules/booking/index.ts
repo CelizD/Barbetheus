@@ -59,4 +59,9 @@ export {
   reconcileDepositSession,
   startDepositCheckout,
   ingestDepositWebhook,
+  depositRecoverySchema,
+  depositRefundSchema,
+  recoverOwnerDeposit,
+  requestDepositRefund,
+  reconcileDueDeposits,
 } from './application/stripe-deposit-service';

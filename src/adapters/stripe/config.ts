@@ -14,6 +14,7 @@ export interface StripeRuntimeConfig {
 export function stripeConfigFromEnv(): StripeRuntimeConfig | null {
   const env = getServerEnv();
   if (!env.STRIPE_SECRET_KEY) return null;
+  if (env.APP_ENV === 'production' && !/^(?:sk|rk)_live_/.test(env.STRIPE_SECRET_KEY)) return null;
   return {
     secretKey: env.STRIPE_SECRET_KEY,
     priceIds: {

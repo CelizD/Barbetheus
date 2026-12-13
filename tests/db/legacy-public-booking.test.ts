@@ -17,10 +17,17 @@ import {
 import {
   startDepositCheckout,
   reconcileDepositSession,
+  recoverOwnerDeposit,
+  requestDepositRefund,
+  reconcileDueDeposits,
 } from '@/modules/booking/application/stripe-deposit-service';
 import { createDepositSale } from '@/modules/sales/application/deposit-pos-service';
 import { captureSalePayment } from '@/modules/sales/application/pos-service';
-import type { DepositCheckoutProvider, DepositSession } from '@/adapters/stripe/deposit-checkout';
+import type {
+  DepositCheckoutProvider,
+  DepositRecoveryProvider,
+  DepositSession,
+} from '@/adapters/stripe/deposit-checkout';
 import {
   listLegacyPublicBookingBranches,
   publicAvailability,
@@ -571,6 +578,150 @@ describe.skipIf(!disposable)('Legacy real public booking and queue isolation', (
     expect(
       (await pool.query('SELECT paid_minor::text FROM sales.sales WHERE id=$1', [sale.id])).rows[0],
     ).toMatchObject({ paid_minor: '35000' });
+
+    // A second appointment loses the initial Checkout response. Recover only the provider's
+    // exact order, never manufacture paid data or create another Checkout.
+    const secondSlot = slots.find((s) => Date.parse(s.startAt) >= Date.parse(slot.endAt))!;
+    expect(secondSlot).toBeTruthy();
+    const second = await confirmAppointment(
+      pool,
+      guest,
+      { ...input, startAt: secondSlot.startAt, endAt: secondSlot.endAt },
+      { ...meta, idempotencyKey: randomUUID() },
+    );
+    const secondOrder = second.body.depositOrderId!;
+    const secondSid = 'cs_test_' + randomUUID().replace(/-/g, '');
+    const secondPi = 'pi_' + randomUUID().replace(/-/g, '');
+    let found = false;
+    let secondSession: DepositSession;
+    const refundCalls: string[] = [];
+    const recovery: DepositRecoveryProvider = {
+      livemode: false,
+      create: async (i) => {
+        secondSession = {
+          ...session!,
+          id: secondSid,
+          orderId: i.orderId,
+          expiresAt: i.expiresAt,
+          status: 'open',
+          paymentStatus: 'unpaid',
+          checkoutUrl: 'https://checkout.stripe.com/c/pay/synthetic',
+          paymentIntentId: null,
+          paymentVerified: false,
+          refundedMinor: 0,
+          disputed: false,
+        };
+        throw new Error('Synthetic transport timeout after provider accepted');
+      },
+      findCheckout: async (merchant, order) => {
+        expect(merchant).toBe(account);
+        expect(order).toBe(secondOrder);
+        return found ? secondSid : null;
+      },
+      retrieve: async (merchant, sessionId) => {
+        expect(merchant).toBe(account);
+        return sessionId === secondSid ? secondSession : session;
+      },
+      expire: async () => secondSession,
+      refundFull: async (i) => {
+        refundCalls.push(i.requestId);
+        expect(i.accountId).toBe(account);
+        expect(i.paymentIntentId).toBe(secondPi);
+        expect(i.amountMinor).toBe(8750);
+        const state = (
+          await pool.query(
+            'SELECT state,refund_request_id FROM booking.stripe_deposit_orders WHERE id=$1',
+            [secondOrder],
+          )
+        ).rows[0];
+        expect(state).toMatchObject({ state: 'review', refund_request_id: i.requestId });
+        secondSession = { ...secondSession, refundPending: true };
+        return { id: 're_' + secondOrder.replace(/-/g, ''), status: 'pending' };
+      },
+    };
+    await expect(
+      startDepositCheckout(pool, t.tenantId, secondOrder, t.slug, recovery, requestId),
+    ).rejects.toThrow();
+    await expect(
+      recoverOwnerDeposit(pool, other.actor, second.body.id, recovery, requestId),
+    ).rejects.toThrow('NOT_FOUND');
+    expect(
+      await recoverOwnerDeposit(pool, actor, second.body.id, recovery, requestId),
+    ).toMatchObject({ state: 'preparing', needsProviderReview: true });
+    found = true;
+    secondSession = {
+      ...secondSession!,
+      status: 'complete',
+      paymentStatus: 'paid',
+      checkoutUrl: null,
+      paymentIntentId: secondPi,
+      paymentVerified: true,
+    };
+    expect(
+      await recoverOwnerDeposit(pool, actor, second.body.id, recovery, requestId),
+    ).toMatchObject({ state: 'paid' });
+    const refund = {
+      appointmentId: second.body.id,
+      reason: 'customer_request' as const,
+      confirmed: true as const,
+    };
+    await expect(
+      requestDepositRefund(
+        pool,
+        { ...actor, reauthenticatedAt: null },
+        refund,
+        recovery,
+        requestId,
+      ),
+    ).rejects.toThrow('REAUTH_REQUIRED');
+    expect(await requestDepositRefund(pool, actor, refund, recovery, requestId)).toMatchObject({
+      state: 'review',
+    });
+    expect(refundCalls).toHaveLength(1);
+    expect(await requestDepositRefund(pool, actor, refund, recovery, requestId)).toMatchObject({
+      state: 'review',
+    });
+    expect(refundCalls).toHaveLength(1);
+    await expect(
+      createDepositSale(
+        pool,
+        actor,
+        { appointmentId: second.body.id, taxRateBps: 1600 },
+        recovery,
+        requestId,
+      ),
+    ).rejects.toThrow('RULE_VIOLATION');
+    expect(
+      (await pool.query('SELECT status FROM booking.appointments WHERE id=$1', [second.body.id]))
+        .rows[0],
+    ).toMatchObject({ status: 'confirmed' });
+    secondSession = { ...secondSession!, refundPending: false, refundedMinor: 8750 };
+    expect(
+      await recoverOwnerDeposit(pool, actor, second.body.id, recovery, requestId),
+    ).toMatchObject({ state: 'refunded' });
+    expect(
+      await recoverOwnerDeposit(pool, actor, second.body.id, recovery, requestId),
+    ).toMatchObject({ state: 'refunded' });
+    expect(
+      (
+        await pool.query(
+          'SELECT status FROM booking.resource_allocations WHERE appointment_id=$1',
+          [second.body.id],
+        )
+      ).rows[0],
+    ).toMatchObject({ status: 'cancelled' });
+    expect(
+      (
+        await pool.query(
+          "SELECT id FROM finance.journal_entries WHERE tenant_id=$1 AND source_type='booking.deposit.refunded' AND source_id=$2",
+          [t.tenantId, secondOrder],
+        )
+      ).rowCount,
+    ).toBe(1);
+    const due = await reconcileDueDeposits(pool, recovery, requestId);
+    expect(due.checked).toBeGreaterThanOrEqual(1);
+    expect(due.failed).toBe(0);
+    expect((await reconcileDueDeposits(pool, recovery, requestId)).checked).toBe(0);
   });
   it('requires real opt-in, only permits configured branch, creates collision-safe appointments and shows anonymous queue', async () => {
     const { t, actor } = await provision();

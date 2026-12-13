@@ -15,6 +15,7 @@ interface SubscriptionData {
   readonly effectiveStatus: Status;
   readonly cancelAtPeriodEnd: boolean;
   readonly hasProviderSubscription: boolean;
+  readonly pendingCheckout?: { readonly planCode: SaasPlanCode; readonly expiresAt: string };
   readonly maxBranches: number;
   readonly maxStaff: number;
   readonly currentPeriodEnd: string;
@@ -77,7 +78,12 @@ const COPY = {
     reauth: 'Esta acción requiere MFA y confirmar tu contraseña recientemente.',
     reauthLink: 'Ir a seguridad de la cuenta',
     notConfigured: 'La facturación aún no está configurada para este plan.',
-    conflict: 'Ya tienes una suscripción facturada: usa “Administrar pago y facturas”.',
+    conflict:
+      'Hay un pago o suscripción por verificar. Si ya tienes una suscripción, usa “Administrar pago y facturas”. Si falta confirmar un pago, no vuelvas a pagarlo.',
+    pendingTitle: 'Pago por confirmar',
+    pendingHelp:
+      'Ya existe una sesión de pago para este plan. Verifica su estado antes de iniciar otra contratación.',
+    resume: 'Continuar / verificar pago',
     forbidden: 'Solo el propietario puede administrar la facturación.',
     failed: 'No se pudo completar la operación.',
     redirecting: 'Redirigiendo al pago seguro…',
@@ -133,7 +139,11 @@ const COPY = {
     reauth: 'This action requires MFA and a recent password confirmation.',
     reauthLink: 'Go to account security',
     notConfigured: 'Billing is not configured for this plan yet.',
-    conflict: 'You already have a billed subscription: use “Manage payment & invoices”.',
+    conflict:
+      'There is a payment or subscription to verify. If already linked, use Manage payment & invoices; do not pay twice.',
+    pendingTitle: 'Payment to verify',
+    pendingHelp: 'A checkout already exists for this plan. Check it before starting a new one.',
+    resume: 'Resume / verify payment',
     forbidden: 'Only the owner can manage billing.',
     failed: 'The operation could not be completed.',
     redirecting: 'Redirecting to secure payment…',
@@ -168,7 +178,14 @@ function formatDate(iso: string, locale: 'es' | 'en'): string {
 function isSafeRedirect(url: unknown): url is string {
   if (typeof url !== 'string') return false;
   try {
-    return new URL(url).protocol === 'https:';
+    const u = new URL(url);
+    return (
+      u.protocol === 'https:' &&
+      ['checkout.stripe.com', 'billing.stripe.com'].includes(u.hostname) &&
+      !u.username &&
+      !u.password &&
+      !u.port
+    );
   } catch {
     return false;
   }
@@ -408,6 +425,26 @@ export function BillingPanel({
               ) : null}
             </section>
 
+            {sub.pendingCheckout && !sub.hasProviderSubscription && (
+              <section className="bt-card bt-stack" role="status">
+                <h2 className="bt-section-title">
+                  {t.pendingTitle} · {sub.pendingCheckout.planCode.toUpperCase()}
+                </h2>
+                <p>{t.pendingHelp}</p>
+                <button
+                  className="bt-btn bt-btn-primary"
+                  disabled={busy}
+                  type="button"
+                  onClick={() =>
+                    void redirectTo('/subscriptions/checkout', {
+                      planCode: sub.pendingCheckout!.planCode,
+                    })
+                  }
+                >
+                  {t.resume}
+                </button>
+              </section>
+            )}
             <section aria-labelledby="bill-plans">
               <h2 id="bill-plans" className="bt-section-title">
                 {t.plansTitle}
@@ -435,7 +472,10 @@ export function BillingPanel({
                       </p>
                       {isCurrent ? (
                         <Badge tone="success">{t.current}</Badge>
-                      ) : isUpgradeOrReactivate && !sub.hasProviderSubscription ? (
+                      ) : isUpgradeOrReactivate &&
+                        !sub.hasProviderSubscription &&
+                        (!sub.pendingCheckout ||
+                          Date.parse(sub.pendingCheckout.expiresAt) <= Date.now()) ? (
                         <button
                           type="button"
                           className="bt-btn bt-btn-primary"

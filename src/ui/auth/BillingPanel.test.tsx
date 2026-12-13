@@ -57,6 +57,32 @@ describe('BillingPanel', () => {
     expect(JSON.parse(String(fetchSpy.mock.calls[1]![1]!.body))).toEqual({ planCode: 'growth' });
   });
 
+  it('shows the persisted checkout and resumes only that plan without creating new payments', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        json(
+          sub({
+            pendingCheckout: {
+              planCode: 'growth',
+              expiresAt: new Date(Date.now() + 3600000).toISOString(),
+            },
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        json({ data: { url: 'https://checkout.stripe.com/c/pay/current' } }, 201),
+      );
+    const navigate = vi.fn();
+    render(<BillingPanel navigate={navigate} />);
+    expect(await screen.findByText('Pago por confirmar · GROWTH')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Elegir este plan' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar / verificar pago' }));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/current'),
+    );
+    expect(JSON.parse(String(fetchSpy.mock.calls[1]![1]!.body))).toEqual({ planCode: 'growth' });
+  });
   it('refuses a non-https redirect from the server', async () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(json(sub()))

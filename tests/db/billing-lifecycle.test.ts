@@ -13,6 +13,7 @@ import {
   dispatchBillingNotifications,
   enqueueBillingReminders,
   runBillingLifecycle,
+  reconcileStripeSubscriptions,
   type BillingEmailSender,
   type StripeConfig,
 } from '@/modules/core';
@@ -274,6 +275,14 @@ describe.skipIf(!DATABASE_URL)('Billing: trial, signed provider webhooks, lifecy
     // Tenant B is untouched by tenant A's events
     expect((await row(b)).status).toBe('trialing');
 
+    const staleFailure = invoicePaid('evt_a_stale_fail', a, 'sub_a', PRICES.growth, end1);
+    const staleResponse = await send({ ...staleFailure, type: 'invoice.payment_failed' });
+    expect((await staleResponse.json()).data.outcome).toBe('ignored_stale_payment');
+    expect((await row(a)).status).toBe('active');
+    const unknown = await send(
+      invoicePaid('evt_a_unknown', a, 'sub_a', 'price_unrecognized', end1 + 86400),
+    );
+    expect((await unknown.json()).data.outcome).toBe('ignored_type');
     // An out-of-order older invoice never moves the paid period backwards
     await send(invoicePaid('evt_a_old', a, 'sub_a', PRICES.growth, end1 - 20 * 86400));
     expect(
@@ -349,6 +358,46 @@ describe.skipIf(!DATABASE_URL)('Billing: trial, signed provider webhooks, lifecy
     expect(r.past_due_since).toBeNull();
     expect(r.retention_until).toBeNull();
 
+    // A missed renewal webhook is recovered from the actual linked Stripe subscription invoice.
+    const end3 = end2 + 30 * 86400;
+    await pool.query(
+      "UPDATE core.saas_subscriptions SET provider_reconcile_after=now()-interval '10 days' WHERE tenant_id=$1",
+      [a.tenantId],
+    );
+    const providerConfig: StripeConfig = {
+      secretKey: 'synthetic-test-key',
+      priceIds: PRICES,
+      appUrl: 'https://app.example.test',
+      fetchImpl: async (url) => {
+        expect(String(url)).toContain('/subscriptions/sub_a?');
+        return new Response(
+          JSON.stringify({
+            id: 'sub_a',
+            object: 'subscription',
+            livemode: false,
+            customer: 'cus_sub_a',
+            status: 'active',
+            metadata: { tenant_id: a.tenantId },
+            latest_invoice: {
+              ...invoicePaid('unused', a, 'sub_a', PRICES.growth, end3).data.object,
+              id: 'in_recovered',
+              object: 'invoice',
+              livemode: false,
+              status: 'paid',
+              status_transitions: { paid_at: Math.floor(Date.now() / 1000) },
+            },
+          }),
+        );
+      },
+    };
+    expect(await reconcileStripeSubscriptions(pool, providerConfig, 1)).toEqual({
+      checked: 1,
+      applied: 1,
+      failed: 0,
+    });
+    expect(
+      Math.abs(((await row(a)).current_period_end as Date).getTime() - end3 * 1000),
+    ).toBeLessThan(1000);
     // Provider-side deletion cancels but keeps data and sets retention
     await send({
       id: 'evt_a_del',
@@ -358,6 +407,11 @@ describe.skipIf(!DATABASE_URL)('Billing: trial, signed provider webhooks, lifecy
     r = await row(a);
     expect(r.status).toBe('canceled');
     expect(r.retention_until).toBeTruthy();
+    const late = await send(
+      invoicePaid('evt_a_after_cancel', a, 'sub_a', PRICES.growth, end2 + 30 * 86400),
+    );
+    expect((await late.json()).data.outcome).toBe('ignored_stale_payment');
+    expect((await row(a)).status).toBe('canceled');
     const events = await pool.query(
       `SELECT event_type FROM core.saas_subscription_events WHERE tenant_id = $1 ORDER BY occurred_at`,
       [a.tenantId],
@@ -399,7 +453,8 @@ describe.skipIf(!DATABASE_URL)('Billing: trial, signed provider webhooks, lifecy
 
   it('checkout uses server-side prices and tenant metadata; billed tenants must use the portal', async () => {
     const t = await onboard('chk');
-    const calls: { url: string; body: string; auth: string | null }[] = [];
+    const calls: { url: string; body: string; auth: string | null; key: string | null }[] = [];
+    let stripeSession: Record<string, unknown> | null = null;
     const config: StripeConfig = {
       secretKey: 'sk_test_' + 'y'.repeat(16),
       priceIds: PRICES,
@@ -409,10 +464,28 @@ describe.skipIf(!DATABASE_URL)('Billing: trial, signed provider webhooks, lifecy
           url,
           body: String(init.body),
           auth: new Headers(init.headers).get('authorization'),
+          key: new Headers(init.headers).get('idempotency-key'),
         });
-        return new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_test' }), {
-          status: 200,
-        });
+        if (init.method === 'POST') {
+          const form = new URLSearchParams(String(init.body));
+          stripeSession = {
+            id: 'cs_test_' + t.tenantId.replace(/-/g, ''),
+            object: 'checkout.session',
+            mode: 'subscription',
+            livemode: false,
+            status: 'open',
+            payment_status: 'unpaid',
+            client_reference_id: form.get('client_reference_id'),
+            metadata: {
+              tenant_id: form.get('metadata[tenant_id]'),
+              bt_billing_intent: form.get('metadata[bt_billing_intent]'),
+            },
+            expires_at: Number(form.get('expires_at')),
+            subscription: null,
+            url: 'https://checkout.stripe.com/c/pay/cs_test',
+          };
+        }
+        return new Response(JSON.stringify(stripeSession), { status: 200 });
       }) as unknown as typeof fetch,
     };
     const meta = { requestId: randomUUID() as RequestId, clientIp: null };
@@ -430,6 +503,23 @@ describe.skipIf(!DATABASE_URL)('Billing: trial, signed provider webhooks, lifecy
       createCheckoutSession(pool, actorOf(t), { planCode: 'enterprise' }, config, meta),
     ).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
     expect(calls).toHaveLength(1);
+    expect(calls[0]?.key).toMatch(/^bt-billing-/);
+    expect(
+      await createCheckoutSession(pool, actorOf(t), { planCode: 'growth' }, config, meta),
+    ).toEqual(out);
+    expect(calls[1]?.url).toContain('/checkout/sessions/cs_test_');
+    await expect(
+      createCheckoutSession(pool, actorOf(t), { planCode: 'starter' }, config, meta),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(calls.filter((c) => c.key)).toHaveLength(1);
+    expect(
+      (
+        await pool.query(
+          "SELECT id FROM core.billing_checkout_intents WHERE tenant_id=$1 AND state='pending'",
+          [t.tenantId],
+        )
+      ).rowCount,
+    ).toBe(1);
 
     // checkout.session.completed links the provider ids; afterwards checkout is refused
     await send({
@@ -475,7 +565,7 @@ describe.skipIf(!DATABASE_URL)('Billing: trial, signed provider webhooks, lifecy
     const failed = (id: string) => ({
       id,
       type: 'invoice.payment_failed',
-      data: { object: { subscription: 'sub_dun', customer: 'cus_dun' } },
+      data: { object: { subscription: 'sub_dun', customer: 'cus_sub_dun' } },
     });
     await send(failed('evt_dun_f1'));
     await send(failed('evt_dun_f2'));

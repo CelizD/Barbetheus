@@ -46,6 +46,52 @@ describe('Live operational forms', () => {
     expect(fetcher.mock.calls[1]?.[1]?.method).toBe('POST');
     expect(fetcher.mock.calls[1]?.[1]?.body).toContain('Nuevo cliente');
   });
+  it('reconciles the real deposit and distinguishes a pending refund from money returned', async () => {
+    const d = {
+      appointmentId: 'appointment-test',
+      startAt: '2030-01-01T18:00:00Z',
+      appointmentStatus: 'confirmed',
+      state: 'paid',
+      currency: 'MXN',
+      creditMinor: '8750',
+      totalMinor: '35000',
+      liveMode: false,
+      refundRequested: false,
+      refundSubmitted: false,
+    };
+    let current = d;
+    const fetcher = vi.fn<typeof fetch>(async (url, opts) => {
+      const path = String(url);
+      if (path.includes('/owner/operations'))
+        return response({ data: { sessions: [], sales: [], deposits: [current] } });
+      if (path.endsWith('/services')) return response({ data: [] });
+      if (path.endsWith('/bookings/deposit-recovery')) return response({ data: { state: 'paid' } });
+      if (path.endsWith('/bookings/deposit-refund')) {
+        expect(JSON.parse(String(opts?.body))).toEqual({
+          appointmentId: d.appointmentId,
+          reason: 'customer_request',
+          confirmed: true,
+        });
+        current = { ...d, state: 'review', refundRequested: true, refundSubmitted: true };
+        return response({ data: { state: 'review' } });
+      }
+      return response({ error: { code: 'NOT_FOUND' } }, 404);
+    });
+    render(<LiveOperations {...props} section="pos" fetchImpl={fetcher} />);
+    await screen.findByText('Anticipo verificado');
+    fireEvent.click(screen.getByRole('button', { name: 'Verificar con Stripe' }));
+    await screen.findByText('Consulta con Stripe completada. Revisa el estado actualizado.');
+    await screen.findByRole('heading', { name: 'Devolver anticipo de prueba' });
+    fireEvent.change(screen.getByLabelText(/^Cita$/), { target: { value: d.appointmentId } });
+    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'customer_request' } });
+    fireEvent.click(screen.getByLabelText(/Confirmo que quiero solicitar/));
+    fireEvent.click(screen.getByRole('button', { name: 'Solicitar devolución de prueba' }));
+    expect(await screen.findByText('Devolución por verificar')).toBeInTheDocument();
+    expect(screen.queryByText('Devolución verificada y cita cancelada.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Solicitar devolución de prueba' }),
+    ).not.toBeInTheDocument();
+  });
   it('fails closed on load failures and prompts for identity verification', async () => {
     const fetcher = vi
       .fn<typeof fetch>()

@@ -41,8 +41,10 @@
 
 ## 4. Activación gradual de proveedores (ADR 0029)
 
-- [ ] Backup restaurable verificado, conexión administrativa autorizada y migraciones hasta `0045` aplicadas.
+- [ ] Backup restaurable verificado, conexión administrativa autorizada y migraciones hasta `0049` aplicadas.
 - [ ] Stripe Connect configurado con clave del entorno correcto; alta de comercio piloto y estado comprobado directamente con Stripe. Anticipos bloqueados hasta conciliación, eventos firmados y crédito POS verificados.
 - [ ] WhatsApp Cloud configurado, cuatro plantillas de utilidad aprobadas, cron autenticado frecuente (máximo 5 minutos entre ejecuciones), consentimiento y opt-in del dueño. Mantener flag apagado hasta completar.
 - [ ] Proveedor PAC contratado y timbrado/validación fiscal comprobados antes de habilitar CFDI.
 - [ ] Revisar envíos inciertos, monitorizar outbox y confirmar recuperación antes de habilitar funciones externamente.
+
+- [ ] Verificar reconciliación Stripe, intentos de pago únicos y cola de revisiones según ADR 0031; programar cron frecuente y confirmar que un pago/refund pendiente jamás se representa como cobrado/devuelto.

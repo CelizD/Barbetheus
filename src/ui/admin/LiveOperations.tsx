@@ -119,6 +119,9 @@ type DepositDue = {
   currency: CurrencyCode;
   creditMinor: string;
   totalMinor: string;
+  liveMode?: boolean;
+  refundRequested?: boolean;
+  refundSubmitted?: boolean;
 };
 type Workspace = {
   deposits?: DepositDue[];
@@ -263,6 +266,15 @@ export function LiveOperations({
   const [needsSecurity, setNeedsSecurity] = useState(false);
   const keys = useRef(new Map<string, string>());
   const isOwner = role === 'owner' || role === 'admin';
+  const depositStatus: Record<string, string> = {
+    preparing: 'Creación por verificar',
+    open: 'Esperando pago',
+    paid: 'Anticipo verificado',
+    applied: 'Aplicado a venta',
+    expired: 'Vencido sin cobro',
+    refunded: 'Devuelto',
+    review: 'Revisión requerida',
+  };
   const title = labels[section]?.[locale === 'es' ? 0 : 1] ?? section;
   const options = { session, locale, ...(fetchImpl ? { fetchImpl } : {}) };
   async function request<T>(
@@ -821,7 +833,8 @@ export function LiveOperations({
               )}
               {!!workspace.deposits?.length && (
                 <Panel title="Citas con anticipo">
-                  <Rows headers={['Cita', 'Anticipo', 'Saldo', 'Estado']} empty={false}>
+                  <p>Consulta el estado del anticipo antes de atender o cobrar una cita.</p>
+                  <Rows headers={['Cita', 'Anticipo', 'Saldo', 'Estado', 'Acción']} empty={false}>
                     {workspace.deposits.map((d) => (
                       <tr key={d.appointmentId}>
                         <td>{new Date(d.startAt).toLocaleString('es-MX')}</td>
@@ -830,15 +843,109 @@ export function LiveOperations({
                           {fmt(String(Number(d.totalMinor) - Number(d.creditMinor)), d.currency)}
                         </td>
                         <td>
-                          {d.state === 'paid'
-                            ? 'Verificado'
-                            : d.state === 'review'
-                              ? 'Requiere revisión'
-                              : 'Pendiente de pago'}
+                          <strong>
+                            {d.refundRequested && d.state === 'review'
+                              ? 'Devolución por verificar'
+                              : (depositStatus[d.state] ?? 'Estado desconocido')}
+                          </strong>
+                          {d.liveMode === false && <small className="bt-tagline"> · Prueba</small>}
+                        </td>
+                        <td>
+                          {role === 'owner' && !['expired', 'refunded'].includes(d.state) && (
+                            <form
+                              onSubmit={(e) =>
+                                void run(
+                                  e,
+                                  async () => {
+                                    const result = await request<{
+                                      state: string;
+                                      needsProviderReview?: boolean;
+                                    }>('/bookings/deposit-recovery', 'POST', {
+                                      appointmentId: d.appointmentId,
+                                    });
+                                    if (result.needsProviderReview)
+                                      throw new Error(
+                                        'Stripe aún no permite verificar la sesión; el horario permanece retenido.',
+                                      );
+                                  },
+                                  'Consulta con Stripe completada. Revisa el estado actualizado.',
+                                )
+                              }
+                            >
+                              <Submit busy={busy}>Verificar con Stripe</Submit>
+                            </form>
+                          )}
                         </td>
                       </tr>
                     ))}
                   </Rows>
+                  {role === 'owner' &&
+                    workspace.deposits.some(
+                      (d) =>
+                        d.liveMode === false &&
+                        d.appointmentStatus === 'confirmed' &&
+                        (d.state === 'paid' ||
+                          (d.state === 'review' && d.refundRequested && !d.refundSubmitted)),
+                    ) && (
+                      <form
+                        className="bt-stack bt-card"
+                        onSubmit={(e) =>
+                          void run(
+                            e,
+                            async (f) => {
+                              await request<{ state: string }>('/bookings/deposit-refund', 'POST', {
+                                appointmentId: txt(f, 'appointment'),
+                                reason: txt(f, 'reason'),
+                                confirmed: f.get('confirmed') === 'on',
+                              });
+                            },
+                            'Solicitud revisada por Stripe. Consulta el estado actualizado de la devolución.',
+                          )
+                        }
+                      >
+                        <h3>Devolver anticipo de prueba</h3>
+                        <p>
+                          Solo citas no atendidas y sin venta. La cita no se libera hasta que Stripe
+                          confirme la devolución completa. No se mueve dinero real.
+                        </p>
+                        <label>
+                          Cita{' '}
+                          <select name="appointment" required>
+                            <option value="">Seleccionar</option>
+                            {workspace.deposits
+                              .filter(
+                                (d) =>
+                                  d.liveMode === false &&
+                                  d.appointmentStatus === 'confirmed' &&
+                                  (d.state === 'paid' ||
+                                    (d.state === 'review' &&
+                                      d.refundRequested &&
+                                      !d.refundSubmitted)),
+                              )
+                              .map((d) => (
+                                <option value={d.appointmentId} key={d.appointmentId}>
+                                  {new Date(d.startAt).toLocaleString('es-MX')} ·{' '}
+                                  {fmt(d.creditMinor, d.currency)} · {d.appointmentId.slice(0, 8)}
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        <label>
+                          Motivo{' '}
+                          <select required name="reason">
+                            <option value="">Seleccionar</option>
+                            <option value="customer_request">Solicitud del cliente</option>
+                            <option value="shop_cancellation">Cancelación de la barbería</option>
+                            <option value="duplicate">Pago duplicado</option>
+                          </select>
+                        </label>
+                        <label>
+                          <input type="checkbox" name="confirmed" required /> Confirmo que quiero
+                          solicitar la devolución del anticipo completo y cancelar la cita.
+                        </label>
+                        <Submit busy={busy}>Solicitar devolución de prueba</Submit>
+                      </form>
+                    )}
                   {workspace.deposits.some(
                     (d) =>
                       d.state === 'paid' &&

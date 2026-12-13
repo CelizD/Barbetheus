@@ -64,9 +64,9 @@ export async function GET(request: Request) {
           const deposits = schema.rows[0]?.present
             ? (
                 await client.query(
-                  `SELECT o.appointment_id AS "appointmentId",a.start_at AS "startAt",a.status AS "appointmentStatus",o.state,o.currency,o.amount_minor::text AS "creditMinor",o.service_total_minor::text AS "totalMinor"
+                  `SELECT o.appointment_id AS "appointmentId",a.start_at AS "startAt",a.status AS "appointmentStatus",o.state,o.currency,o.amount_minor::text AS "creditMinor",o.service_total_minor::text AS "totalMinor",o.livemode AS "liveMode",(to_jsonb(o)->>'refund_request_id') IS NOT NULL AS "refundRequested",(to_jsonb(o)->>'provider_refund_id') IS NOT NULL AS "refundSubmitted"
             FROM booking.stripe_deposit_orders o JOIN booking.appointments a ON a.tenant_id=o.tenant_id AND a.id=o.appointment_id
-            WHERE o.tenant_id=$1 AND o.branch_id=$2 AND o.state IN ('preparing','open','paid','review') ORDER BY a.start_at DESC LIMIT 100`,
+            WHERE o.tenant_id=$1 AND o.branch_id=$2 AND o.state IN ('preparing','open','paid','review','refunded','expired','applied') ORDER BY (o.state IN ('review','preparing','open')) DESC,a.start_at DESC LIMIT 100`,
                   args,
                 )
               ).rows

@@ -65,6 +65,7 @@ export type DepositSession = {
   paymentVerified: boolean;
   refundedMinor: number;
   disputed: boolean;
+  refundPending?: boolean;
 };
 export interface DepositCheckoutProvider {
   readonly livemode: boolean;
@@ -79,6 +80,36 @@ export interface DepositCheckoutProvider {
   retrieve(account: string, session: string): Promise<DepositSession>;
   expire(account: string, session: string): Promise<DepositSession>;
 }
+export interface DepositRecoveryProvider extends DepositCheckoutProvider {
+  findCheckout(
+    account: string,
+    orderId: string,
+    createdAt: number,
+    expiresAt: number,
+  ): Promise<string | null>;
+  refundFull(input: {
+    accountId: string;
+    orderId: string;
+    requestId: string;
+    paymentIntentId: string;
+    currency: CurrencyCode;
+    amountMinor: number;
+  }): Promise<{ id: string; status: string }>;
+}
+const refundSchema = z.object({
+  id: z.string().regex(/^re_[A-Za-z0-9]+$/),
+  object: z.literal('refund'),
+  payment_intent: paymentId,
+  amount: minor,
+  currency: stripeCurrency,
+  status: z.enum(['pending', 'requires_action', 'succeeded', 'failed', 'canceled']),
+  metadata: z.record(z.string(), z.string()).nullable().optional(),
+});
+const checkoutListItem = z.object({
+  id: sessionId,
+  metadata: z.record(z.string(), z.string()).nullable().optional(),
+  client_reference_id: z.string().nullable().optional(),
+});
 function parseSession(value: unknown, expectedMode: boolean): DepositSession {
   const parsed = sessionSchema.safeParse(value);
   if (!parsed.success) throw new AppError('SERVICE_UNAVAILABLE');
@@ -143,7 +174,7 @@ export function createDepositCheckoutProvider(config: {
   appUrl: string;
   livemode: boolean;
   fetchImpl?: typeof fetch;
-}): DepositCheckoutProvider {
+}): DepositRecoveryProvider {
   const origin = new URL(config.appUrl);
   if (
     origin.protocol !== 'https:' ||
@@ -173,13 +204,114 @@ export function createDepositCheckoutProvider(config: {
         signal: AbortSignal.timeout(8000),
       });
       if (!r.ok) throw new Error('provider');
-      return parseSession(await r.json(), config.livemode);
+      return (await r.json()) as unknown;
     } catch {
       throw new AppError('SERVICE_UNAVAILABLE');
     }
   }
+  const checkout = async (account: string, path: string, body?: URLSearchParams, key?: string) =>
+    parseSession(await request(account, path, body, key), config.livemode);
+  async function refundSnapshot(account: string, s: DepositSession) {
+    if (!s.paymentVerified || !s.paymentIntentId) return s;
+    const params = new URLSearchParams({ payment_intent: s.paymentIntentId, limit: '100' });
+    const parsed = z
+      .object({
+        object: z.literal('list'),
+        has_more: z.literal(false),
+        data: z.array(refundSchema).max(100),
+      })
+      .safeParse(await request(account, '/refunds?' + params));
+    if (!parsed.success) throw new AppError('SERVICE_UNAVAILABLE');
+    const refunds = parsed.data.data;
+    if (
+      refunds.some(
+        (r) => r.payment_intent !== s.paymentIntentId || r.currency.toUpperCase() !== s.currency,
+      )
+    )
+      throw new AppError('SERVICE_UNAVAILABLE');
+    const refundedMinor = refunds
+      .filter((r) => r.status === 'succeeded')
+      .reduce((total, r) => total + r.amount, 0);
+    if (refundedMinor > s.amountMinor || refundedMinor > s.refundedMinor)
+      throw new AppError('SERVICE_UNAVAILABLE');
+    return {
+      ...s,
+      refundedMinor,
+      refundPending:
+        refunds.some((r) => r.status === 'pending' || r.status === 'requires_action') ||
+        s.refundedMinor !== refundedMinor,
+    };
+  }
   return {
     livemode: config.livemode,
+    async findCheckout(account, order, createdAt, expiresAt) {
+      if (
+        !z.string().uuid().safeParse(order).success ||
+        !Number.isSafeInteger(createdAt) ||
+        !Number.isSafeInteger(expiresAt) ||
+        expiresAt <= createdAt ||
+        expiresAt - createdAt > 3600
+      )
+        throw new AppError('VALIDATION_ERROR');
+      const params = new URLSearchParams({
+        'created[gte]': String(createdAt - 60),
+        'created[lte]': String(expiresAt),
+        limit: '100',
+      });
+      // Bounded pagination. A missing result is NOT proof that no payment exists.
+      const found: string[] = [];
+      for (let page = 0; page < 5; page++) {
+        const list = z
+          .object({
+            object: z.literal('list'),
+            has_more: z.boolean(),
+            data: z.array(checkoutListItem).max(100),
+          })
+          .safeParse(await request(account, '/checkout/sessions?' + params));
+        if (!list.success) throw new AppError('SERVICE_UNAVAILABLE');
+        for (const item of list.data.data)
+          if (item.metadata?.bt_deposit_order === order && item.client_reference_id === order)
+            found.push(item.id);
+        if (!list.data.has_more) {
+          if (found.length > 1) throw new AppError('CONFLICT');
+          return found[0] ?? null;
+        }
+        const last = list.data.data.at(-1);
+        if (!last || params.get('starting_after') === last.id)
+          throw new AppError('SERVICE_UNAVAILABLE');
+        params.set('starting_after', last.id);
+      }
+      throw new AppError('SERVICE_UNAVAILABLE');
+    },
+    async refundFull(i) {
+      if (
+        config.livemode ||
+        !paymentId.safeParse(i.paymentIntentId).success ||
+        !z.string().uuid().safeParse(i.orderId).success ||
+        !z.string().uuid().safeParse(i.requestId).success ||
+        !minor.positive().safeParse(i.amountMinor).success
+      )
+        throw new AppError('VALIDATION_ERROR');
+      const body = new URLSearchParams({
+        payment_intent: i.paymentIntentId,
+        amount: String(i.amountMinor),
+        'metadata[bt_deposit_order]': i.orderId,
+        'metadata[bt_refund_request]': i.requestId,
+      });
+      const parsed = refundSchema.safeParse(
+        await request(i.accountId, '/refunds', body, 'bt-refund-' + i.requestId),
+      );
+      if (
+        !parsed.success ||
+        parsed.data.payment_intent !== i.paymentIntentId ||
+        parsed.data.amount !== i.amountMinor ||
+        parsed.data.currency.toUpperCase() !== i.currency ||
+        parsed.data.metadata?.bt_refund_request !== i.requestId ||
+        parsed.data.metadata?.bt_deposit_order !== i.orderId
+      )
+        throw new AppError('SERVICE_UNAVAILABLE');
+      return { id: parsed.data.id, status: parsed.data.status };
+    },
     async create(i) {
       if (
         !z.string().uuid().safeParse(i.orderId).success ||
@@ -210,7 +342,7 @@ export function createDepositCheckoutProvider(config: {
         success_url: success.toString(),
         cancel_url: cancel.toString(),
       });
-      const s = await request(i.accountId, '/checkout/sessions', body, 'bt-deposit-' + i.orderId);
+      const s = await checkout(i.accountId, '/checkout/sessions', body, 'bt-deposit-' + i.orderId);
       if (
         s.orderId !== i.orderId ||
         s.amountMinor !== i.amountMinor ||
@@ -224,16 +356,16 @@ export function createDepositCheckoutProvider(config: {
     },
     async retrieve(account, session) {
       if (!sessionId.safeParse(session).success) throw new AppError('VALIDATION_ERROR');
-      const s = await request(
+      const s = await checkout(
         account,
         '/checkout/sessions/' + session + '?expand%5B%5D=payment_intent.latest_charge',
       );
       if (s.id !== session) throw new AppError('SERVICE_UNAVAILABLE');
-      return s;
+      return refundSnapshot(account, s);
     },
     async expire(account, session) {
       if (!sessionId.safeParse(session).success) throw new AppError('VALIDATION_ERROR');
-      const s = await request(
+      const s = await checkout(
         account,
         '/checkout/sessions/' + session + '/expire',
         new URLSearchParams(),
@@ -246,7 +378,7 @@ export function createDepositCheckoutProvider(config: {
   };
 }
 
-export function depositProviderFromEnv(): DepositCheckoutProvider | null {
+export function depositProviderFromEnv(): DepositRecoveryProvider | null {
   const e = getServerEnv();
   const key = e.STRIPE_CONNECT_SECRET_KEY;
   if (!key || !e.STRIPE_CONNECT_WEBHOOK_SECRET) return null;
@@ -300,6 +432,9 @@ export function parseDepositWebhook(input: {
   if (
     [
       'charge.refunded',
+      'refund.created',
+      'refund.updated',
+      'refund.failed',
       'charge.dispute.created',
       'charge.dispute.updated',
       'charge.dispute.closed',

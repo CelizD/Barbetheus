@@ -24,6 +24,8 @@ export async function POST(request: Request) {
       rawBody,
       signatureHeader: request.headers.get('stripe-signature'),
       webhookSecret: env.STRIPE_WEBHOOK_SECRET,
+      expectedLivemode: env.APP_ENV === 'production',
+      requireProviderEnvelope: env.APP_ENV === 'production',
       priceToPlan: priceToPlanFrom({
         starter: env.STRIPE_PRICE_STARTER,
         growth: env.STRIPE_PRICE_GROWTH,

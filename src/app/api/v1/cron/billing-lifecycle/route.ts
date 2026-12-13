@@ -1,10 +1,12 @@
 import { getAppPostgresPool } from '@/adapters/postgres/client';
+import { stripeConfigFromEnv } from '@/adapters/stripe/config';
 import { createResendMessagingAdapter } from '@/adapters/resend/client';
 import {
   dispatchBillingNotifications,
   enqueueBillingReminders,
   purgeExpiredTenants,
   runBillingLifecycle,
+  reconcileStripeSubscriptions,
 } from '@/modules/core';
 import { getServerEnv } from '@/shared/config/env';
 import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
@@ -25,6 +27,16 @@ async function handle(request: Request) {
       throw new AppError('NOT_FOUND');
     }
     const pool = getAppPostgresPool();
+    let reconciliation:
+      { checked: number; applied: number; failed: number } | { unavailable: true } | null = null;
+    if (env.STRIPE_SECRET_KEY) {
+      try {
+        const config = stripeConfigFromEnv();
+        if (config) reconciliation = await reconcileStripeSubscriptions(pool, config);
+      } catch {
+        reconciliation = { unavailable: true };
+      }
+    }
     // Order matters: persist transitions first (their events queue notices), then reminders, then send.
     const lifecycle = await runBillingLifecycle(pool);
     const remindersQueued = await enqueueBillingReminders(pool);
@@ -42,7 +54,7 @@ async function handle(request: Request) {
     // Last: the purge only touches tenants that were already warned and are past retention.
     const purge = await purgeExpiredTenants(pool, { enabled: env.TENANT_PURGE_ENABLED === 'true' });
     return jsonSuccess(
-      { ...lifecycle, remindersQueued, emailConfigured, notifications, purge },
+      { ...lifecycle, reconciliation, remindersQueued, emailConfigured, notifications, purge },
       { requestId, status: 200 },
     );
   } catch (error) {

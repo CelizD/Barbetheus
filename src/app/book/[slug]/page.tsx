@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getAppPostgresPool } from '@/adapters/postgres/client';
-import { resolvePublicBookingActor } from '@/modules/booking';
+import { listLegacyPublicBookingBranches, resolvePublicBookingActor } from '@/modules/booking';
 import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { MvpPublicBooking } from '@/ui/portal/MvpPublicBooking';
 import { getPublicPortalCatalog } from '@/modules/core';
+import { LegacyPublicBooking } from '@/ui/portal/LegacyPublicBooking';
 import { PublicCatalogOnly } from '@/ui/portal/PublicCatalogOnly';
 
 export const dynamic = 'force-dynamic';
@@ -48,6 +49,9 @@ export default async function PublicBookingPage({
       );
     }
 
+    const eligibleIds = await listLegacyPublicBookingBranches(pool, slug);
+    if (eligibleIds.length)
+      return <LegacyPublicBooking catalog={catalog} eligibleIds={eligibleIds} />;
     return <PublicCatalogOnly catalog={catalog} />;
   } catch {
     notFound();

@@ -34,6 +34,13 @@ const COPY = {
     noSession: 'No hay una sesión activa en esta pestaña.',
     goLogin: 'Iniciar sesión',
     loading: 'Cargando suscripción…',
+    loadFailed: 'No se pudo consultar tu suscripción.',
+    loadForbidden:
+      'Tu sesión no tiene permiso para consultar la suscripción. Verifica que estés en la cuenta del propietario.',
+    loadMfa: 'Verifica el segundo factor de tu cuenta para consultar la suscripción.',
+    loadReauth: 'Confirma tu identidad nuevamente para consultar la suscripción.',
+    loadExpired: 'Tu sesión expiró. Inicia sesión nuevamente.',
+    retry: 'Reintentar',
     status: {
       trialing: 'Prueba gratuita',
       active: 'Activa',
@@ -83,6 +90,13 @@ const COPY = {
     noSession: 'There is no active session in this tab.',
     goLogin: 'Sign in',
     loading: 'Loading subscription…',
+    loadFailed: 'Your subscription could not be retrieved.',
+    loadForbidden:
+      'Your session cannot view the subscription. Check that you are signed into the owner account.',
+    loadMfa: 'Verify your second factor to view the subscription.',
+    loadReauth: 'Confirm your identity again to view the subscription.',
+    loadExpired: 'Your session has expired. Sign in again.',
+    retry: 'Retry',
     status: {
       trialing: 'Free trial',
       active: 'Active',
@@ -171,6 +185,7 @@ export function BillingPanel({
   const [session, setSession] = useState<ActiveStaffSession | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [sub, setSub] = useState<SubscriptionData | null>(null);
+  const [loadError, setLoadError] = useState<ApiCallResult<unknown> | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [message, setMessage] = useState<{
@@ -182,6 +197,7 @@ export function BillingPanel({
 
   const load = useCallback(
     async (active: ActiveStaffSession) => {
+      setLoadError(null);
       const res = await callBarbetheusApi<SubscriptionData>({
         path: '/subscriptions',
         method: 'GET',
@@ -189,6 +205,10 @@ export function BillingPanel({
         locale: initialLocale,
       });
       if (res.ok && res.data) setSub(res.data);
+      else {
+        setSub(null);
+        setLoadError(res);
+      }
     },
     [initialLocale],
   );
@@ -255,6 +275,19 @@ export function BillingPanel({
     }
   }
 
+  const loadSecurity =
+    loadError?.errorCode === 'MFA_REQUIRED' || loadError?.errorCode === 'REAUTH_REQUIRED';
+  const loadErrorText =
+    loadError?.errorCode === 'MFA_REQUIRED'
+      ? t.loadMfa
+      : loadError?.errorCode === 'REAUTH_REQUIRED'
+        ? t.loadReauth
+        : loadError?.status === 401
+          ? t.loadExpired
+          : loadError?.status === 403
+            ? t.loadForbidden
+            : t.loadFailed;
+
   const effective = sub?.effectiveStatus ?? 'trialing';
   const trialExpired = sub?.status === 'trialing' && effective === 'suspended';
   const shownStatus: Status = sub ? effective : 'trialing';
@@ -288,6 +321,34 @@ export function BillingPanel({
             <Link href="/login" className="bt-btn bt-btn-primary">
               {t.goLogin}
             </Link>
+          </section>
+        ) : loadError ? (
+          <section className="bt-auth-card bt-stack">
+            <p role="alert" className="bt-alert">
+              {loadErrorText}
+            </p>
+            {loadError.requestId && (
+              <p className="bt-tagline">
+                {locale === 'es' ? 'Referencia' : 'Reference'}: {loadError.requestId}
+              </p>
+            )}
+            {loadSecurity && (
+              <Link href="/security" className="bt-btn">
+                {t.reauthLink}
+              </Link>
+            )}
+            {loadError.status === 401 && (
+              <Link href="/login" className="bt-btn">
+                {t.goLogin}
+              </Link>
+            )}
+            <button
+              className="bt-btn bt-btn-primary"
+              type="button"
+              onClick={() => session && void load(session)}
+            >
+              {t.retry}
+            </button>
           </section>
         ) : !sub ? (
           <p role="status">{t.loading}</p>

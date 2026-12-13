@@ -9,16 +9,21 @@ describe('Mercado Pago Adapter (Wave 5)', () => {
     expect(() => minorToMajorDecimal(-100)).toThrow();
   });
 
-  it('returns deterministic sandbox stub when access token is absent', async () => {
-    const res = await createMercadoPagoPreference({
-      title: 'Anticipo Corte Clásico',
-      amountMinor: 8_750,
-      currency: 'MXN',
-      externalReference: 'bk-100',
-      backUrl: 'https://barbetheus.app/book/roma',
-    });
-    expect(res.mode).toBe('sandbox_stub');
-    expect(res.preferenceId).toBe('mp_stub_bk-100');
+  it('fails closed instead of simulating a payment when unconfigured', async () => {
+    const fetchMock = vi.fn();
+    await expect(
+      createMercadoPagoPreference(
+        {
+          title: 'Anticipo Corte Clásico',
+          amountMinor: 8_750,
+          currency: 'MXN',
+          externalReference: 'bk-100',
+          backUrl: 'https://barbetheus.app/book/example',
+        },
+        { accessToken: '', fetchImpl: fetchMock },
+      ),
+    ).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('calls Mercado Pago Preferences API when access token is provided and handles errors', async () => {

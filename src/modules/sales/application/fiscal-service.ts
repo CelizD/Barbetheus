@@ -130,13 +130,19 @@ export async function issueSaleFiscalInvoice(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
-      const existing = await client.query<{ id: string; status: string; xml_payload: string }>(
-        `SELECT id, status, xml_payload
+      const existing = await client.query<{
+        id: string;
+        status: string;
+        xml_payload: string;
+        sale_id: string;
+      }>(
+        `SELECT id, status, xml_payload, sale_id
          FROM sales.fiscal_invoices
          WHERE tenant_id = $1 AND idempotency_key = $2`,
         [actor.tenantId, idemKey],
       );
       if (existing.rows[0]) {
+        if (existing.rows[0].sale_id !== saleId) throw new AppError('IDEMPOTENCY_MISMATCH');
         return {
           invoiceId: existing.rows[0].id,
           saleId,
@@ -231,7 +237,7 @@ export async function issueSaleFiscalInvoice(
       await recordAuditEvent(client, {
         tenantId: actor.tenantId,
         actorUserId: actor.userId,
-        action: 'sales.fiscal_invoice.issued',
+        action: 'sales.fiscal_invoice.draft_created',
         targetType: 'fiscal_invoice',
         targetId: row.id,
         outcome: 'success',

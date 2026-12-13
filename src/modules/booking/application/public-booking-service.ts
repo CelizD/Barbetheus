@@ -30,10 +30,12 @@ export const guestBookingSchema = z
 export async function resolvePublicBookingActor(
   pool: Pool,
   slug: string,
+  branchId?: string,
 ): Promise<VerifiedActorContext> {
+  const mvp = resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
   if (
-    resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) !== 'mvp' ||
-    !/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(slug)
+    !/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(slug) ||
+    (!mvp && !z.string().uuid().safeParse(branchId).success)
   )
     throw new AppError('NOT_FOUND');
   const row = await withUnscopedAppTransaction(
@@ -41,12 +43,14 @@ export async function resolvePublicBookingActor(
     async (client) =>
       (
         await client.query<{ tenant_id: string; branch_id: string }>(
-          'SELECT * FROM core.resolve_mvp_public_booking($1)',
-          [slug],
+          mvp
+            ? 'SELECT * FROM core.resolve_mvp_public_booking($1)'
+            : 'SELECT * FROM core.resolve_legacy_public_booking($1,$2)',
+          mvp ? [slug] : [slug, branchId],
         )
       ).rows[0],
   );
-  if (!row) throw new AppError('NOT_FOUND');
+  if (!row || (branchId && branchId !== row.branch_id)) throw new AppError('NOT_FOUND');
   return {
     tenantId: parseTenantId(row.tenant_id),
     branchId: parseBranchId(row.branch_id),
@@ -56,6 +60,31 @@ export async function resolvePublicBookingActor(
     permissions: new Set(['booking.read', 'booking.write']),
   };
 }
+export async function listLegacyPublicBookingBranches(
+  pool: Pool,
+  slug: string,
+): Promise<readonly string[]> {
+  if (
+    resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) !== 'legacy' ||
+    !/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(slug)
+  )
+    return [];
+  try {
+    return await withUnscopedAppTransaction(pool, async (client) => {
+      const res = await client.query<{ branch_id: string }>(
+        'SELECT branch_id FROM core.resolve_legacy_public_booking($1,NULL)',
+        [slug],
+      );
+      return res.rows.map((row) => row.branch_id);
+    });
+  } catch (error) {
+    // During an application-first rollout the catalog still works; without the migration
+    // the public booking system remains closed. Do not swallow other database errors.
+    if ((error as { code?: string }).code === '42883') return [];
+    throw error;
+  }
+}
+
 async function budget(
   pool: Pool,
   actor: VerifiedActorContext,
@@ -94,10 +123,15 @@ async function budget(
 export async function publicAvailability(
   pool: Pool,
   slug: string,
-  query: { serviceId: string | null; date: string | null; resourceId?: string | undefined },
+  query: {
+    serviceId: string | null;
+    date: string | null;
+    resourceId?: string | undefined;
+    branchId?: string | undefined;
+  },
   ip: string | null,
 ) {
-  const actor = await resolvePublicBookingActor(pool, slug);
+  const actor = await resolvePublicBookingActor(pool, slug, query.branchId);
   const parsed = availabilityQuerySchema.safeParse({
     ...query,
     branchId: actor.branchId,
@@ -117,10 +151,10 @@ export async function reserveGuest(
   requestId: RequestId,
   ip: string | null,
 ) {
-  const actor = await resolvePublicBookingActor(pool, slug);
   const token = verifySlotToken(input.slotToken, getServerEnv().TENANT_HASH_SALT, Date.now());
+  if (!token) throw new AppError('SLOT_UNAVAILABLE');
+  const actor = await resolvePublicBookingActor(pool, slug, token.branchId);
   if (
-    !token ||
     token.tenantId !== actor.tenantId ||
     token.branchId !== actor.branchId ||
     Date.parse(token.startAt) > Date.now() + 61 * 86_400_000

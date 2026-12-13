@@ -85,16 +85,15 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
     ).toBeVisible();
     await expect(page.getByRole('alert').filter({ hasText: 'Inicia sesión' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Registrar llegada' })).toHaveCount(0);
-    for (const target of [
-      '/tv/barberia-roma',
-      '/book/barberia-roma/client',
-      '/kiosk/barberia-roma',
-    ]) {
-      await page.goto(target);
-      await expect(
-        page.getByRole('status').filter({ hasText: 'no está habilitada' }),
-      ).toBeVisible();
-    }
+    await page.goto('/tv/synthetic-unknown-shop');
+    await expect(page.getByRole('heading', { name: 'Pantalla de turnos' })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'Inicia sesión' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'En atención' })).toHaveCount(0);
+    await page.goto('/book/synthetic-unknown-shop/client');
+    await expect(page.getByRole('status').filter({ hasText: 'no está habilitada' })).toBeVisible();
+    const kiosk = await page.goto('/kiosk/synthetic-unknown-shop');
+    expect(kiosk?.status()).toBe(404);
+    await expect(page.getByRole('button', { name: 'Confirmar reserva' })).toHaveCount(0);
     await page.goto('/superadmin');
     await expect(
       page.getByRole('heading', { level: 1, name: /Volantius Super-Admin/i }),

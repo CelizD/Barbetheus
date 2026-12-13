@@ -601,12 +601,13 @@ export async function confirmAppointment(
                 phone: input.customerPhone,
               })
             : null;
-        // 5. Insert appointment header
+        // 5. Insert appointment header. The legacy public resolver already checked opt-in
+        // under the branch lock; do not introduce a 0043-column dependency for staff/MVP.
         const aptRes = await client.query<{ id: string; version: number }>(
           `INSERT INTO booking.appointments (
              tenant_id, branch_id, customer_name, source, status, start_at, end_at, created_by_user_id, customer_id, notify_email, policy_snapshot
            )
-           VALUES ($1, $2, $3, $4, 'confirmed', $5::timestamptz, $6::timestamptz, $7, $8, $9, COALESCE((SELECT jsonb_build_object('cancellation',booking_policy_text,'noShow',no_show_policy_text) FROM core.portal_branding WHERE tenant_id=$1),'{}'::jsonb) || CASE WHEN $10::boolean THEN COALESCE((SELECT jsonb_build_object('publicPayAtShop',true,'freeCancelHours',free_cancel_hours) FROM booking.deposit_policies WHERE tenant_id=$1 AND branch_id=$2 AND NOT enabled AND public_booking_opt_in),'{}'::jsonb) ELSE '{}'::jsonb END)
+           VALUES ($1, $2, $3, $4, 'confirmed', $5::timestamptz, $6::timestamptz, $7, $8, $9, COALESCE((SELECT jsonb_build_object('cancellation',booking_policy_text,'noShow',no_show_policy_text) FROM core.portal_branding WHERE tenant_id=$1),'{}'::jsonb) || CASE WHEN $10::boolean THEN COALESCE((SELECT jsonb_build_object('publicPayAtShop',true,'freeCancelHours',free_cancel_hours) FROM booking.deposit_policies WHERE tenant_id=$1 AND branch_id=$2 AND NOT enabled),'{}'::jsonb) ELSE '{}'::jsonb END)
            RETURNING id, version`,
           [
             actor.tenantId,

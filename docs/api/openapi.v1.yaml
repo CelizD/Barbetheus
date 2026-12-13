@@ -1401,7 +1401,10 @@ paths:
           required: true
           schema: { type: string, format: uuid }
       responses:
-        '200': { description: Política y configured; false indica que no hay política persistida }
+        '200':
+          {
+            description: Política con configured y publicBookingEnabled; se requiere confirmación explícita del propietario,
+          }
         '403': { description: Sin autorización o MFA }
         '404': { description: Sucursal no disponible }
     put:

@@ -105,6 +105,17 @@ describe.skipIf(!disposable)('Legacy real public booking and queue isolation', (
     await expect(getBranchDepositPolicy(pool, actor, other.t.branchId)).rejects.toThrow(
       'NOT_FOUND',
     );
+    // A historical no-deposit row is not public booking consent.
+    await pool.query(
+      'INSERT INTO booking.deposit_policies(tenant_id,branch_id,enabled) VALUES($1,$2,false)',
+      [t.tenantId, t.branchId],
+    );
+    expect(await listLegacyPublicBookingBranches(pool, t.slug)).toEqual([]);
+    expect(await getBranchDepositPolicy(pool, actor, t.branchId)).toMatchObject({
+      configured: true,
+      enabled: false,
+      publicBookingEnabled: false,
+    });
     const disabled = { ...policy, branchId: t.branchId, enabled: false };
     await upsertBranchDepositPolicy(pool, actor, disabled, requestId);
     expect(await listLegacyPublicBookingBranches(pool, t.slug)).toEqual([t.branchId]);

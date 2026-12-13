@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import type { DepositPolicy } from '@/modules/booking/domain/deposits';
 import { callBarbetheusApi, type AdminSessionCredentials } from './api-client';
 
-type Policy = DepositPolicy & { configured: boolean };
+type Policy = DepositPolicy & { configured: boolean; publicBookingEnabled: boolean };
 
 export function BranchBookingPolicy({
   session,
@@ -41,7 +41,7 @@ export function BranchBookingPolicy({
       if (!active) return;
       if (res.ok && res.data) {
         setPolicy(res.data);
-        setEnabled(res.data.enabled || !res.data.configured);
+        setEnabled(!res.data.publicBookingEnabled);
       } else
         setMessage({
           error: true,
@@ -71,7 +71,7 @@ export function BranchBookingPolicy({
     setBusy(false);
     if (result.ok && result.data) {
       setPolicy(result.data);
-      setEnabled(result.data.enabled);
+      setEnabled(!result.data.publicBookingEnabled);
       setMessage({ error: false, text: es ? 'Política guardada.' : 'Policy saved.' });
     } else {
       const security =
@@ -109,7 +109,7 @@ export function BranchBookingPolicy({
         <>
           <p>
             <strong>{es ? 'Política guardada:' : 'Saved policy:'}</strong>{' '}
-            {policy.configured && !policy.enabled
+            {policy.publicBookingEnabled
               ? es
                 ? 'Pago en la barbería'
                 : 'Pay at the shop'
@@ -140,7 +140,7 @@ export function BranchBookingPolicy({
           <button
             className="bt-btn bt-btn-primary"
             type="button"
-            disabled={busy || (policy.configured && enabled === policy.enabled)}
+            disabled={busy || (policy.configured && enabled === !policy.publicBookingEnabled)}
             onClick={() => void save()}
           >
             {es ? 'Guardar política de reservas' : 'Save booking policy'}

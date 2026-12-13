@@ -10,8 +10,9 @@ const session = { tenantId: 'test-tenant', branchId: 'test-branch' };
 const json = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
 const error = (code: string, status = 403) =>
   new Response(JSON.stringify({ error: { code } }), { status });
-const basePolicy: DepositPolicy & { configured: boolean } = {
+const basePolicy: DepositPolicy & { configured: boolean; publicBookingEnabled: boolean } = {
   configured: false,
+  publicBookingEnabled: false,
   enabled: true,
   mode: 'percent',
   percentBps: 2500,
@@ -37,7 +38,7 @@ describe('Real branch-specific configuration', () => {
             return getCount++ === 0 ? error('MFA_REQUIRED') : json(basePolicy);
           return putCount++ === 0
             ? error('REAUTH_REQUIRED')
-            : json({ ...basePolicy, configured: true, enabled: false });
+            : json({ ...basePolicy, configured: true, enabled: false, publicBookingEnabled: true });
         });
         render(<BranchBookingPolicy session={session} locale={locale} fetchImpl={fetchImpl} />);
         await screen.findByRole('alert');
@@ -170,6 +171,19 @@ describe('Real branch-specific configuration', () => {
       1,
     );
   });
+  it('does not infer an owner opt-in from an inherited disabled deposit policy', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({ ...basePolicy, configured: true, enabled: false, publicBookingEnabled: false }),
+      );
+    render(<BranchBookingPolicy session={session} locale="en" fetchImpl={fetchImpl} />);
+    const choice = await screen.findByLabelText('Payment option');
+    expect(choice).toHaveValue('deposit');
+    expect(screen.getByText('No reservations without a deposit')).toBeInTheDocument();
+    fireEvent.change(choice, { target: { value: 'shop' } });
+    expect(screen.getByRole('button', { name: 'Save booking policy' })).toBeEnabled();
+  });
   it('handles revoked permissions without enabling a default policy', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(error('FORBIDDEN'));
     render(<BranchBookingPolicy session={session} locale="en" fetchImpl={fetchImpl} />);
@@ -180,7 +194,9 @@ describe('Real branch-specific configuration', () => {
   it('keeps a configured choice visible when a non-security save fails', async () => {
     const fetchImpl = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(json({ ...basePolicy, enabled: false, configured: true }))
+      .mockResolvedValueOnce(
+        json({ ...basePolicy, enabled: false, configured: true, publicBookingEnabled: true }),
+      )
       .mockResolvedValueOnce(error('VALIDATION_ERROR', 400));
     render(<BranchBookingPolicy session={session} locale="en" fetchImpl={fetchImpl} />);
     const choice = await screen.findByLabelText('Payment option');

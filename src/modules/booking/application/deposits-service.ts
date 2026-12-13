@@ -18,6 +18,7 @@ import {
 
 interface RawDepositPolicyRow {
   readonly enabled: boolean;
+  readonly public_booking_opt_in: boolean;
   readonly mode: 'percent' | 'fixed';
   readonly percent_bps: number;
   readonly fixed_amount_minor: string | number;
@@ -42,7 +43,7 @@ export async function getBranchDepositPolicy(
   pool: Pool,
   actor: VerifiedActorContext,
   branchId: string,
-): Promise<DepositPolicy & { configured: boolean }> {
+): Promise<DepositPolicy & { configured: boolean; publicBookingEnabled: boolean }> {
   assertInteractiveSession(actor);
   if (actor.role !== 'owner') throw new AppError('FORBIDDEN');
   assertAuthorized(actor, { action: 'branch.manage', tenantId: actor.tenantId });
@@ -56,7 +57,7 @@ export async function getBranchDepositPolicy(
       );
       if (branch.rowCount !== 1) throw new AppError('NOT_FOUND');
       const res = await client.query<RawDepositPolicyRow>(
-        `SELECT enabled, mode, percent_bps, fixed_amount_minor, currency,
+        `SELECT enabled, public_booking_opt_in, mode, percent_bps, fixed_amount_minor, currency,
               free_cancel_hours, no_show_forfeit
        FROM booking.deposit_policies
        WHERE branch_id = $1`,
@@ -65,6 +66,7 @@ export async function getBranchDepositPolicy(
       return {
         ...(res.rows[0] ? mapPolicyRow(res.rows[0]) : DEFAULT_DEPOSIT_POLICY),
         configured: !!res.rows[0],
+        publicBookingEnabled: res.rows[0]?.public_booking_opt_in === true && !res.rows[0].enabled,
       };
     },
   );
@@ -75,7 +77,7 @@ export async function upsertBranchDepositPolicy(
   actor: VerifiedActorContext,
   input: z.infer<typeof upsertDepositPolicySchema>,
   requestId: RequestId,
-): Promise<DepositPolicy & { configured: true }> {
+): Promise<DepositPolicy & { configured: true; publicBookingEnabled: boolean }> {
   assertInteractiveSession(actor);
   if (actor.role !== 'owner') throw new AppError('FORBIDDEN');
   assertAuthorized(actor, { action: 'branch.manage', tenantId: actor.tenantId });
@@ -92,18 +94,19 @@ export async function upsertBranchDepositPolicy(
       const res = await client.query<RawDepositPolicyRow>(
         `INSERT INTO booking.deposit_policies (
          tenant_id, branch_id, enabled, mode, percent_bps, fixed_amount_minor,
-         currency, free_cancel_hours, no_show_forfeit
+         currency, free_cancel_hours, no_show_forfeit, public_booking_opt_in
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOT $3::boolean)
        ON CONFLICT (tenant_id, branch_id) DO UPDATE SET
          enabled = EXCLUDED.enabled,
+         public_booking_opt_in = EXCLUDED.public_booking_opt_in,
          mode = EXCLUDED.mode,
          percent_bps = EXCLUDED.percent_bps,
          fixed_amount_minor = EXCLUDED.fixed_amount_minor,
          currency = EXCLUDED.currency,
          free_cancel_hours = EXCLUDED.free_cancel_hours,
          no_show_forfeit = EXCLUDED.no_show_forfeit
-       RETURNING enabled, mode, percent_bps, fixed_amount_minor, currency,
+       RETURNING enabled, public_booking_opt_in, mode, percent_bps, fixed_amount_minor, currency,
                  free_cancel_hours, no_show_forfeit`,
         [
           actor.tenantId,
@@ -133,7 +136,11 @@ export async function upsertBranchDepositPolicy(
           fixedAmountMinor: input.fixedAmountMinor,
         },
       });
-      return { ...mapPolicyRow(res.rows[0]!), configured: true };
+      return {
+        ...mapPolicyRow(res.rows[0]!),
+        configured: true,
+        publicBookingEnabled: res.rows[0]!.public_booking_opt_in && !res.rows[0]!.enabled,
+      };
     },
   );
 }

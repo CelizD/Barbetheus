@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 describe('SuperAdminConsole (Volantius multi-tenant governance UI)', () => {
-  it('renders demo tenants, switches ES/EN locale, and connects to live /api/v1/superadmin/tenants', async () => {
+  it('starts without demo tenants, switches ES/EN locale, and connects to live /api/v1/superadmin/tenants', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -28,6 +28,16 @@ describe('SuperAdminConsole (Volantius multi-tenant governance UI)', () => {
                 subscriptionStatus: 'active',
                 activeSupportGrants: 1,
               },
+              {
+                tenantId: 't-live-2',
+                slug: 'new',
+                name: 'New shop',
+                status: 'active',
+                activeBranches: 1,
+                planCode: null,
+                subscriptionStatus: null,
+                activeSupportGrants: 0,
+              },
             ],
           },
         }),
@@ -35,11 +45,12 @@ describe('SuperAdminConsole (Volantius multi-tenant governance UI)', () => {
       ),
     );
 
-    render(<SuperAdminConsole initialLocale="es" demoMode />);
-    expect(screen.getByText('Barbería Central MX')).toBeInTheDocument();
+    render(<SuperAdminConsole initialLocale="es" />);
+    expect(screen.queryByText('Barbería Central MX')).not.toBeInTheDocument();
+    expect(screen.getByText('Sin conexión')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'EN' }));
-    expect(screen.getByText('Demo preview')).toBeInTheDocument();
+    expect(screen.getByText('Not connected')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'ES' }));
 
     fireEvent.change(screen.getByLabelText('Token de sesión volantius_support (solo en memoria)'), {
@@ -54,6 +65,12 @@ describe('SuperAdminConsole (Volantius multi-tenant governance UI)', () => {
       expect(screen.getByText('Barbería Live')).toBeInTheDocument();
     });
     expect(screen.getByText('Conectado a API en vivo')).toBeInTheDocument();
+    expect(screen.getByText(/Sin plan · Sin suscripción/)).toBeInTheDocument();
+    expect(screen.queryByText(/free/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Tenant de contexto (UUID)'), {
+      target: { value: 'new-context' },
+    });
+    expect(screen.queryByText('Barbería Live')).not.toBeInTheDocument();
   });
 
   it('displays accessible error alert when superadmin API rejects credentials', async () => {

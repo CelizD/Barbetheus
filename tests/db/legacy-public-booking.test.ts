@@ -283,14 +283,14 @@ describe.skipIf(!disposable)('Legacy real public booking and queue isolation', (
             ).rows,
         ),
       ).toEqual([]);
-      const sendTemplateMessage = vi.fn(async (_input: SendWhatsAppTemplateInput) => ({
+      const sendTemplateMessage = vi.fn(async (input: SendWhatsAppTemplateInput) => ({
         outcome: 'sent' as const,
-        providerMessageId: 'synthetic-delivery-id',
+        providerMessageId: 'synthetic-delivery-' + input.templateName,
         errorDetail: null,
       }));
       // Isolate this fixture from older due events by prioritizing its confirmation.
       await pool.query(
-        `UPDATE audit.outbox_events SET available_at=now()-interval '10 years' WHERE id IN (SELECT outbox_event_id FROM messaging.messages WHERE tenant_id=$1 AND dedup_key=$2)`,
+        `UPDATE audit.outbox_events SET available_at=now()-interval '10 years',created_at=now()-interval '10 years' WHERE id IN (SELECT outbox_event_id FROM messaging.messages WHERE tenant_id=$1 AND dedup_key=$2)`,
         [t.tenantId, queued[0]!.dedup_key],
       );
       await dispatchDueOutbox(
@@ -317,7 +317,7 @@ describe.skipIf(!disposable)('Legacy real public booking and queue isolation', (
         ).toEqual({ granted: false });
       });
       await pool.query(
-        `UPDATE audit.outbox_events SET available_at=now()-interval '10 years' WHERE id IN (SELECT outbox_event_id FROM messaging.messages WHERE tenant_id=$1 AND dedup_key=$2)`,
+        `UPDATE audit.outbox_events SET available_at=now()-interval '10 years',created_at=now()-interval '10 years' WHERE id IN (SELECT outbox_event_id FROM messaging.messages WHERE tenant_id=$1 AND dedup_key=$2)`,
         [t.tenantId, queued[1]!.dedup_key],
       );
       await dispatchDueOutbox(

@@ -14,7 +14,6 @@ import {
   listLegacyPublicBookingBranches,
   publicAvailability,
   reserveGuest,
-  transitionAppointmentStatus,
 } from '@/modules/booking';
 import {
   readBookingSetup,
@@ -24,6 +23,17 @@ import {
   getBranchDepositPolicy,
   upsertBranchDepositPolicy,
 } from '@/modules/booking/application/deposits-service';
+import {
+  requestCustomerAccess,
+  verifyCustomerAccess,
+  loginCustomer,
+  customerHistory,
+  issueCustomerCheckin,
+  redeemCustomerCheckin,
+  cancelCustomerAppointment,
+  logoutCustomer,
+} from '@/modules/booking/application/customer-portal';
+import { withUnscopedAppTransaction } from '@/adapters/postgres/tenant-context';
 import { readLiveQueue } from '@/modules/booking/application/live-queue';
 import { resetEnvCacheForTesting } from '@/shared/config/env';
 import { parseTenantId, parseUserId, parseBranchId, createRequestId } from '@/shared/kernel/ids';
@@ -192,12 +202,126 @@ describe.skipIf(!disposable)('Legacy real public booking and queue isolation', (
     if (!result || result.status !== 'fulfilled') throw new Error('Expected confirmed reservation');
     expect(result.value.body.status).toBe('confirmed');
     expect((await readLiveQueue(pool, actor, t.slug, t.branchId)).turns).toEqual([]);
-    await transitionAppointmentStatus(pool, actor, result.value.body.id, 'checked_in', meta);
+    // Email service is substituted only in tests, never in runtime.
+    let link = '';
+    const password = 'Synthetic!' + randomUUID();
+    const sender = {
+      sendEmail: async (input: { textBody: string }) => {
+        link = input.textBody.split('\n').at(-1)!;
+        return {
+          outcome: 'sent' as const,
+          providerMessageId: 'test-provider-id',
+          errorDetail: null,
+        };
+      },
+    };
+    await requestCustomerAccess(pool, t.slug, guest.customerEmail, null, sender);
+    const challenge = link;
+    const session = await verifyCustomerAccess(pool, t.slug, challenge, password, null);
+    await expect(verifyCustomerAccess(pool, t.slug, challenge, password, null)).rejects.toThrow(
+      'UNAUTHORIZED',
+    );
+    await expect(
+      loginCustomer(pool, t.slug, guest.customerEmail, 'bad-password', null),
+    ).rejects.toThrow('UNAUTHORIZED');
+    const passwordSession = await loginCustomer(pool, t.slug, guest.customerEmail, password, null);
+    expect(await customerHistory(pool, t.slug, passwordSession)).toMatchObject([
+      { id: result.value.body.id },
+    ]);
+    await expect(
+      loginCustomer(pool, other.t.slug, guest.customerEmail, password, null),
+    ).rejects.toThrow('UNAUTHORIZED');
+    await expect(customerHistory(pool, other.t.slug, session)).rejects.toThrow('UNAUTHORIZED');
+    expect(await customerHistory(pool, t.slug, session)).toMatchObject([
+      { id: result.value.body.id, status: 'confirmed', canCancel: true, canCheckIn: false },
+    ]);
+    expect(
+      await withUnscopedAppTransaction(
+        pool,
+        async (c) => (await c.query('SELECT * FROM booking.customer_portal_access')).rows,
+      ),
+    ).toEqual([]);
+    // A different verified email must not expose or mutate the guest appointment.
+    await requestCustomerAccess(pool, t.slug, randomUUID() + '@example.test', null, sender);
+    const unrelated = await verifyCustomerAccess(pool, t.slug, link, password, null);
+    expect(await customerHistory(pool, t.slug, unrelated)).toEqual([]);
+    await expect(
+      cancelCustomerAppointment(pool, t.slug, unrelated, result.value.body.id, requestId),
+    ).rejects.toThrow('RULE_VIOLATION');
+    await expect(issueCustomerCheckin(pool, t.slug, session, result.value.body.id)).rejects.toThrow(
+      'RULE_VIOLATION',
+    );
+    // Move a synthetic booking into the arrival window for the disposable database only.
+    await pool.query(
+      "UPDATE booking.appointments SET start_at=now()+interval '5 minutes',end_at=now()+interval '35 minutes' WHERE id=$1",
+      [result.value.body.id],
+    );
+    const code = await issueCustomerCheckin(pool, t.slug, session, result.value.body.id);
+    await expect(
+      redeemCustomerCheckin(pool, t.slug, second.id, code, null, requestId),
+    ).rejects.toThrow('RULE_VIOLATION');
+    await expect(
+      redeemCustomerCheckin(pool, other.t.slug, other.t.branchId, code, null, requestId),
+    ).rejects.toThrow('UNAUTHORIZED');
+    expect(await redeemCustomerCheckin(pool, t.slug, t.branchId, code, null, requestId)).toEqual({
+      folio: result.value.body.id.slice(-8).toUpperCase(),
+    });
+    await expect(
+      redeemCustomerCheckin(pool, t.slug, t.branchId, code, null, requestId),
+    ).rejects.toThrow('UNAUTHORIZED');
+    expect(await customerHistory(pool, t.slug, session)).toMatchObject([
+      { status: 'checked_in', canCheckIn: false },
+    ]);
+    const secondSlot = (await publicAvailability(pool, t.slug, query, null)).find(
+      (s) => Date.parse(s.startAt) >= Date.parse(result.value.body.endAt),
+    )!;
+    const secondReservation = await reserveGuest(
+      pool,
+      t.slug,
+      { ...guest, slotToken: secondSlot.slotToken },
+      randomUUID(),
+      requestId,
+      null,
+    );
+    await cancelCustomerAppointment(pool, t.slug, session, secondReservation.body.id, requestId);
+    expect(await customerHistory(pool, t.slug, session)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: secondReservation.body.id, status: 'cancelled' }),
+      ]),
+    );
+    await requestCustomerAccess(pool, t.slug, guest.customerEmail, null, sender);
+    const newPassword = 'Reset!' + randomUUID();
+    const resetSession = await verifyCustomerAccess(pool, t.slug, link, newPassword, null);
+    await expect(loginCustomer(pool, t.slug, guest.customerEmail, password, null)).rejects.toThrow(
+      'UNAUTHORIZED',
+    );
+    await expect(customerHistory(pool, t.slug, passwordSession)).rejects.toThrow('UNAUTHORIZED');
+    await expect(customerHistory(pool, t.slug, session)).rejects.toThrow('UNAUTHORIZED');
+    await logoutCustomer(pool, t.slug, resetSession);
+    await expect(customerHistory(pool, t.slug, resetSession)).rejects.toThrow('UNAUTHORIZED');
+    await logoutCustomer(pool, t.slug, session);
+    await expect(customerHistory(pool, t.slug, session)).rejects.toThrow('UNAUTHORIZED');
+    const finalSession = await loginCustomer(pool, t.slug, guest.customerEmail, newPassword, null);
+    await pool.query('UPDATE crm.customers SET email=$2 WHERE tenant_id=$1 AND lower(email)=$3', [
+      t.tenantId,
+      randomUUID() + '@example.test',
+      guest.customerEmail.toLowerCase(),
+    ]);
+    await expect(customerHistory(pool, t.slug, finalSession)).rejects.toThrow('UNAUTHORIZED');
+    await expect(
+      loginCustomer(pool, t.slug, guest.customerEmail, newPassword, null),
+    ).rejects.toThrow('UNAUTHORIZED');
+
     expect((await readLiveQueue(pool, actor, t.slug, t.branchId)).turns).toEqual([
       {
         folio: result.value.body.id.slice(-8).toUpperCase(),
         status: 'checked_in',
-        startAt: result.value.body.startAt,
+        startAt: (
+          await pool.query<{ start_at: Date }>(
+            'SELECT start_at FROM booking.appointments WHERE id=$1',
+            [result.value.body.id],
+          )
+        ).rows[0]!.start_at.toISOString(),
       },
     ]);
     await expect(readLiveQueue(pool, other.actor, t.slug, t.branchId)).rejects.toThrow('NOT_FOUND');

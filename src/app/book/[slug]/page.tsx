@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import { resolveCustomerPortal } from '@/modules/booking/application/customer-portal';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getAppPostgresPool } from '@/adapters/postgres/client';
@@ -50,9 +52,25 @@ export default async function PublicBookingPage({
     }
 
     const eligibleIds = await listLegacyPublicBookingBranches(pool, slug);
-    if (eligibleIds.length)
-      return <LegacyPublicBooking catalog={catalog} eligibleIds={eligibleIds} />;
-    return <PublicCatalogOnly catalog={catalog} />;
+    const portalAvailable = await resolveCustomerPortal(pool, slug)
+      .then(() => true)
+      .catch(() => false);
+    return (
+      <>
+        {portalAvailable && (
+          <nav className="bt-shell">
+            <Link className="bt-btn" href={'/book/' + encodeURIComponent(slug) + '/client'}>
+              Mis citas
+            </Link>
+          </nav>
+        )}
+        {eligibleIds.length ? (
+          <LegacyPublicBooking catalog={catalog} eligibleIds={eligibleIds} />
+        ) : (
+          <PublicCatalogOnly catalog={catalog} />
+        )}
+      </>
+    );
   } catch {
     notFound();
   }

@@ -21,3 +21,4 @@ export {
   type RecordMovementInput,
   type StockLevelView,
 } from './application/inventory-service';
+export { createInventorySetup, inventorySetupSchema } from './application/inventory-setup';

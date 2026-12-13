@@ -23,6 +23,13 @@ const COPY = {
     password: 'Contraseña',
     reauthBtn: 'Confirmar contraseña',
     reauthOk: 'Contraseña confirmada.',
+    reauthMfaHelp: 'Confirma también el código actual de tu aplicación de autenticación.',
+    mfaNeeded: 'Tu cuenta tiene un autenticador activo. Ingresa el código de 6 dígitos.',
+    invalidCredentials:
+      'Contraseña o código incorrecto, o la sesión expiró. Intenta de nuevo o inicia sesión.',
+    invalidOrigin:
+      'La dirección desde la que abriste BARBETHEUS no coincide con el dominio autorizado. Abre el dominio oficial o contacta a soporte.',
+    forbidden: 'Tu cuenta no tiene permiso para realizar esta operación.',
     enrollTitle: '2. Activa el autenticador',
     beginBtn: 'Generar clave',
     secretLabel: 'Clave secreta (agrégala en tu app de autenticación)',
@@ -54,6 +61,13 @@ const COPY = {
     password: 'Password',
     reauthBtn: 'Confirm password',
     reauthOk: 'Password confirmed.',
+    reauthMfaHelp: 'Also confirm the current code from your authenticator app.',
+    mfaNeeded: 'Your account has an active authenticator. Enter its 6-digit code.',
+    invalidCredentials:
+      'Incorrect password or code, or the session has expired. Try again or sign in.',
+    invalidOrigin:
+      'The address you opened BARBETHEUS from does not match the authorized domain. Open the official domain or contact support.',
+    forbidden: 'Your account does not have permission to perform this operation.',
     enrollTitle: '2. Enable the authenticator',
     beginBtn: 'Generate key',
     secretLabel: 'Secret key (add it to your authenticator app)',
@@ -86,12 +100,15 @@ export function AccountSecurity({
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [password, setPassword] = useState('');
+  const [reauthCode, setReauthCode] = useState('');
+  const [mfaRequested, setMfaRequested] = useState(false);
   const [enrollment, setEnrollment] = useState<{ secret: string; otpauthUri: string } | null>(null);
   const [code, setCode] = useState('');
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const t = COPY[locale];
+  const needsReauthCode = mfaRequested || Boolean(status?.enrolled && !status.sessionMfaVerified);
 
   useEffect(() => {
     const active = loadActiveSession();
@@ -108,9 +125,18 @@ export function AccountSecurity({
     });
   }, [initialLocale]);
 
-  function describeFailure(result: { status: number; errorCode?: string | undefined }): string {
+  function describeFailure(result: {
+    status: number;
+    errorCode?: string | undefined;
+    errorFields?: readonly string[] | undefined;
+  }): string {
     if (result.status === 429) return t.rateLimited;
     if (result.errorCode === 'REAUTH_REQUIRED') return t.reauthNeeded;
+    if (result.errorCode === 'MFA_REQUIRED') return t.mfaNeeded;
+    if (result.status === 401) return t.invalidCredentials;
+    if (result.errorCode === 'FORBIDDEN') {
+      return result.errorFields?.includes('origin') ? t.invalidOrigin : t.forbidden;
+    }
     return t.failed;
   }
 
@@ -127,17 +153,38 @@ export function AccountSecurity({
   async function handleReauth(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || password.length < 1) return;
+    if (needsReauthCode && !/^\d{6}$/.test(reauthCode.trim())) {
+      setMessage({ tone: 'error', text: t.invalidCode });
+      return;
+    }
     setBusy(true);
     setMessage(null);
-    const res = await callBarbetheusApi({
+    const res = await callBarbetheusApi<{ reauthenticatedAt: string; mfaVerified: boolean }>({
       path: '/iam/reauth',
       method: 'POST',
       session,
       locale,
-      body: { password },
+      body: { password, ...(needsReauthCode ? { totpCode: reauthCode.trim() } : {}) },
     });
     setBusy(false);
     setPassword('');
+    setReauthCode('');
+    if (res.errorCode === 'MFA_REQUIRED') {
+      setMfaRequested(true);
+      setStatus({ enrolled: true, sessionMfaVerified: false });
+    }
+    if (res.ok) {
+      setMfaRequested(false);
+      if (res.data?.mfaVerified) {
+        setStatus((previous) =>
+          needsReauthCode
+            ? { enrolled: true, sessionMfaVerified: true }
+            : previous
+              ? { ...previous, sessionMfaVerified: true }
+              : null,
+        );
+      }
+    }
     setMessage(
       res.ok ? { tone: 'ok', text: t.reauthOk } : { tone: 'error', text: describeFailure(res) },
     );
@@ -255,12 +302,31 @@ export function AccountSecurity({
                   className="bt-input"
                 />
               </div>
+              {needsReauthCode && (
+                <div className="bt-field">
+                  <label htmlFor="sec-reauth-code" className="bt-label">
+                    {t.codeLabel}
+                  </label>
+                  <input
+                    id="sec-reauth-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={reauthCode}
+                    onChange={(e) => setReauthCode(e.target.value)}
+                    className="bt-input"
+                    required
+                  />
+                  <p className="bt-tagline">{t.reauthMfaHelp}</p>
+                </div>
+              )}
               <button type="submit" className="bt-btn" disabled={busy || !session}>
                 {t.reauthBtn}
               </button>
             </form>
 
-            {!status?.enrolled ? (
+            {status?.enrolled === false && !mfaRequested ? (
               <section aria-labelledby="sec-enroll">
                 <h2 id="sec-enroll" className="bt-section-title">
                   {t.enrollTitle}

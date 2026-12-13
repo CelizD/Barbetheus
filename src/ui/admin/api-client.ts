@@ -14,6 +14,7 @@ export interface ApiCallResult<T> {
   readonly data?: T;
   readonly errorCode?: string;
   readonly errorMessage?: string;
+  readonly errorFields?: readonly string[];
   readonly requestId?: string;
 }
 
@@ -23,7 +24,7 @@ export interface ApiCallResult<T> {
  */
 export async function callBarbetheusApi<T>(params: {
   readonly path: string;
-  readonly method: 'GET' | 'POST' | 'PUT';
+  readonly method: 'GET' | 'POST' | 'PUT' | 'PATCH';
   readonly session: AdminSessionCredentials;
   readonly locale: 'es' | 'en';
   readonly body?: unknown;
@@ -63,7 +64,12 @@ export async function callBarbetheusApi<T>(params: {
     const json = (await res.json()) as {
       data?: T;
       meta?: { requestId?: string };
-      error?: { code?: string; message?: string; requestId?: string };
+      error?: {
+        code?: string;
+        message?: string;
+        requestId?: string;
+        details?: readonly { field?: string }[];
+      };
     };
 
     if (!res.ok) {
@@ -72,6 +78,13 @@ export async function callBarbetheusApi<T>(params: {
         status: res.status,
         errorCode: json.error?.code ?? 'HTTP_ERROR',
         errorMessage: json.error?.message ?? `HTTP ${res.status}`,
+        ...(Array.isArray(json.error?.details)
+          ? {
+              errorFields: json.error.details.flatMap((d) =>
+                typeof d?.field === 'string' ? [d.field] : [],
+              ),
+            }
+          : {}),
         ...(json.error?.requestId ? { requestId: json.error.requestId } : {}),
       };
     }

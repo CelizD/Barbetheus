@@ -5,7 +5,7 @@ import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { recordAuditEvent } from '@/modules/audit';
 import { assertAuthorized, type VerifiedActorContext } from '@/modules/iam';
 import { AppError } from '@/shared/http/errors';
-import type { RequestId } from '@/shared/kernel/ids';
+import { parseBranchId, type RequestId } from '@/shared/kernel/ids';
 import { SUPPORTED_CURRENCIES, type CurrencyCode } from '@/shared/kernel/money';
 import { calculateSaleTotals } from '../domain/calculator';
 
@@ -101,7 +101,11 @@ export async function openCashSession(
   readonly openingFloatMinor: number;
   readonly version: number;
 }> {
-  assertAuthorized(actor, { action: 'cash.operate', tenantId: actor.tenantId });
+  assertAuthorized(actor, {
+    action: 'cash.operate',
+    tenantId: actor.tenantId,
+    branchId: parseBranchId(input.branchId),
+  });
 
   try {
     return await withTenantTransaction(
@@ -199,9 +203,10 @@ export async function closeCashSession(
         id: string;
         status: string;
         opening_float_minor: string;
+        branch_id: string;
         version: number;
       }>(
-        `SELECT id, status, opening_float_minor::text, version
+        `SELECT id, status, opening_float_minor::text, branch_id, version
          FROM sales.cash_sessions
          WHERE id = $1
          FOR UPDATE`,
@@ -212,6 +217,11 @@ export async function closeCashSession(
       if (!session) {
         throw new AppError('NOT_FOUND');
       }
+      assertAuthorized(actor, {
+        action: 'cash.close',
+        tenantId: actor.tenantId,
+        branchId: parseBranchId(session.branch_id),
+      });
       if (session.status !== 'open') {
         throw new AppError('CONFLICT', {
           details: [{ field: 'status', issue: 'Cash session is already closed.' }],
@@ -304,7 +314,11 @@ export async function createSale(
   readonly totalMinor: number;
   readonly paidMinor: number;
 }> {
-  assertAuthorized(actor, { action: 'sales.write', tenantId: actor.tenantId });
+  assertAuthorized(actor, {
+    action: 'sales.write',
+    tenantId: actor.tenantId,
+    branchId: parseBranchId(input.branchId),
+  });
 
   const calculated = calculateSaleTotals({
     currency: input.currency,
@@ -433,6 +447,16 @@ export async function captureSalePayment(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
+      const saleBranch = await client.query<{ branch_id: string }>(
+        'SELECT branch_id FROM sales.sales WHERE id=$1',
+        [saleId],
+      );
+      if (!saleBranch.rows[0]) throw new AppError('NOT_FOUND');
+      assertAuthorized(actor, {
+        action: 'sales.write',
+        tenantId: actor.tenantId,
+        branchId: parseBranchId(saleBranch.rows[0].branch_id),
+      });
       // 1. Idempotency check
       const priorRes = await client.query<{
         payload_hash: string;
@@ -506,6 +530,14 @@ export async function captureSalePayment(
       }
 
       const effectiveCashSessionId = input.cashSessionId ?? sale.cash_session_id;
+      if (input.method === 'cash' && !effectiveCashSessionId) throw new AppError('RULE_VIOLATION');
+      if (effectiveCashSessionId) {
+        const cash = await client.query(
+          "SELECT id FROM sales.cash_sessions WHERE id=$1 AND branch_id=$2 AND currency=$3 AND status='open' FOR UPDATE",
+          [effectiveCashSessionId, saleBranch.rows[0].branch_id, input.currency],
+        );
+        if (!cash.rowCount) throw new AppError('RULE_VIOLATION');
+      }
 
       const payRes = await client.query<{ id: string }>(
         `INSERT INTO sales.payments (

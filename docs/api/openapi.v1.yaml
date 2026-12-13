@@ -1552,6 +1552,62 @@ paths:
           description: Respuesta consultiva con citas de fuente/periodo o rechazo explícito BR-071
         '403':
           description: Permiso report.read insuficiente
+  /owner/operations:
+    get:
+      operationId: getOwnerOperations
+      summary: Lectura de registros operativos del tenant y sucursal autorizados (legacy)
+      tags: [Core]
+      parameters:
+        - name: branchId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: section
+          in: query
+          required: true
+          schema: { type: string, enum: [pos, inventory, commissions, messaging] }
+      responses:
+        '200':
+          description: Registros persistidos de caja, inventario, comisiones o mensajería; límites explícitos y destinatarios enmascarados
+        '400':
+          description: Consulta inválida
+        '403':
+          description: Permisos o MFA insuficientes
+        '404':
+          description: Sucursal inaccesible o perfil no habilitado
+  /inventory/setup:
+    post:
+      operationId: createInventorySetup
+      summary: Alta de almacén o producto por propietario o administrador autorizado (legacy)
+      tags: [Inventory]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, branchId, name]
+              properties:
+                kind: { type: string, enum: [location, item] }
+                branchId: { type: string, format: uuid }
+                name: { type: string }
+                code: { type: string }
+                sku: { type: string }
+                itemKind: { type: string, enum: [retail_product, consumable] }
+                reorderPoint: { type: integer, minimum: 0 }
+                unitCostMinor: { type: integer, minimum: 0 }
+                currency: { type: string, enum: [MXN, USD] }
+      responses:
+        '201':
+          description: Registro persistido con identificador y auditoría
+        '400':
+          description: Datos o moneda inválidos
+        '403':
+          description: Sin permiso
+        '404':
+          description: Sucursal no encontrada o perfil no habilitado
+        '409':
+          description: Código o SKU duplicado
   /owner/settings:
     get:
       operationId: getLegacyOwnerSettings

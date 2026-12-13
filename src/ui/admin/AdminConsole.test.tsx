@@ -10,130 +10,11 @@ afterEach(() => {
 });
 
 describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () => {
-  it('navigates all 6 operational workspaces in demo mode, performs mutations, and switches locale', async () => {
-    render(<AdminConsole initialLocale="es" demoMode />);
-
-    // Branch selector
-    fireEvent.change(screen.getByLabelText('Sucursal activa'), {
-      target: { value: 'Sucursal Condesa' },
-    });
-
-    // 1. Agenda check-in, cancel, Week/Month views & barber break block
-    expect(screen.getByRole('heading', { name: 'Agenda y reservaciones' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Semana' }));
-    expect(screen.getByLabelText('Vista semanal')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Mes' }));
-    expect(screen.getByLabelText('Vista mensual')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Día' }));
-
-    fireEvent.change(screen.getByLabelText('Descanso / comida / tarea interna'), {
-      target: { value: 'Comida 14:00' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Bloquear horario' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Comida 14:00');
-
-    const checkInButtons = screen.getAllByRole('button', { name: 'Registrar llegada' });
-    fireEvent.click(checkInButtons[0]!);
-    expect(screen.getByRole('status')).toHaveTextContent('Llegada registrada');
-
-    const cancelButtons = screen.getAllByRole('button', { name: 'Cancelar' });
-    fireEvent.click(cancelButtons[1]!);
-    expect(screen.getByRole('status')).toHaveTextContent('Cita cancelada');
-
-    // 2. POS & Cash: add service, toggle cash, capture payment
-    fireEvent.click(screen.getByRole('button', { name: 'POS y caja' }));
-    expect(screen.getByRole('heading', { name: 'Punto de venta y caja' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /\+ Agregar servicio al ticket/i }));
-    fireEvent.change(screen.getByLabelText('Método de pago'), { target: { value: 'cash' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Cerrar caja (ETag)' }));
-    expect(screen.getByText('Caja cerrada')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir sesión de caja' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Capturar pago idempotente' }));
-    await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent('Idempotency-Key');
-    });
-
-    // 3. Commissions batch liquidation
-    fireEvent.click(screen.getByRole('button', { name: 'Comisiones' }));
-    expect(
-      screen.getByRole('heading', { name: 'Motor de comisiones versionado' }),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Liquidar lote pendiente' }));
-    expect(screen.getByRole('status')).toHaveTextContent('BR-046');
-
-    // 4. Inventory receive +5 units & supplier purchase order (Wave 2)
-    fireEvent.click(screen.getByRole('button', { name: 'Inventario' }));
-    expect(
-      screen.getByRole('heading', { name: 'Inventario y transferencias' }),
-    ).toBeInTheDocument();
-    const receiveBtns = screen.getAllByRole('button', { name: 'Recibir +5 uds' });
-    fireEvent.click(receiveBtns[0]!);
-    expect(screen.getByRole('status')).toHaveTextContent('purchase_in');
-    fireEvent.change(screen.getByLabelText('Proveedor'), {
-      target: { value: 'Proveedor Sur' },
-    });
-    fireEvent.change(screen.getByLabelText('Insumos / productos'), {
-      target: { value: '12x Cera mate' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Crear orden' }));
-    expect(screen.getByText('Proveedor Sur')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Marcar recibida' })[0]!);
-    expect(screen.getByText('Recibida')).toBeInTheDocument();
-
-    // 5. Reports refresh, CSV export & Operating Expenses P&L (Wave 2)
-    fireEvent.click(screen.getByRole('button', { name: 'Reportes' }));
-    expect(screen.getByText('Libro conciliado (BR-068)')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Concepto del gasto'), {
-      target: { value: 'Recibo de luz' },
-    });
-    fireEvent.change(screen.getByLabelText('Monto (MXN)'), {
-      target: { value: '450' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Registrar gasto' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Gasto operativo registrado.');
-    fireEvent.click(screen.getByRole('button', { name: '30d' }));
-    expect(screen.getByText('Comparativa multi-sucursal')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Actualizar KPIs' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar CSV seguro (MFA)' }));
-    await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent('report.exported');
-    });
-
-    // 6. Advisory assistant: grounded query, custom form submit, and BR-071 refusal
-    fireEvent.click(screen.getByRole('button', { name: 'Asistente consultivo' }));
-    fireEvent.click(screen.getByRole('button', { name: '¿Cómo van las ventas y rentabilidad?' }));
-    await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent('Ventas netas:');
-    });
-
-    fireEvent.change(screen.getByLabelText('Consulta analítica'), {
-      target: { value: 'Resumen de ocupación' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Consultar' }));
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Cancela las citas y reembolsa los pagos' }),
-    );
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('BR-071');
-    });
-
-    // 7. Locale switch ES -> EN and ask in English
-    fireEvent.click(screen.getByRole('button', { name: 'EN' }));
-    expect(
-      screen.getByRole('heading', { name: 'Read-only advisory assistant' }),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'How are sales and profitability?' }));
-    await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent('Net sales:');
-    });
-  });
-
   const tenant = '11111111-1111-4111-8111-111111111111';
   const branch = {
     id: '22222222-2222-4222-8222-222222222222',
     tenantId: tenant,
-    name: 'Zeus Centro',
+    name: 'Negocio de prueba Centro',
     status: 'active',
     timeZone: 'America/Tijuana',
     currency: 'MXN',
@@ -141,8 +22,8 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
   const response = (data: unknown, status = 200) =>
     new Response(JSON.stringify({ data }), { status });
   const profile = {
-    displayName: 'Zeus',
-    slug: 'zeus',
+    displayName: 'Negocio de prueba',
+    slug: 'negocio-prueba',
     tagline: '',
     logoUrl: null,
     accentHex: '#7D6234',
@@ -160,12 +41,53 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
     maxStaff: 30,
   };
 
+  it('navigates real operational modules and checks their backend calls', async () => {
+    saveActiveSession({ tenantId: tenant, branchId: branch.id });
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const path = String(input);
+      if (path.endsWith('/iam/me'))
+        return response({ tenantId: tenant, role: 'owner', mfaVerified: true });
+      if (path.endsWith('/branches')) return response([branch]);
+      if (path.includes('/appointments')) return response({ appointments: [] });
+      if (path.includes('/customers?')) return response([]);
+      if (path.endsWith('/services')) return response([]);
+      if (path.endsWith('/staff')) return response({ staff: [] });
+      if (path.endsWith('/marketing/campaigns')) return response({ items: [] });
+      if (path.includes('/owner/operations?'))
+        return response({
+          sessions: [],
+          sales: [],
+          locations: [],
+          calculations: [],
+          batches: [],
+          templates: [],
+          messages: [],
+        });
+      return response(null, 404);
+    });
+    render(<AdminConsole fetchImpl={fetcher} />);
+    await screen.findByText('Aún no tienes citas');
+    for (const [tab, heading, api] of [
+      ['Clientes y CRM', 'Directorio de clientes', '/customers?'],
+      ['Servicios y equipo', 'Catálogo de servicios', '/services'],
+      ['POS y caja', 'Cajas de la sucursal', 'section=pos'],
+      ['Comisiones', 'Comisiones registradas', 'section=commissions'],
+      ['Inventario', 'Existencias', 'section=inventory'],
+      ['Marketing y promos', 'Campañas registradas', '/marketing/campaigns'],
+      ['WhatsApp y avisos', 'Plantillas activas', 'section=messaging'],
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name: tab! }));
+      await screen.findByRole('heading', { name: heading! });
+      expect(fetcher.mock.calls.some(([url]) => String(url).includes(api!))).toBe(true);
+    }
+  });
+
   it('renders only the verified single branch and actual plan, and persists settings only through the server', async () => {
     saveActiveSession({
       tenantId: tenant,
       branchId: branch.id,
-      businessName: 'Zeus',
-      slug: 'zeus',
+      businessName: 'Negocio de prueba',
+      slug: 'negocio-prueba',
       roleCode: 'owner',
     });
     const mockFetch = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
@@ -182,9 +104,9 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
     });
     render(<AdminConsole fetchImpl={mockFetch} />);
     await screen.findByText('Aún no tienes citas');
-    expect(screen.getByText('Zeus Centro')).toBeInTheDocument();
+    expect(screen.getByText('Negocio de prueba Centro')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Sucursal activa' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Sucursal Roma Norte')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sucursal inexistente')).not.toBeInTheDocument();
     expect(screen.queryByText(/PostgreSQL|Conectar API/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Configuración' }));
     await screen.findByRole('heading', { name: 'Growth' });
@@ -196,13 +118,16 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
     );
     expect(screen.queryByText(/890|FORCE RLS|Plan Pro/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Nombre comercial'), {
-      target: { value: 'Zeus Barber' },
+      target: { value: 'Negocio de prueba Barber' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await screen.findByText('Cambios guardados.');
     expect(mockFetch).toHaveBeenCalledWith(
       '/api/v1/owner/settings',
-      expect.objectContaining({ method: 'PUT', body: expect.stringContaining('Zeus Barber') }),
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.stringContaining('Negocio de prueba Barber'),
+      }),
     );
   });
 
@@ -217,7 +142,9 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
       );
     render(<AdminConsole fetchImpl={mockFetch} />);
     await screen.findByRole('heading', { name: 'No pudimos cargar tu barbería' });
-    expect(screen.queryByText(/Sucursal Roma|Diego Morales|PostgreSQL/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Sucursal inexistente|Cliente ficticio|PostgreSQL/),
+    ).not.toBeInTheDocument();
   });
 
   it('requires sign-in instead of loading a sample account', async () => {
@@ -230,7 +157,11 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
 
   it('lists only genuine active branches and queries the selected branch', async () => {
     saveActiveSession({ tenantId: tenant });
-    const other = { ...branch, id: '33333333-3333-4333-8333-333333333333', name: 'Zeus Norte' };
+    const other = {
+      ...branch,
+      id: '33333333-3333-4333-8333-333333333333',
+      name: 'Negocio de prueba Norte',
+    };
     const mockFetch = vi.fn<typeof fetch>().mockImplementation(async (input) => {
       const path = String(input);
       if (path.endsWith('/iam/me'))
@@ -271,7 +202,11 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
   });
 
   it('shows an empty active location state without fake records', async () => {
-    saveActiveSession({ tenantId: tenant, bearerToken: 'test-token', displayName: 'Alex' });
+    saveActiveSession({
+      tenantId: tenant,
+      bearerToken: 'test-token',
+      displayName: 'Operador de prueba',
+    });
     const fetchImpl = vi
       .fn<typeof fetch>()
       .mockImplementation(async (input) =>
@@ -282,15 +217,15 @@ describe('Admin Operations Console UI & Accessibility (WCAG 2.2 AA, es/en)', () 
     render(<AdminConsole initialLocale="en" fetchImpl={fetchImpl} />);
     await screen.findByText('No active location');
     await screen.findByText('No appointments yet');
-    expect(screen.getByText('Alex')).toBeInTheDocument();
+    expect(screen.getByText('Operador de prueba')).toBeInTheDocument();
   });
 
   it('retains actual appointment actions and rejects unsuccessful sync outcomes; fetches reports and signs out', async () => {
     saveActiveSession({
       tenantId: tenant,
-      displayName: 'Alex',
-      businessName: 'Zeus',
-      slug: 'zeus',
+      displayName: 'Operador de prueba',
+      businessName: 'Negocio de prueba',
+      slug: 'negocio-prueba',
     });
     const appt = {
       id: 'apt-1',

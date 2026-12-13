@@ -85,15 +85,17 @@ const COPY = {
 export function SuperAdminConsole({
   initialLocale = 'es',
   mvpMode = false,
+  demoMode = false,
 }: {
   readonly initialLocale?: 'es' | 'en';
   readonly mvpMode?: boolean;
+  readonly demoMode?: boolean;
 }) {
   const [locale, setLocale] = useState<'es' | 'en'>(initialLocale);
   const [mode, setMode] = useState<'demo' | 'live'>('demo');
   const [token, setToken] = useState('');
   const [contextTenantId, setContextTenantId] = useState('');
-  const [tenants, setTenants] = useState<readonly TenantRow[]>(mvpMode ? [] : DEMO_TENANTS);
+  const [tenants, setTenants] = useState<readonly TenantRow[]>(demoMode ? DEMO_TENANTS : []);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -116,7 +118,7 @@ export function SuperAdminConsole({
         cache: 'no-store',
       });
       if (!res.ok) {
-        if (mvpMode) {
+        if (!demoMode) {
           setMode('demo');
           setTenants([]);
         }
@@ -127,6 +129,10 @@ export function SuperAdminConsole({
       setTenants(payload.data?.items ?? []);
       setMode('live');
     } catch {
+      if (!demoMode) {
+        setMode('demo');
+        setTenants([]);
+      }
       setErrorMessage(t.errorLoad);
     } finally {
       setLoading(false);
@@ -209,7 +215,7 @@ export function SuperAdminConsole({
           <Badge tone={mode === 'live' ? 'success' : 'neutral'}>
             {mode === 'live'
               ? t.liveBadge
-              : mvpMode
+              : !demoMode
                 ? locale === 'es'
                   ? 'Sin conexión'
                   : 'Not connected'
@@ -243,7 +249,7 @@ export function SuperAdminConsole({
                 value={token}
                 onChange={(e) => {
                   setToken(e.target.value);
-                  if (mvpMode) {
+                  if (!demoMode) {
                     setMode('demo');
                     setTenants([]);
                   }
@@ -261,7 +267,7 @@ export function SuperAdminConsole({
                 value={contextTenantId}
                 onChange={(e) => {
                   setContextTenantId(e.target.value);
-                  if (mvpMode) {
+                  if (!demoMode) {
                     setMode('demo');
                     setTenants([]);
                   }

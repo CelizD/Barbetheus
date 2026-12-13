@@ -35,7 +35,7 @@ describe('SuperAdminConsole (Volantius multi-tenant governance UI)', () => {
       ),
     );
 
-    render(<SuperAdminConsole initialLocale="es" />);
+    render(<SuperAdminConsole initialLocale="es" demoMode />);
     expect(screen.getByText('Barbería Central MX')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'EN' }));

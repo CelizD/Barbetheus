@@ -342,7 +342,7 @@ export async function createBranchStaffAccount(
       );
 
       let resourceId: string | null = null;
-      if (mvp && input.roleCode === 'barber') {
+      if (input.roleCode === 'barber') {
         const resource = await client.query<{ id: string }>(
           `INSERT INTO core.resources (tenant_id, branch_id, resource_type, name)
            VALUES ($1, $2, 'barber', $3) RETURNING id`,
@@ -429,11 +429,7 @@ export async function setStaffActive(
   input: z.infer<typeof setStaffActiveSchema>,
   requestId: RequestId,
 ) {
-  if (
-    resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) !== 'mvp' ||
-    actor.role !== 'owner' ||
-    actor.userId === input.userId
-  ) {
+  if (actor.role !== 'owner' || actor.userId === input.userId) {
     throw new AppError('FORBIDDEN');
   }
   assertAuthorized(actor, { action: 'iam.manage', tenantId: actor.tenantId });

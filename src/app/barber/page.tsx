@@ -1,7 +1,7 @@
 import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { MvpAgenda } from '@/ui/admin/MvpAgenda';
 import type { Metadata } from 'next';
-import { BarberStation } from '@/ui/barber/BarberStation';
+import { LiveStaffAgenda } from '@/ui/admin/LiveStaffAgenda';
 
 export const metadata: Metadata = {
   title: 'BARBETHEUS · Estación de Barbero',
@@ -13,5 +13,5 @@ export const dynamic = 'force-dynamic';
 export default function BarberPage() {
   if (resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp')
     return <MvpAgenda expectedRole="barber" />;
-  return <BarberStation initialLocale="es" />;
+  return <LiveStaffAgenda role="barber" />;
 }

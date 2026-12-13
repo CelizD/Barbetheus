@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { LobbyTvBoard } from '@/ui/tv/LobbyTvBoard';
+import { PublicFeatureUnavailable } from '@/ui/portal/PublicCatalogOnly';
 
 export const metadata: Metadata = {
   title: 'BARBETHEUS · Pantalla de Turnos (Sala de Espera)',
@@ -12,5 +12,5 @@ export default async function LobbyTvPage({
   readonly params: Promise<{ readonly slug: string }>;
 }) {
   const { slug } = await params;
-  return <LobbyTvBoard slug={slug} />;
+  return <PublicFeatureUnavailable slug={slug} title="Pantalla de turnos" />;
 }

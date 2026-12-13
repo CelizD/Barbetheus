@@ -1,4 +1,4 @@
-import { LobbyKiosk } from '@/ui/kiosk/LobbyKiosk';
+import { PublicFeatureUnavailable } from '@/ui/portal/PublicCatalogOnly';
 
 export default async function KioskPage({
   params,
@@ -6,5 +6,5 @@ export default async function KioskPage({
   readonly params: Promise<{ readonly slug: string }>;
 }) {
   const { slug } = await params;
-  return <LobbyKiosk slug={slug} />;
+  return <PublicFeatureUnavailable slug={slug} title="Recepción de clientes" />;
 }

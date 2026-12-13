@@ -1,4 +1,4 @@
-import { ClientPortal } from '@/ui/portal/ClientPortal';
+import { PublicFeatureUnavailable } from '@/ui/portal/PublicCatalogOnly';
 
 export default async function ClientPortalPage({
   params,
@@ -6,5 +6,5 @@ export default async function ClientPortalPage({
   readonly params: Promise<{ readonly slug: string }>;
 }) {
   const { slug } = await params;
-  return <ClientPortal slug={slug} />;
+  return <PublicFeatureUnavailable slug={slug} title="Portal del cliente" />;
 }

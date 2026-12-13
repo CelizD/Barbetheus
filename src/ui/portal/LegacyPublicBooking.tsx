@@ -39,6 +39,7 @@ export function LegacyPublicBooking({
           key={selected.id}
           slug={catalog.tenantSlug}
           name={catalog.branding.displayName}
+          branding={catalog.branding}
           policy={catalog.branding.bookingPolicyText}
           timeZone={selected.timeZone}
           branchId={selected.id}

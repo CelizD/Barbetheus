@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { SubscriptionView } from '@/modules/core/application/subscription-service';
-import type { SafeBrandingInput } from '@/modules/core/domain/branding';
+import { contrastRatio, type SafeBrandingInput } from '@/modules/core/domain/branding';
 import { callBarbetheusApi, formatMinorMoney, type AdminSessionCredentials } from './api-client';
 import { BookingSetupPanel } from './BookingSetupPanel';
 import { ProviderSettings } from './ProviderSettings';
@@ -206,6 +206,60 @@ export function OwnerSettings({
                 onChange={(e) => setProfile({ ...profile, displayName: e.target.value })}
               />
             </label>
+            <label className="bt-field">
+              <span className="bt-label">{es ? 'Eslogan' : 'Tagline'}</span>
+              <input
+                className="bt-input"
+                value={profile.tagline}
+                maxLength={200}
+                onChange={(e) => setProfile({ ...profile, tagline: e.target.value })}
+              />
+            </label>
+            <label className="bt-field">
+              <span className="bt-label">{es ? 'Color de marca' : 'Brand color'}</span>
+              <input
+                type="color"
+                value={profile.accentHex}
+                onChange={(e) => setProfile({ ...profile, accentHex: e.target.value })}
+              />
+              <span>
+                {contrastRatio(profile.accentHex, '#FFFFFF') < 4.5
+                  ? es
+                    ? 'Elige un color más oscuro para mantener el contraste.'
+                    : 'Choose a darker color for contrast.'
+                  : es
+                    ? 'Contraste adecuado'
+                    : 'Accessible contrast'}
+              </span>
+            </label>
+            <label className="bt-field">
+              <span className="bt-label">
+                {es ? 'URL HTTPS del logotipo (opcional)' : 'HTTPS logo URL (optional)'}
+              </span>
+              <input
+                className="bt-input"
+                type="url"
+                placeholder="https://"
+                value={profile.logoUrl ?? ''}
+                onChange={(e) => setProfile({ ...profile, logoUrl: e.target.value || null })}
+              />
+            </label>
+            <div className="bt-growth-preview" style={{ borderTopColor: profile.accentHex }}>
+              <span className="bt-label">{es ? 'Vista previa' : 'Preview'}</span>
+              <h3>{profile.displayName}</h3>
+              {profile.tagline && <p>{profile.tagline}</p>}
+              <span
+                className="bt-growth-preview-btn"
+                style={{
+                  background:
+                    contrastRatio(profile.accentHex, '#FFFFFF') >= 4.5
+                      ? profile.accentHex
+                      : 'var(--bt-ink-950)',
+                }}
+              >
+                {es ? 'Reservar cita' : 'Book appointment'}
+              </span>
+            </div>
             <label className="bt-field">
               <span className="bt-label">{es ? 'Enlace de reservas' : 'Booking link'}</span>
               <div className="bt-owner-booking-link">

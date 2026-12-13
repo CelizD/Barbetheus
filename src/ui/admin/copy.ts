@@ -3,6 +3,7 @@ export type AdminSectionId =
   | 'pos'
   | 'crm'
   | 'catalog'
+  | 'growth'
   | 'marketing'
   | 'commissions'
   | 'inventory'
@@ -116,6 +117,7 @@ const ES_COPY: AdminCopy = {
     crm: 'Clientes y CRM',
     catalog: 'Servicios y equipo',
     marketing: 'Marketing y promos',
+    growth: 'Crecimiento',
     commissions: 'Comisiones',
     inventory: 'Inventario',
     messaging: 'WhatsApp y avisos',
@@ -229,6 +231,7 @@ const EN_COPY: AdminCopy = {
     commissions: 'Commissions',
     inventory: 'Inventory',
     marketing: 'Marketing & promos',
+    growth: 'Growth',
     messaging: 'WhatsApp & alerts',
     reports: 'Reports',
     assistant: 'Advisory assistant',

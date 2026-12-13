@@ -92,6 +92,54 @@ describe.skipIf(!disposableDatabase)('Owner onboarding and settings isolation', 
     expect((await unchanged.json()).data.displayName).not.toBe('Nuevo nombre');
   });
 
+  it('rejects duplicate login credentials atomically and distinguishes only the public slug conflict', async () => {
+    const suffix = randomUUID();
+    const originalSlug = `test-${suffix}`;
+    const otherSlug = `test-${randomUUID()}`;
+    const email = `${suffix}@example.test`;
+    const payload = {
+      planCode: 'starter',
+      businessName: 'Synthetic conflict test',
+      slug: originalSlug,
+      ownerName: 'Synthetic owner',
+      ownerEmail: email,
+      ownerPassword: `A!a9${randomUUID()}`,
+      branchName: 'Principal',
+      branchCode: 'principal',
+      currency: 'MXN',
+      timeZone: 'America/Mexico_City',
+      firstServiceName: 'Corte',
+      firstServiceDurationMinutes: 30,
+      firstServicePriceMinor: 25000,
+    };
+    const submit = (overrides: Partial<typeof payload> = {}) =>
+      onboardingPost(
+        new Request('http://localhost/api/v1/onboarding', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...payload, ...overrides }),
+        }),
+      );
+    expect((await submit()).status).toBe(201);
+    const emailConflict = await submit({ slug: otherSlug, ownerEmail: email.toUpperCase() });
+    expect(emailConflict.status).toBe(409);
+    const error = (await emailConflict.json()).error;
+    expect(error).toMatchObject({ code: 'CONFLICT', details: [] });
+    expect(emailConflict.headers.get('set-cookie')).toBeNull();
+    const orphan = await pool.query('SELECT id FROM iam.tenants WHERE slug=$1', [otherSlug]);
+    expect(orphan.rowCount).toBe(0);
+    const slugConflict = await submit({ ownerEmail: `${randomUUID()}@example.test` });
+    expect(slugConflict.status).toBe(409);
+    expect((await slugConflict.json()).error).toMatchObject({
+      code: 'CONFLICT',
+      details: [{ field: 'slug' }],
+    });
+    // The previously rejected identifier can be used with distinct credentials.
+    expect(
+      (await submit({ slug: otherSlug, ownerEmail: `${randomUUID()}@example.test` })).status,
+    ).toBe(201);
+  });
+
   it('persists the selected plan without marking it paid, with only one branch', async () => {
     const tenant = await onboard('growth');
     const result = await pool.query(

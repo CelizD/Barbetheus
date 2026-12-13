@@ -2342,7 +2342,7 @@ paths:
         '201':
           description: Tenant, propietario, sucursal y primer servicio creados atómicamente; la sesión se entrega en la cookie HttpOnly `bt_session`
         '409':
-          description: Slug ya registrado
+          description: Conflicto de unicidad; details.field indica slug cuando el identificador público está ocupado. Otros conflictos conservan respuesta genérica sin revelar datos de cuentas.
         '404':
           description: Alta pública no disponible en perfil MVP
   /iam/login:

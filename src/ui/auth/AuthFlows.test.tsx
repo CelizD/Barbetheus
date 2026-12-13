@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LoginFlow } from './LoginFlow';
 import { OnboardingWizard } from './OnboardingWizard';
@@ -313,7 +313,7 @@ describe('OnboardingWizard (3-step self-service barbershop provisioning)', () =>
     );
   });
 
-  it('shows accessible error alert when onboarding API fails', async () => {
+  it('guides a registration conflict to the first step without disclosing account existence', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('Conflict', { status: 409 }));
 
     render(<OnboardingWizard initialLocale="en" />);
@@ -325,8 +325,104 @@ describe('OnboardingWizard (3-step self-service barbershop provisioning)', () =>
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'Unable to complete onboarding. Check all fields.',
+        'Registration could not be completed with those details.',
       );
     });
+  });
+  // Both recovery options are provided, without displaying SQL/identity details.
+  it('returns to the conflicting public slug and preserves branch and plan on retry', async () => {
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 'CONFLICT',
+              details: [{ field: 'slug', issue: 'Synthetic internal detail' }],
+            },
+          }),
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: {
+              tenantId: 'synthetic-tenant',
+              slug: 'barberia-norte-nueva',
+              branchId: 'synthetic-branch',
+              serviceId: 'synthetic-service',
+              publicPortalPath: '/book/barberia-norte-nueva',
+              adminConsolePath: '/admin',
+            },
+          }),
+          { status: 201 },
+        ),
+      );
+    render(<OnboardingWizard initialLocale="es" />);
+    fillOnboardingBusiness();
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    fireEvent.change(screen.getByLabelText('Nombre de la sucursal'), {
+      target: { value: 'Sucursal de prueba' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    fillOnboardingPlan();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear barbería' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Ese identificador público ya está ocupado');
+    expect(alert).not.toHaveTextContent('Synthetic internal detail');
+    expect(within(alert).getByRole('link', { name: 'Ir a Iniciar sesión' })).toHaveAttribute(
+      'href',
+      '/login',
+    );
+    expect(within(alert).getByRole('link', { name: 'Recuperar contraseña' })).toHaveAttribute(
+      'href',
+      '/recover',
+    );
+    const slug = screen.getByLabelText('Identificador público (slug)');
+    expect(slug).toHaveFocus();
+    expect(slug).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(slug, { target: { value: 'barberia-norte-nueva' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(screen.getByLabelText('Nombre de la sucursal')).toHaveValue('Sucursal de prueba');
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(screen.getByRole('radio', { name: /Growth/i })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear barbería' }));
+    expect(await screen.findByText('¡Tu barbería está lista!')).toBeInTheDocument();
+    const body = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body));
+    expect(body).toMatchObject({
+      slug: 'barberia-norte-nueva',
+      branchName: 'Sucursal de prueba',
+      planCode: 'growth',
+    });
+  });
+  it('suppresses repeated submissions while the registration is pending', async () => {
+    let complete!: (response: Response) => void;
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+    render(<OnboardingWizard initialLocale="es" />);
+    fillOnboardingBusiness();
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    fillOnboardingPlan();
+    const form = screen.getByRole('button', { name: 'Crear barbería' }).closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    complete(
+      new Response(JSON.stringify({ error: { code: 'CONFLICT', details: [] } }), { status: 409 }),
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No se pudo completar el registro con esos datos');
+    expect(within(alert).getByRole('link', { name: 'Recuperar contraseña' })).toHaveAttribute(
+      'href',
+      '/recover',
+    );
+    expect(screen.getByLabelText('Identificador público (slug)')).toBeVisible();
   });
 });

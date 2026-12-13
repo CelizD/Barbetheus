@@ -77,13 +77,13 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
 
     await page.goto('/barber');
     await expect(page.getByRole('heading', { level: 1, name: 'Mi agenda' })).toBeVisible();
-    await expect(page.getByRole('alert')).toContainText('Inicia sesión');
+    await expect(page.getByRole('alert').filter({ hasText: 'Inicia sesión' })).toBeVisible();
     await expect(page.getByText('Mateo R.')).toHaveCount(0);
     await page.goto('/reception');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Agenda de recepción' }),
     ).toBeVisible();
-    await expect(page.getByRole('alert')).toContainText('Inicia sesión');
+    await expect(page.getByRole('alert').filter({ hasText: 'Inicia sesión' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Registrar llegada' })).toHaveCount(0);
     for (const target of [
       '/tv/barberia-roma',
@@ -91,7 +91,9 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
       '/kiosk/barberia-roma',
     ]) {
       await page.goto(target);
-      await expect(page.getByRole('status')).toContainText('no está habilitada');
+      await expect(
+        page.getByRole('status').filter({ hasText: 'no está habilitada' }),
+      ).toBeVisible();
     }
     await page.goto('/superadmin');
     await expect(

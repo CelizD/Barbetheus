@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/client';
 import { GET as subscriptionGet } from '@/app/api/v1/subscriptions/route';
@@ -33,7 +33,22 @@ import {
   cancelCustomerAppointment,
   logoutCustomer,
 } from '@/modules/booking/application/customer-portal';
-import { withUnscopedAppTransaction } from '@/adapters/postgres/tenant-context';
+import {
+  withTenantTransaction,
+  withUnscopedAppTransaction,
+} from '@/adapters/postgres/tenant-context';
+import type { ConnectProvider } from '@/adapters/stripe/connect';
+import {
+  getConnectStatus,
+  startConnectOnboarding,
+} from '@/modules/booking/application/stripe-connect-service';
+import {
+  getBookingWhatsAppSettings,
+  setBookingWhatsAppSettings,
+  replaceBookingWhatsApp,
+} from '@/modules/messaging/application/booking-whatsapp';
+import { dispatchDueOutbox } from '@/modules/messaging/application/dispatch-service';
+import type { SendWhatsAppTemplateInput } from '@/adapters/whatsapp/client';
 import { readLiveQueue } from '@/modules/booking/application/live-queue';
 import { resetEnvCacheForTesting } from '@/shared/config/env';
 import { parseTenantId, parseUserId, parseBranchId, createRequestId } from '@/shared/kernel/ids';
@@ -86,6 +101,248 @@ describe.skipIf(!disposable)('Legacy real public booking and queue isolation', (
     };
     return { t, actor };
   }
+  it('persists only tenant-bound Stripe Connect identities and uses one idempotent intent', async () => {
+    const { t, actor } = await provision();
+    const other = await provision();
+    const id = 'acct_' + randomUUID().replace(/-/g, '');
+    const a = {
+      id,
+      country: 'MX',
+      detailsSubmitted: true,
+      chargesEnabled: true,
+      payoutsEnabled: true,
+      cardPaymentsActive: true,
+    };
+    const keys: string[] = [];
+    const provider: ConnectProvider = {
+      livemode: false,
+      createAccount: async (input) => {
+        keys.push(input.idempotencyKey);
+        expect(input.tenantId).toBe(t.tenantId);
+        return a;
+      },
+      retrieveAccount: async (accountId) => {
+        expect(accountId).toBe(id);
+        return a;
+      },
+      onboardingLink: async (accountId) => {
+        expect(accountId).toBe(id);
+        return { url: 'https://connect.stripe.com/setup/synthetic', expiresAt: 9999999999 };
+      },
+    };
+    const rid = createRequestId();
+    expect(await getConnectStatus(pool, actor, null)).toMatchObject({
+      state: 'not_configured',
+      onlineDepositsEnabled: false,
+    });
+    expect(await getConnectStatus(pool, actor, provider)).toMatchObject({ state: 'not_linked' });
+    await expect(startConnectOnboarding(pool, actor, 'MX', null, rid)).rejects.toThrow(
+      'SERVICE_UNAVAILABLE',
+    );
+    await expect(
+      startConnectOnboarding(pool, { ...actor, role: 'barber' }, 'MX', provider, rid),
+    ).rejects.toThrow('FORBIDDEN');
+    await Promise.all([
+      startConnectOnboarding(pool, actor, 'MX', provider, rid),
+      startConnectOnboarding(pool, actor, 'MX', provider, rid),
+    ]);
+    expect(new Set(keys).size).toBe(1);
+    expect(await getConnectStatus(pool, actor, provider)).toMatchObject({
+      state: 'ready',
+      chargesEnabled: true,
+      payoutsEnabled: true,
+      onlineDepositsEnabled: false,
+    });
+    expect(await getConnectStatus(pool, actor, { ...provider, livemode: true })).toMatchObject({
+      state: 'unavailable',
+    });
+    expect(await getConnectStatus(pool, other.actor, provider)).toMatchObject({
+      state: 'not_linked',
+    });
+    await expect(startConnectOnboarding(pool, actor, 'US', provider, rid)).rejects.toThrow(
+      'CONFLICT',
+    );
+    expect(
+      await withTenantTransaction(
+        pool,
+        other.actor,
+        async (c) =>
+          (
+            await c.query('SELECT * FROM core.stripe_connect_accounts WHERE tenant_id=$1', [
+              t.tenantId,
+            ])
+          ).rows,
+      ),
+    ).toEqual([]);
+    expect(
+      await withUnscopedAppTransaction(
+        pool,
+        async (c) => (await c.query('SELECT * FROM core.stripe_connect_accounts')).rows,
+      ),
+    ).toEqual([]);
+    await pool.query(
+      "INSERT INTO core.stripe_connect_accounts(tenant_id,country,livemode,created_at) VALUES($1,$2,false,now()-interval '24 hours')",
+      [other.t.tenantId, 'MX'],
+    );
+    expect(await getConnectStatus(pool, other.actor, provider)).toMatchObject({
+      state: 'reconciliation_required',
+    });
+    await expect(startConnectOnboarding(pool, other.actor, 'MX', provider, rid)).rejects.toThrow(
+      'CONFLICT',
+    );
+  });
+  it('queues real WhatsApp events only for consenting recipients and invalidates revoked consent before dispatch', async () => {
+    const { t, actor } = await provision();
+    const other = await provision();
+    const rid = createRequestId();
+    const vars = [
+      'FF_WHATSAPP_BOOKING_AUTOMATION',
+      'WHATSAPP_ACCESS_TOKEN',
+      'WHATSAPP_PHONE_NUMBER_ID',
+    ] as const;
+    const previous = vars.map((k) => process.env[k]);
+    try {
+      process.env.FF_WHATSAPP_BOOKING_AUTOMATION = 'false';
+      resetEnvCacheForTesting();
+      expect(await getBookingWhatsAppSettings(pool, actor)).toEqual({
+        configured: false,
+        enabled: false,
+      });
+      await expect(setBookingWhatsAppSettings(pool, actor, true, rid)).rejects.toThrow(
+        'SERVICE_UNAVAILABLE',
+      );
+      process.env.FF_WHATSAPP_BOOKING_AUTOMATION = 'true';
+      process.env.WHATSAPP_ACCESS_TOKEN = 'synthetic-token-not-a-secret';
+      process.env.WHATSAPP_PHONE_NUMBER_ID = '123456789';
+      resetEnvCacheForTesting();
+      expect(await getBookingWhatsAppSettings(pool, actor)).toEqual({
+        configured: true,
+        enabled: false,
+      });
+      await setBookingWhatsAppSettings(pool, actor, true, rid);
+      expect(await getBookingWhatsAppSettings(pool, other.actor)).toEqual({
+        configured: true,
+        enabled: false,
+      });
+      const phone = '+525550000123';
+      const customerId = randomUUID(),
+        appointmentId = randomUUID();
+      await withTenantTransaction(pool, actor, async (c) => {
+        await c.query(
+          'INSERT INTO crm.customers(id,tenant_id,full_name,phone) VALUES($1,$2,$3,$4)',
+          [customerId, t.tenantId, 'Synthetic guest', phone],
+        );
+        await c.query(
+          `INSERT INTO booking.appointments(id,tenant_id,branch_id,customer_id,customer_name,start_at,end_at,status,source)
+          VALUES($1,$2,$3,$4,'Synthetic guest',now()+interval '3 days',now()+interval '3 days 30 minutes','confirmed','public')`,
+          [appointmentId, t.tenantId, t.branchId, customerId],
+        );
+        await replaceBookingWhatsApp(c, t.tenantId, appointmentId, rid, 'confirmed');
+        expect(
+          (
+            await c.query('SELECT id FROM messaging.messages WHERE appointment_id=$1', [
+              appointmentId,
+            ])
+          ).rowCount,
+        ).toBe(0);
+        await c.query(
+          `INSERT INTO crm.consents(tenant_id,customer_id,channel,purpose,granted,evidence_source)
+          VALUES($1,$2,'whatsapp','transactional',true,'synthetic_test')`,
+          [t.tenantId, customerId],
+        );
+        await replaceBookingWhatsApp(c, t.tenantId, appointmentId, rid, 'confirmed');
+      });
+      const rows = () =>
+        pool.query<{
+          status: string;
+          dedup_key: string;
+          booking_recipient_hash: string | null;
+          available_at: Date;
+        }>(
+          `SELECT m.status,m.dedup_key,m.booking_recipient_hash,o.available_at FROM messaging.messages m JOIN audit.outbox_events o ON o.id=m.outbox_event_id WHERE m.tenant_id=$1 AND m.appointment_id=$2 ORDER BY o.available_at`,
+          [t.tenantId, appointmentId],
+        );
+      const queued = (await rows()).rows;
+      expect(queued).toHaveLength(2);
+      expect(queued[0]).toMatchObject({
+        status: 'queued',
+        dedup_key: 'booking-wa:' + appointmentId + ':1:confirmed',
+      });
+      expect(queued[1]!.available_at.getTime()).toBeGreaterThan(Date.now() + 86400000);
+      expect(queued[0]!.booking_recipient_hash).toMatch(/^[a-f0-9]{64}$/);
+      expect(
+        await withTenantTransaction(
+          pool,
+          other.actor,
+          async (c) =>
+            (
+              await c.query(
+                'SELECT * FROM messaging.booking_whatsapp_settings WHERE tenant_id=$1',
+                [t.tenantId],
+              )
+            ).rows,
+        ),
+      ).toEqual([]);
+      const sendTemplateMessage = vi.fn(async (input: SendWhatsAppTemplateInput) => ({
+        outcome: 'sent' as const,
+        providerMessageId: 'synthetic-delivery-' + input.templateName,
+        errorDetail: null,
+      }));
+      // Isolate this fixture from older due events by prioritizing its confirmation.
+      await pool.query(
+        `UPDATE audit.outbox_events SET available_at=now()-interval '10 years',created_at=now()-interval '10 years' WHERE id IN (SELECT outbox_event_id FROM messaging.messages WHERE tenant_id=$1 AND dedup_key=$2)`,
+        [t.tenantId, queued[0]!.dedup_key],
+      );
+      await dispatchDueOutbox(
+        pool,
+        { whatsapp: { sendTemplateMessage } },
+        { requestId: rid, limit: 1 },
+      );
+      expect(sendTemplateMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ templateName: 'bt_booking_confirmed', toE164: '525550000123' }),
+      );
+      expect((await rows()).rows[0]).toMatchObject({
+        status: 'sent',
+        booking_recipient_hash: null,
+      });
+      // Changing the phone revokes consent; the pending reminder cannot reach the new number.
+      await withTenantTransaction(pool, actor, async (c) => {
+        await c.query('UPDATE crm.customers SET phone=$2 WHERE id=$1', [
+          customerId,
+          '+525550000124',
+        ]);
+        expect(
+          (await c.query('SELECT granted FROM crm.consents WHERE customer_id=$1', [customerId]))
+            .rows[0],
+        ).toEqual({ granted: false });
+      });
+      await pool.query(
+        `UPDATE audit.outbox_events SET available_at=now()-interval '10 years',created_at=now()-interval '10 years' WHERE id IN (SELECT outbox_event_id FROM messaging.messages WHERE tenant_id=$1 AND dedup_key=$2)`,
+        [t.tenantId, queued[1]!.dedup_key],
+      );
+      await dispatchDueOutbox(
+        pool,
+        { whatsapp: { sendTemplateMessage } },
+        { requestId: rid, limit: 1 },
+      );
+      expect(sendTemplateMessage).toHaveBeenCalledTimes(1);
+      expect((await rows()).rows.find((r) => r.dedup_key.endsWith(':reminder'))).toMatchObject({
+        status: 'invalidated',
+        booking_recipient_hash: null,
+      });
+      await setBookingWhatsAppSettings(pool, actor, false, rid);
+      expect(await getBookingWhatsAppSettings(pool, actor)).toEqual({
+        configured: true,
+        enabled: false,
+      });
+    } finally {
+      vars.forEach((k, i) => {
+        if (previous[i] === undefined) delete process.env[k];
+        else process.env[k] = previous[i];
+      });
+      resetEnvCacheForTesting();
+    }
+  });
   it('requires real opt-in, only permits configured branch, creates collision-safe appointments and shows anonymous queue', async () => {
     const { t, actor } = await provision();
     const other = await provision();

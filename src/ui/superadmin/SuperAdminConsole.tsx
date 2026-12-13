@@ -16,29 +16,6 @@ interface TenantRow {
   readonly activeSupportGrants: number;
 }
 
-const DEMO_TENANTS: readonly TenantRow[] = [
-  {
-    tenantId: 'demo-tenant-1',
-    slug: 'barberia-central',
-    name: 'Barbería Central MX',
-    status: 'active',
-    activeBranches: 3,
-    planCode: 'pro',
-    subscriptionStatus: 'active',
-    activeSupportGrants: 0,
-  },
-  {
-    tenantId: 'demo-tenant-2',
-    slug: 'norte-grooming',
-    name: 'Norte Grooming Studio',
-    status: 'active',
-    activeBranches: 1,
-    planCode: 'starter',
-    subscriptionStatus: 'trialing',
-    activeSupportGrants: 1,
-  },
-];
-
 const COPY = {
   es: {
     title: 'Volantius Super-Admin',
@@ -51,7 +28,6 @@ const COPY = {
     tenantLabel: 'Tenant de contexto (UUID)',
     loadBtn: 'Cargar plataforma en vivo',
     loading: 'Cargando…',
-    demoBadge: 'Vista demostrativa',
     liveBadge: 'Conectado a API en vivo',
     errorLoad: 'No se pudo consultar la plataforma. Verifica rol volantius_support y MFA.',
     tenantsHeading: 'Barberías registradas',
@@ -71,7 +47,6 @@ const COPY = {
     tenantLabel: 'Context tenant (UUID)',
     loadBtn: 'Load live platform',
     loading: 'Loading…',
-    demoBadge: 'Demo preview',
     liveBadge: 'Live API connected',
     errorLoad: 'Unable to load platform data. Verify volantius_support role and MFA.',
     tenantsHeading: 'Registered barbershops',
@@ -85,17 +60,15 @@ const COPY = {
 export function SuperAdminConsole({
   initialLocale = 'es',
   mvpMode = false,
-  demoMode = false,
 }: {
   readonly initialLocale?: 'es' | 'en';
   readonly mvpMode?: boolean;
-  readonly demoMode?: boolean;
 }) {
   const [locale, setLocale] = useState<'es' | 'en'>(initialLocale);
-  const [mode, setMode] = useState<'demo' | 'live'>('demo');
+  const [mode, setMode] = useState<'disconnected' | 'live'>('disconnected');
   const [token, setToken] = useState('');
   const [contextTenantId, setContextTenantId] = useState('');
-  const [tenants, setTenants] = useState<readonly TenantRow[]>(demoMode ? DEMO_TENANTS : []);
+  const [tenants, setTenants] = useState<readonly TenantRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -118,21 +91,18 @@ export function SuperAdminConsole({
         cache: 'no-store',
       });
       if (!res.ok) {
-        if (!demoMode) {
-          setMode('demo');
-          setTenants([]);
-        }
+        setMode('disconnected');
+        setTenants([]);
         setErrorMessage(t.errorLoad);
         return;
       }
       const payload = (await res.json()) as { data?: { items?: TenantRow[] } };
-      setTenants(payload.data?.items ?? []);
+      if (!Array.isArray(payload.data?.items)) throw new Error('Invalid listing');
+      setTenants(payload.data.items);
       setMode('live');
     } catch {
-      if (!demoMode) {
-        setMode('demo');
-        setTenants([]);
-      }
+      setMode('disconnected');
+      setTenants([]);
       setErrorMessage(t.errorLoad);
     } finally {
       setLoading(false);
@@ -213,13 +183,7 @@ export function SuperAdminConsole({
         </div>
         <div className="bt-row">
           <Badge tone={mode === 'live' ? 'success' : 'neutral'}>
-            {mode === 'live'
-              ? t.liveBadge
-              : !demoMode
-                ? locale === 'es'
-                  ? 'Sin conexión'
-                  : 'Not connected'
-                : t.demoBadge}
+            {mode === 'live' ? t.liveBadge : locale === 'es' ? 'Sin conexión' : 'Not connected'}
           </Badge>
           <button
             type="button"
@@ -249,10 +213,8 @@ export function SuperAdminConsole({
                 value={token}
                 onChange={(e) => {
                   setToken(e.target.value);
-                  if (!demoMode) {
-                    setMode('demo');
-                    setTenants([]);
-                  }
+                  setMode('disconnected');
+                  setTenants([]);
                 }}
                 className="bt-input"
               />
@@ -267,10 +229,8 @@ export function SuperAdminConsole({
                 value={contextTenantId}
                 onChange={(e) => {
                   setContextTenantId(e.target.value);
-                  if (!demoMode) {
-                    setMode('demo');
-                    setTenants([]);
-                  }
+                  setMode('disconnected');
+                  setTenants([]);
                 }}
                 className="bt-input"
               />
@@ -361,15 +321,23 @@ export function SuperAdminConsole({
 
         <section className="bt-section" aria-labelledby="sa-tenants-heading">
           <h2 id="sa-tenants-heading" className="bt-section-title">
-            {t.tenantsHeading} ({tenants.length})
+            {t.tenantsHeading}
+            {mode === 'live' ? ' (' + tenants.length + ')' : ''}
           </h2>
+          {mode === 'live' && tenants.length === 0 && (
+            <p role="status">
+              {locale === 'es' ? 'No hay barberías registradas.' : 'No registered shops.'}
+            </p>
+          )}
           <div className="bt-grid">
             {tenants.map((row) => (
               <article key={row.tenantId} className="bt-card">
                 <p className="bt-card-label">{row.slug}</p>
                 <p className="bt-card-value">{row.name}</p>
                 <p className="bt-tagline">
-                  {t.colPlan}: {row.planCode ?? 'free'} · {row.subscriptionStatus ?? row.status}
+                  {t.colPlan}: {row.planCode ?? (locale === 'es' ? 'Sin plan' : 'No plan')} ·{' '}
+                  {row.subscriptionStatus ??
+                    (locale === 'es' ? 'Sin suscripción' : 'No subscription')}
                 </p>
                 <p className="bt-tagline">
                   {t.colBranches}: {row.activeBranches} · {t.colGrants}: {row.activeSupportGrants}

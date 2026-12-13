@@ -469,6 +469,47 @@ export function LiveOperations({
                   ))}
                 </Rows>
               </Panel>
+              <Panel title="Consentimiento de WhatsApp">
+                <form
+                  className="bt-stack"
+                  onSubmit={(e) =>
+                    void run(e, (f) =>
+                      request(
+                        '/customers/' + encodeURIComponent(txt(f, 'customer')) + '/consents',
+                        'PUT',
+                        {
+                          channel: 'whatsapp',
+                          purpose: 'transactional',
+                          granted: txt(f, 'consent') === 'yes',
+                          evidenceSource: 'reception_confirmed_whatsapp',
+                        },
+                      ),
+                    )
+                  }
+                >
+                  <Select label="Cliente" name="customer">
+                    <option value="">Seleccionar cliente</option>
+                    {customers
+                      .filter((c) => c.status === 'active' && c.phone)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.fullName} · {c.phone}
+                        </option>
+                      ))}
+                  </Select>
+                  <Select label="Autorización" name="consent">
+                    <option value="no">Revocar avisos</option>
+                    <option value="yes">Autorizar avisos de citas</option>
+                  </Select>
+                  <label>
+                    <input type="checkbox" required /> Confirmo que el cliente solicitó este cambio.
+                  </label>
+                  <p>
+                    Para recibir avisos, el teléfono debe incluir código internacional +52 o +1.
+                  </p>
+                  <Submit busy={busy}>Guardar consentimiento</Submit>
+                </form>
+              </Panel>
               <Panel title="Nuevo cliente">
                 <form
                   className="bt-stack"

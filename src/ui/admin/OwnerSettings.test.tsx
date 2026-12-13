@@ -24,6 +24,17 @@ const plan = {
   maxStaff: 5,
 };
 const response = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+const providerResponse = (input: RequestInfo | URL) =>
+  String(input).endsWith('/bookings/stripe-connect')
+    ? response({
+        state: 'not_configured',
+        country: null,
+        livemode: null,
+        onlineDepositsEnabled: false,
+      })
+    : String(input).endsWith('/bookings/whatsapp')
+      ? response({ configured: false, enabled: false })
+      : null;
 const failure = (code: string, status = 403) =>
   new Response(JSON.stringify({ error: { code } }), { status });
 
@@ -32,6 +43,8 @@ describe('Account settings use confirmed server data', () => {
     let profileAvailable = false;
     let saveError = 'REAUTH_REQUIRED';
     const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const provider = providerResponse(input);
+      if (provider) return provider;
       if (String(input).endsWith('/subscriptions')) return response(plan);
       if (init?.method === 'PUT') return saveError ? failure(saveError) : response({ ok: true });
       return profileAvailable ? response(profile) : failure('SERVICE_UNAVAILABLE', 503);
@@ -67,6 +80,8 @@ describe('Account settings use confirmed server data', () => {
 
   it('does not invent a subscription when the billing request fails', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const provider = providerResponse(input);
+      if (provider) return provider;
       if (init?.method === 'PUT') return failure('MFA_REQUIRED');
       return String(input).endsWith('/subscriptions')
         ? failure('SERVICE_UNAVAILABLE', 503)
@@ -88,12 +103,14 @@ describe('Account settings use confirmed server data', () => {
   it('shows a suspended plan with the real status instead of active', async () => {
     const fetchImpl = vi
       .fn<typeof fetch>()
-      .mockImplementation(async (input, init) =>
-        init?.method === 'PUT'
-          ? failure('VALIDATION_ERROR')
-          : String(input).endsWith('/subscriptions')
-            ? response({ ...plan, effectiveStatus: 'suspended' })
-            : response(profile),
+      .mockImplementation(
+        async (input, init) =>
+          providerResponse(input) ??
+          (init?.method === 'PUT'
+            ? failure('VALIDATION_ERROR')
+            : String(input).endsWith('/subscriptions')
+              ? response({ ...plan, effectiveStatus: 'suspended' })
+              : response(profile)),
       );
     render(<OwnerSettings session={session} locale="es" fetchImpl={fetchImpl} />);
     await screen.findByText('Suspendida');

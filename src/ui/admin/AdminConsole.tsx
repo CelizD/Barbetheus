@@ -68,6 +68,10 @@ export interface AdminConsoleProps {
 export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsoleProps) {
   const [locale, setLocale] = useState<'es' | 'en'>(initialLocale);
   const [activeSection, setActiveSection] = useState<AdminSectionId>('agenda');
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('section') === 'settings')
+      setActiveSection('settings');
+  }, []);
   const [branchName, setBranchName] = useState('');
   const [timeZone, setTimeZone] = useState('America/Mexico_City');
   const [branches, setBranches] = useState<readonly BranchRecord[]>([]);

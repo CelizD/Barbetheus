@@ -70,6 +70,7 @@ export async function createMessageTemplate(
   meta: MessagingAuditMeta,
 ): Promise<{ readonly id: string; readonly code: string; readonly versionNumber: number }> {
   assertAuthorized(actor, { action: 'messaging.manage', tenantId: actor.tenantId });
+  if (input.code.startsWith('bt_booking_')) throw new AppError('FORBIDDEN');
   // Validate template body/subject against HTML/script injection immediately
   renderSafeTemplate(input.subject.replace(/\{\{\s*[a-zA-Z0-9_]+\s*\}\}/g, 'sample'), {});
   renderSafeTemplate(input.bodyTemplate.replace(/\{\{\s*[a-zA-Z0-9_]+\s*\}\}/g, 'sample'), {});
@@ -150,6 +151,9 @@ export async function enqueueMessage(
   readonly outboxEventId: string | null;
 }> {
   assertAuthorized(actor, { action: 'messaging.manage', tenantId: actor.tenantId });
+
+  if (input.templateCode.startsWith('bt_booking_') || input.dedupKey?.startsWith('booking-wa:'))
+    throw new AppError('FORBIDDEN');
 
   return withTenantTransaction(
     pool,

@@ -6,6 +6,7 @@ import type { SubscriptionView } from '@/modules/core/application/subscription-s
 import type { SafeBrandingInput } from '@/modules/core/domain/branding';
 import { callBarbetheusApi, formatMinorMoney, type AdminSessionCredentials } from './api-client';
 import { BookingSetupPanel } from './BookingSetupPanel';
+import { ProviderSettings } from './ProviderSettings';
 import { BranchBookingPolicy } from './BranchBookingPolicy';
 import { Badge } from '@/ui/components/Badge';
 import { CashIcon, GlobeIcon, SettingsIcon } from '@/ui/components/Icons';
@@ -274,6 +275,11 @@ export function OwnerSettings({
           </form>
         )}
         <div className="bt-owner-settings-side">
+          <ProviderSettings
+            session={session}
+            locale={locale}
+            {...(fetchImpl ? { fetchImpl } : {})}
+          />
           {session.branchId && (
             <BranchBookingPolicy
               key={session.branchId}

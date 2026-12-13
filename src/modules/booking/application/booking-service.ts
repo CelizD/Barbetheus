@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { resolveBookingCustomer } from '@/modules/crm';
-import { replaceBookingEmails } from '@/modules/messaging';
+import { replaceBookingEmails, replaceBookingWhatsApp } from '@/modules/messaging';
 import { recordAuditEvent } from '@/modules/audit';
 import { assertAuthorized, type VerifiedActorContext } from '@/modules/iam';
 import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
@@ -594,7 +594,7 @@ export async function confirmAppointment(
           Boolean(meta.publicSlug),
         );
         const customerId =
-          mvpEnabled() || meta.publicSlug
+          mvpEnabled() || meta.publicSlug || input.customerEmail || input.customerPhone
             ? await resolveBookingCustomer(client, actor.tenantId, {
                 name: input.customerName,
                 email: input.customerEmail,
@@ -661,6 +661,8 @@ export async function confirmAppointment(
 
         if (mvpEnabled())
           await replaceBookingEmails(client, actor.tenantId, apt.id, meta.requestId, 'confirmed');
+        else
+          await replaceBookingWhatsApp(client, actor.tenantId, apt.id, meta.requestId, 'confirmed');
         const view: AppointmentView = {
           id: apt.id,
           tenantId: actor.tenantId,
@@ -869,6 +871,14 @@ export async function rescheduleAppointment(
             meta.requestId,
             'rescheduled',
           );
+        else
+          await replaceBookingWhatsApp(
+            client,
+            actor.tenantId,
+            appointmentId,
+            meta.requestId,
+            'rescheduled',
+          );
 
         await client.query(
           `INSERT INTO audit.outbox_events (tenant_id, event_type, payload, request_id)
@@ -1001,6 +1011,18 @@ export async function transitionAppointmentStatus(
           targetStatus === 'no_show')
       )
         await replaceBookingEmails(
+          client,
+          actor.tenantId,
+          appointmentId,
+          meta.requestId,
+          targetStatus === 'confirmed'
+            ? 'confirmed'
+            : targetStatus === 'cancelled'
+              ? 'cancelled'
+              : null,
+        );
+      if (!mvpEnabled())
+        await replaceBookingWhatsApp(
           client,
           actor.tenantId,
           appointmentId,

@@ -6,6 +6,7 @@ import {
 } from '@/adapters/postgres/tenant-context';
 import type { ResendMessagingAdapter } from '@/adapters/resend/client';
 import { hashStaffPassword, verifyStaffPassword } from '@/modules/iam';
+import { replaceBookingWhatsApp } from '@/modules/messaging';
 import { recordAuditEvent } from '@/modules/audit';
 import { getServerEnv } from '@/shared/config/env';
 import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
@@ -322,6 +323,13 @@ async function transition(
   await client.query(
     'INSERT INTO audit.outbox_events(tenant_id,event_type,payload,request_id) VALUES($1,$2,$3::jsonb,$4)',
     [tenant, 'appointment.' + status, JSON.stringify({ appointmentId: id, status }), requestId],
+  );
+  await replaceBookingWhatsApp(
+    client,
+    tenant,
+    id,
+    requestId,
+    status === 'cancelled' ? 'cancelled' : null,
   );
   await recordAuditEvent(client, {
     tenantId: tenant,

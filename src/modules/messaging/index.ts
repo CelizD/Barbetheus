@@ -59,3 +59,5 @@ export {
 export { replaceBookingEmails } from './application/booking-email';
 
 export { queueMvpReceipt } from './application/mvp-receipt';
+
+export { replaceBookingWhatsApp } from './application/booking-whatsapp';

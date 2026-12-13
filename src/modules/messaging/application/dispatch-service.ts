@@ -7,6 +7,13 @@ import type { SendEmailInput, SendEmailResult } from '@/adapters/resend/client';
 import type { SendWhatsAppResult, SendWhatsAppTemplateInput } from '@/adapters/whatsapp/client';
 import { getLogger } from '@/shared/observability';
 import { parseTenantId, parseUserId, type RequestId } from '@/shared/kernel/ids';
+import {
+  bookingWhatsAppConfigured,
+  bookingWhatsAppPhone,
+  bookingWhatsAppRecipientHash,
+  WA_BOOKING_CODES,
+  WA_BOOKING_PREFIX,
+} from './booking-whatsapp';
 import { receiptRecipientHash } from './mvp-receipt';
 import { fanOutWebhookDeliveries } from './webhook-delivery-service';
 import { applyDeliveryOutcome, type DispatchAttemptInput } from './messaging-service';
@@ -127,10 +134,13 @@ export async function dispatchDueOutbox(
           appointment_start: Date | null;
           notify_email: boolean | null;
           receipt_recipient_hash: string | null;
+          dedup_key: string | null;
+          appointment_id: string | null;
+          appointment_version: number | null;
         }>(
           `SELECT m.id, m.status, m.channel, m.purpose, m.customer_id, m.rendered_subject,
                   m.rendered_body, m.attempts, t.code AS template_code, t.locale,
-                  c.email, c.phone, c.status AS customer_status, a.status AS appointment_status, a.start_at AS appointment_start, a.notify_email, m.receipt_recipient_hash
+                  c.email, c.phone, c.status AS customer_status, a.status AS appointment_status, a.start_at AS appointment_start, a.notify_email, m.receipt_recipient_hash,m.dedup_key,m.appointment_id,a.version AS appointment_version
            FROM messaging.messages m
            JOIN messaging.templates t ON t.tenant_id = m.tenant_id AND t.id = m.template_id
            LEFT JOIN crm.customers c ON c.tenant_id = m.tenant_id AND c.id = m.customer_id
@@ -141,6 +151,68 @@ export async function dispatchDueOutbox(
         const m = res.rows[0];
         if (!m || m.status !== 'queued') return { kind: 'skip' };
 
+        const autoWhatsApp = m.dedup_key?.startsWith(WA_BOOKING_PREFIX) === true;
+        if (autoWhatsApp) {
+          const kind = Object.entries(WA_BOOKING_CODES).find(
+            ([, code]) => code === m.template_code,
+          )?.[0];
+          const phone = bookingWhatsAppPhone(m.phone);
+          const eligible =
+            bookingWhatsAppConfigured() &&
+            Boolean(providers.whatsapp) &&
+            m.channel === 'whatsapp' &&
+            m.purpose === 'transactional' &&
+            m.customer_status === 'active' &&
+            Boolean(phone) &&
+            Boolean(kind) &&
+            m.dedup_key ===
+              WA_BOOKING_PREFIX + m.appointment_id + ':' + m.appointment_version + ':' + kind &&
+            (kind === 'cancelled'
+              ? m.appointment_status === 'cancelled'
+              : m.appointment_status === 'confirmed' &&
+                Boolean(m.appointment_start && m.appointment_start.getTime() > Date.now()));
+          const valid =
+            eligible &&
+            phone &&
+            (await client.query<{ phone: string }>(
+              `SELECT cc.phone FROM messaging.messages mm JOIN messaging.booking_whatsapp_settings s ON s.tenant_id=mm.tenant_id AND s.enabled
+              JOIN crm.consents co ON co.tenant_id=mm.tenant_id AND co.customer_id=mm.customer_id AND co.channel='whatsapp' AND co.purpose='transactional' AND co.granted
+              JOIN crm.customers cc ON cc.tenant_id=mm.tenant_id AND cc.id=mm.customer_id AND cc.status='active' AND cc.deleted_at IS NULL
+              JOIN booking.appointments aa ON aa.tenant_id=mm.tenant_id AND aa.id=mm.appointment_id AND aa.version=$4 AND aa.status=$5
+              JOIN messaging.templates tt ON tt.tenant_id=mm.tenant_id AND tt.id=mm.template_id AND tt.active
+              WHERE mm.tenant_id=$1 AND mm.id=$2 AND mm.status='queued' AND mm.booking_recipient_hash=$3
+              AND ($5='cancelled' OR aa.start_at>now())`,
+              [
+                tenantId,
+                m.id,
+                bookingWhatsAppRecipientHash(tenantId, phone),
+                m.appointment_version,
+                kind === 'cancelled' ? 'cancelled' : 'confirmed',
+              ],
+            ));
+          if (
+            !valid ||
+            valid.rowCount !== 1 ||
+            bookingWhatsAppPhone(valid.rows[0]?.phone ?? null) !== phone
+          ) {
+            await client.query(
+              "UPDATE messaging.messages SET status='invalidated',suppression_reason='booking_consent_or_state_changed' WHERE tenant_id=$1 AND id=$2 AND status='queued'",
+              [tenantId, m.id],
+            );
+            return { kind: 'skip' };
+          }
+          const claim = await client.query(
+            'INSERT INTO messaging.booking_whatsapp_claims(tenant_id,message_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING message_id',
+            [tenantId, m.id],
+          );
+          if (claim.rowCount !== 1) {
+            await client.query(
+              "UPDATE messaging.messages SET status='invalidated',suppression_reason='dispatch_outcome_unknown' WHERE tenant_id=$1 AND id=$2 AND status='queued'",
+              [tenantId, m.id],
+            );
+            return { kind: 'skip' };
+          }
+        }
         if (m.template_code.startsWith('mvp-booking-')) {
           const reminder = m.template_code === 'mvp-booking-reminder';
           const cancellation = m.template_code === 'mvp-booking-cancelled';
@@ -186,7 +258,13 @@ export async function dispatchDueOutbox(
           return { kind: 'fail', messageId: m.id, reason: `unsupported_channel_${m.channel}` };
         }
         const to =
-          m.customer_status === 'active' ? (m.channel === 'email' ? m.email : m.phone) : null;
+          m.customer_status === 'active'
+            ? m.channel === 'email'
+              ? m.email
+              : autoWhatsApp
+                ? bookingWhatsAppPhone(m.phone)
+                : m.phone
+            : null;
         if (!to) {
           return { kind: 'fail', messageId: m.id, reason: 'recipient_unresolvable' };
         }

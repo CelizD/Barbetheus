@@ -38,3 +38,11 @@
 1. **Pre-piloto (Staging):** Ejecutar `pnpm preflight && pnpm check:all && pnpm test:db`, verificar backup PITR y rotación de secretos de staging.
 2. **Piloto controlado (1 empresa, 1 sucursal):** Habilitar mediante feature flags, límites conservadores de plan, monitoreo sintético de `/api/v1/health`, `/api/v1/ready` y `/book/{slug}`, y revisión diaria de métricas RED y cierres de caja durante 14 días.
 3. **Expansión gradual (GA):** Promover el mismo artefacto verificado (sin reconstruir dependencias) tras confirmar cero defectos Sev-1/Sev-2, p95 < 300 ms y 0 fugas RLS.
+
+## 4. Activación gradual de proveedores (ADR 0029)
+
+- [ ] Backup restaurable verificado, conexión administrativa autorizada y migraciones hasta `0045` aplicadas.
+- [ ] Stripe Connect configurado con clave del entorno correcto; alta de comercio piloto y estado comprobado directamente con Stripe. Anticipos bloqueados hasta conciliación, eventos firmados y crédito POS verificados.
+- [ ] WhatsApp Cloud configurado, cuatro plantillas de utilidad aprobadas, cron autenticado frecuente (máximo 5 minutos entre ejecuciones), consentimiento y opt-in del dueño. Mantener flag apagado hasta completar.
+- [ ] Proveedor PAC contratado y timbrado/validación fiscal comprobados antes de habilitar CFDI.
+- [ ] Revisar envíos inciertos, monitorizar outbox y confirmar recuperación antes de habilitar funciones externamente.

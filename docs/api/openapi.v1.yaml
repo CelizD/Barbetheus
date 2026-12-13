@@ -1479,6 +1479,73 @@ paths:
         '403': { description: Origen no permitido }
         '422': { description: Cita o sucursal no elegible }
         '429': { description: Límite de intentos }
+  /bookings/stripe-connect:
+    get:
+      operationId: getStripeConnectStatus
+      summary: Consultar estado real de Stripe Connect del comercio
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          {
+            description: Estado del alta y capacidad de cobros/retiros; onlineDepositsEnabled permanece false,
+          }
+        '403': { description: Requiere sesión interactiva de propietario y MFA }
+        '503': { description: Configuración del proveedor inválida o no disponible }
+    post:
+      operationId: startStripeConnectOnboarding
+      summary: Iniciar o continuar alta del comercio en Stripe (no inicia cobros)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [country]
+              properties:
+                country: { type: string, enum: [MX, US] }
+      responses:
+        '201': { description: URL de Stripe Connect y expiración, no se persiste }
+        '403': { description: Requiere propietario, MFA y reautenticación reciente }
+        '409': { description: País, entorno o intención pendiente incompatible }
+        '422': { description: Solicitud inválida }
+        '503': { description: Stripe no está configurado o no disponible }
+  /bookings/whatsapp:
+    get:
+      operationId: getBookingWhatsAppSettings
+      summary: Consultar disponibilidad y opt-in de avisos de citas del comercio
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200': { description: Estado configured y enabled }
+        '403': { description: Requiere propietario con MFA }
+    put:
+      operationId: setBookingWhatsAppSettings
+      summary: Habilitar o deshabilitar avisos automáticos de citas con consentimiento
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '200': { description: Estado actualizado persistido }
+        '403': { description: Requiere propietario con MFA }
+        '422': { description: Solicitud inválida }
+        '503': { description: Proveedor no habilitado por la plataforma }
   /bookings/deposit-policy:
     get:
       operationId: getBranchDepositPolicy

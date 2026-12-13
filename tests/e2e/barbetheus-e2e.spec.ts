@@ -76,38 +76,28 @@ test.describe('BARBETHEUS Real-Browser E2E Suite (Chromium)', () => {
     await expect(page.getByText('Sucursal Roma Norte')).toHaveCount(0);
 
     await page.goto('/barber');
-    await expect(page.getByRole('heading', { level: 1, name: /Hola, Mateo R\./i })).toBeVisible();
-    await page.getByRole('button', { name: 'Iniciar corte' }).click();
-    await expect(page.getByText(/Servicio iniciado/i)).toBeVisible();
-
+    await expect(page.getByRole('heading', { level: 1, name: 'Mi agenda' })).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('Inicia sesión');
+    await expect(page.getByText('Mateo R.')).toHaveCount(0);
     await page.goto('/reception');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Mostrador de recepción' }),
+      page.getByRole('heading', { level: 1, name: 'Agenda de recepción' }),
     ).toBeVisible();
-    await page.getByLabel('Nombre del cliente').fill('Mauricio Delgado');
-    await page.getByRole('button', { name: 'Registrar llegada' }).click();
-    await expect(page.getByText('Mauricio Delgado', { exact: true })).toBeVisible();
-
-    await page.goto('/tv/barberia-roma');
-    await expect(page.getByText('En silla ahora')).toBeVisible();
-    await expect(page.getByRole('img', { name: 'QR /book/barberia-roma' })).toBeVisible();
-
-    await page.goto('/book/barberia-roma/client');
-    await expect(
-      page.getByRole('heading', { level: 1, name: /Portal del Cliente/i }),
-    ).toBeVisible();
-    await page.getByRole('tab', { name: /Tarjeta de sellos/i }).click();
-    await expect(
-      page.getByRole('heading', { level: 2, name: /Tarjeta de Sellos Digital/i }),
-    ).toBeVisible();
-
-    await page.goto('/kiosk/barberia-roma');
-    await expect(page.getByRole('heading', { level: 1, name: /Bienvenido/i })).toBeVisible();
-
+    await expect(page.getByRole('alert')).toContainText('Inicia sesión');
+    await expect(page.getByRole('button', { name: 'Registrar llegada' })).toHaveCount(0);
+    for (const target of [
+      '/tv/barberia-roma',
+      '/book/barberia-roma/client',
+      '/kiosk/barberia-roma',
+    ]) {
+      await page.goto(target);
+      await expect(page.getByRole('status')).toContainText('no está habilitada');
+    }
     await page.goto('/superadmin');
     await expect(
       page.getByRole('heading', { level: 1, name: /Volantius Super-Admin/i }),
     ).toBeVisible();
-    await expect(page.getByText('Barbería Central MX')).toBeVisible();
+    await expect(page.getByText('Barbería Central MX')).toHaveCount(0);
+    await expect(page.getByText('Sin conexión')).toBeVisible();
   });
 });

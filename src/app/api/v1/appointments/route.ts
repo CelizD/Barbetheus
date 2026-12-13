@@ -2,7 +2,6 @@ import { getAppPostgresPool } from '@/adapters/postgres/client';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
 import { confirmAppointment, confirmAppointmentSchema } from '@/modules/booking';
 import { assertAuthorized, resolveRequestActor } from '@/modules/iam';
-import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { parseBranchId, uuidSchema } from '@/shared/kernel/ids';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
@@ -14,19 +13,25 @@ export async function GET(request: Request) {
   try {
     const pool = getAppPostgresPool();
     const actor = await resolveRequestActor(pool, request);
-    const requestedBranch = new URL(request.url).searchParams.get('branchId');
+    const query = new URL(request.url).searchParams;
+    const requestedBranch = query.get('branchId');
+    if (actor.role === 'customer') throw new AppError('FORBIDDEN');
+    const scoped = ['manager', 'receptionist', 'barber'].includes(actor.role);
+    if (scoped && !actor.branchId) throw new AppError('FORBIDDEN');
     if (requestedBranch !== null && !uuidSchema.safeParse(requestedBranch).success)
       throw new AppError('VALIDATION_ERROR');
-    const branchId = requestedBranch ? parseBranchId(requestedBranch) : undefined;
+    const branchId = requestedBranch
+      ? parseBranchId(requestedBranch)
+      : scoped
+        ? actor.branchId
+        : undefined;
     assertAuthorized(actor, {
       action: 'booking.read',
       tenantId: actor.tenantId,
       ...(branchId ? { branchId } : {}),
     });
 
-    const ownAgenda =
-      actor.role === 'barber' &&
-      resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
+    const ownAgenda = actor.role === 'barber';
     const appointments = await withTenantTransaction(
       pool,
       { tenantId: actor.tenantId, userId: actor.userId },
@@ -41,7 +46,7 @@ export async function GET(request: Request) {
         }>(
           `SELECT a.id, a.start_at, a.end_at, a.customer_name, a.status, a.version
            FROM booking.appointments a
-           WHERE a.tenant_id = $1 AND ($4::uuid IS NULL OR a.branch_id = $4) AND (NOT $2::boolean OR EXISTS (
+           WHERE a.tenant_id = $1 AND ($4::uuid IS NULL OR a.branch_id = $4) AND (NOT $5::boolean OR a.end_at >= now()) AND (NOT $2::boolean OR EXISTS (
              SELECT 1 FROM booking.appointment_items i
              JOIN iam.staff_credentials sc ON sc.tenant_id = i.tenant_id AND sc.resource_id = i.resource_id
              WHERE i.tenant_id = a.tenant_id AND i.appointment_id = a.id
@@ -49,7 +54,13 @@ export async function GET(request: Request) {
            ))
            ORDER BY a.start_at ASC
            LIMIT 100`,
-          [actor.tenantId, ownAgenda, actor.userId, branchId ?? null],
+          [
+            actor.tenantId,
+            ownAgenda,
+            actor.userId,
+            branchId ?? null,
+            query.get('upcoming') === 'true',
+          ],
         );
         return res.rows.map((row) => ({
           id: row.id,

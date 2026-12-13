@@ -5,7 +5,7 @@ import { resolvePublicBookingActor } from '@/modules/booking';
 import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 import { MvpPublicBooking } from '@/ui/portal/MvpPublicBooking';
 import { getPublicPortalCatalog } from '@/modules/core';
-import { PublicBookingFlow } from '@/ui/portal/PublicBookingFlow';
+import { PublicCatalogOnly } from '@/ui/portal/PublicCatalogOnly';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,17 +48,7 @@ export default async function PublicBookingPage({
       );
     }
 
-    return (
-      <PublicBookingFlow
-        slug={slug}
-        displayName={catalog.branding.displayName}
-        tagline={catalog.branding.tagline}
-        bookingPolicyText={catalog.branding.bookingPolicyText}
-        branches={catalog.branches}
-        services={catalog.services}
-        locale="es"
-      />
-    );
+    return <PublicCatalogOnly catalog={catalog} />;
   } catch {
     notFound();
   }

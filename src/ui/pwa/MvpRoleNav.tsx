@@ -27,7 +27,13 @@ const links: Record<Role, readonly (readonly [string, string])[]> = {
   ],
 };
 
-export function MvpRoleNav({ role }: { readonly role: Role }) {
+export function MvpRoleNav({
+  role,
+  agendaOnly = false,
+}: {
+  readonly role: Role;
+  readonly agendaOnly?: boolean;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -47,7 +53,7 @@ export function MvpRoleNav({ role }: { readonly role: Role }) {
   return (
     <nav aria-label="Estación de trabajo" className="bt-mvp-nav">
       <div className="bt-row">
-        {links[role].map(([href, label], index) => (
+        {links[role].slice(0, agendaOnly ? 1 : undefined).map(([href, label], index) => (
           <Link
             key={href}
             href={href}

@@ -50,3 +50,16 @@ export {
   listMvpPreferredBarbers,
   addMvpCustomerNote,
 } from './application/mvp-customer-service';
+
+export {
+  getRetentionDashboard,
+  setRetentionSettings,
+  setRetentionPreference,
+  performRetentionAction,
+} from './application/retention-service';
+export {
+  retentionQuerySchema,
+  retentionSettingsSchema,
+  retentionPreferenceSchema,
+  retentionActionSchema,
+} from './domain/retention';

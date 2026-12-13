@@ -21,6 +21,7 @@ export function assertMvpRequestRole(actor: VerifiedActorContext, path: string, 
     }
     return;
   }
+  if (/^\/api\/v1\/customers\/retention(?:\/|$)/.test(path)) throw new AppError('FORBIDDEN');
   if (actor.role === 'barber') {
     if (
       (path === '/api/v1/appointments' ||

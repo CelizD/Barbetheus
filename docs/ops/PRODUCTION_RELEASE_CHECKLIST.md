@@ -48,3 +48,5 @@
 - [ ] Revisar envíos inciertos, monitorizar outbox y confirmar recuperación antes de habilitar funciones externamente.
 
 - [ ] Verificar reconciliación Stripe, intentos de pago únicos y cola de revisiones según ADR 0031; programar cron frecuente y confirmar que un pago/refund pendiente jamás se representa como cobrado/devuelto.
+
+- [ ] Manual retention (0050): apply with verified backup after 0049; verify owner-only configuration, selected haircut services, per-client interval, consent and manual WhatsApp draft. No external credential required for this workflow; do not confuse self-confirmed contact with provider delivery.

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { RetentionPanel } from './RetentionPanel';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { callBarbetheusApi, type AdminSessionCredentials } from './api-client';
 import { formatMinorExact, parseMinorDecimal, type CurrencyCode } from '@/shared/kernel/money';
@@ -451,6 +452,13 @@ export function LiveOperations({
         <div className="bt-live-grid">
           {section === 'crm' && (
             <>
+              {role === 'owner' && (
+                <RetentionPanel
+                  session={session}
+                  locale={locale}
+                  {...(fetchImpl ? { fetchImpl } : {})}
+                />
+              )}
               <Panel title="Directorio de clientes">
                 <form
                   className="bt-row"

@@ -44,6 +44,15 @@ export interface CrmAuditMeta {
 
 export interface CustomerExportBundle {
   readonly customer: RawCustomerRecord;
+  readonly retention?: {
+    readonly intervalDays: number | null;
+    readonly followups: readonly {
+      appointmentId: string;
+      state: string;
+      snoozedUntil: string | null;
+      updatedAt: string;
+    }[];
+  };
   readonly consents: readonly {
     readonly channel: string;
     readonly purpose: string;
@@ -233,7 +242,9 @@ export async function updateConsent(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
-      const exists = await client.query('SELECT id FROM crm.customers WHERE id = $1', [customerId]);
+      const exists = await client.query('SELECT id FROM crm.customers WHERE id = $1 FOR UPDATE', [
+        customerId,
+      ]);
       if ((exists.rowCount ?? 0) === 0) {
         throw new AppError('NOT_FOUND');
       }
@@ -370,7 +381,40 @@ export async function exportCustomerData(
         clientIp: meta.clientIp ?? null,
       });
 
+      const retentionPresent = (
+        await client.query<{ present: boolean }>(
+          "SELECT to_regclass('crm.retention_followups') IS NOT NULL AS present",
+        )
+      ).rows[0]?.present;
+      const retention = retentionPresent
+        ? {
+            intervalDays:
+              (
+                await client.query<{ retention_interval_days: number | null }>(
+                  'SELECT retention_interval_days FROM crm.customers WHERE tenant_id=$1 AND id=$2',
+                  [actor.tenantId, customerId],
+                )
+              ).rows[0]?.retention_interval_days ?? null,
+            followups: (
+              await client.query<{
+                appointmentId: string;
+                state: string;
+                snoozedUntil: Date | null;
+                updatedAt: Date;
+              }>(
+                'SELECT appointment_id AS "appointmentId",state,snoozed_until AS "snoozedUntil",updated_at AS "updatedAt" FROM crm.retention_followups WHERE tenant_id=$1 AND customer_id=$2 ORDER BY updated_at DESC',
+                [actor.tenantId, customerId],
+              )
+            ).rows.map((row) => ({
+              ...row,
+              snoozedUntil: row.snoozedUntil?.toISOString() ?? null,
+              updatedAt: row.updatedAt.toISOString(),
+            })),
+          }
+        : undefined;
+
       return {
+        ...(retention ? { retention } : {}),
         customer: {
           id: cust.id,
           tenantId: cust.tenant_id,

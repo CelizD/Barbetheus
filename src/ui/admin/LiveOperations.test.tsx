@@ -5,6 +5,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LiveOperations } from './LiveOperations';
 const session = { tenantId: 'tenant-a', branchId: 'branch-a' };
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
+const blankRetention = {
+  settings: { enabled: false, intervalDays: 30, serviceIds: [] },
+  services: [],
+  counts: { pending: 0, soon: 0, contacted: 0, snoozed: 0, blocked: 0 },
+  alerts: [],
+  customers: [],
+  nextCursor: null,
+};
+function withRetention(fetcher: typeof fetch): typeof fetch {
+  return (input, init) =>
+    String(input).endsWith('/customers/retention')
+      ? Promise.resolve(response({ data: blankRetention }))
+      : fetcher(input, init);
+}
 const props = {
   section: 'crm' as const,
   session,
@@ -35,7 +49,7 @@ describe('Live operational forms', () => {
       .mockResolvedValueOnce(
         response({ error: { code: 'CONFLICT', message: 'Cliente duplicado' } }, 409),
       );
-    render(<LiveOperations {...props} fetchImpl={fetcher} />);
+    render(<LiveOperations {...props} fetchImpl={withRetention(fetcher)} />);
     expect(await screen.findByText('Cliente guardado')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Nombre completo'), {
       target: { value: 'Nuevo cliente' },
@@ -98,7 +112,7 @@ describe('Live operational forms', () => {
       .mockResolvedValue(
         response({ error: { code: 'MFA_REQUIRED', message: 'Verificación necesaria' } }, 403),
       );
-    render(<LiveOperations {...props} fetchImpl={fetcher} />);
+    render(<LiveOperations {...props} fetchImpl={withRetention(fetcher)} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Verificación necesaria');
     expect(screen.getByRole('link', { name: 'Confirmar identidad' })).toHaveAttribute(
       'href',
@@ -125,7 +139,7 @@ describe('Live operational forms', () => {
           ],
         }),
       );
-    render(<LiveOperations {...props} fetchImpl={fetcher} />);
+    render(<LiveOperations {...props} fetchImpl={withRetention(fetcher)} />);
     await screen.findByText('Nuevo cliente');
     fireEvent.change(screen.getByLabelText('Nombre completo'), {
       target: { value: 'Cliente nuevo' },

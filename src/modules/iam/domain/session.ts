@@ -10,14 +10,18 @@ export function hashSessionToken(rawToken: string): string {
   return createHash('sha256').update(rawToken, 'utf8').digest('hex');
 }
 
-export function extractSessionToken(request: Request): string | null {
+function extractBearerToken(request: Request): string | null {
   const authHeader = request.headers.get('authorization');
   if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
     const token = authHeader.slice(7).trim();
-    if (token.length >= 16) {
-      return token;
-    }
+    if (token.length >= 16) return token;
   }
+  return null;
+}
+
+export function extractSessionToken(request: Request): string | null {
+  const bearer = extractBearerToken(request);
+  if (bearer) return bearer;
 
   const cookieHeader = request.headers.get('cookie');
   if (!cookieHeader) {
@@ -71,18 +75,20 @@ export function isValidCsrfOrigin(request: Request, allowedOrigin: string): bool
   }
 
   // Pure Bearer-token API clients are not vulnerable to cookie CSRF
-  const authHeader = request.headers.get('authorization');
-  if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
-    return true;
-  }
+  if (extractBearerToken(request)) return true;
 
   const origin = request.headers.get('origin');
-  if (!origin) {
-    return false;
-  }
-
   try {
-    return new URL(origin).origin === new URL(allowedOrigin).origin;
+    const allowed = new URL(allowedOrigin);
+    if (allowed.protocol !== 'https:' && allowed.protocol !== 'http:') return false;
+    const expected = allowed.origin;
+    // Origin takes precedence, including an explicitly opaque ("null") origin.
+    if (origin !== null) return origin === expected;
+    // Some browsers omit Origin; only an exact same-origin Referer may substitute.
+    const referer = request.headers.get('referer');
+    if (!referer) return false;
+    const source = new URL(referer);
+    return source.protocol === allowed.protocol && source.origin === expected;
   } catch {
     return false;
   }

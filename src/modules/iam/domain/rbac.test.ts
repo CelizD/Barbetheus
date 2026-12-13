@@ -175,4 +175,32 @@ describe('IAM RBAC, MFA, reauth, and session security (SEC-002..SEC-005)', () =>
     expect(truncateIpAddress('2001:db8:85a3:0:0:8a2e:370:7334')).toBe('2001:db8:85a3::/48');
     expect(truncateIpAddress(null)).toBeNull();
   });
+
+  it('permits a same-origin Referer only when Origin is absent and rejects malformed Bearer bypasses', () => {
+    const official = 'https://barbetheus.vercel.app';
+    const token = generateOpaqueSessionToken();
+    const mutation = (headers: Record<string, string>) =>
+      new Request(`${official}/api/v1/iam/reauth`, {
+        method: 'POST',
+        headers: { cookie: `bt_session=${token}`, ...headers },
+      });
+    expect(isValidCsrfOrigin(mutation({ origin: official }), official)).toBe(true);
+    expect(isValidCsrfOrigin(mutation({ referer: `${official}/security` }), official)).toBe(true);
+    for (const headers of [
+      {},
+      { origin: 'null', referer: `${official}/security` },
+      { origin: 'https://evil.example', referer: `${official}/security` },
+      { origin: `${official}.evil.example` },
+      { origin: `${official}/evil` },
+      { referer: `${official}.evil.example/security` },
+      { referer: 'http://barbetheus.vercel.app/security' },
+      { referer: 'invalid' },
+      { authorization: 'Bearer bad' },
+      { host: 'barbetheus.vercel.app', 'x-forwarded-host': 'barbetheus.vercel.app' },
+    ])
+      expect(isValidCsrfOrigin(mutation(headers), official)).toBe(false);
+    expect(extractSessionToken(mutation({ authorization: 'Bearer bad' }))).toBe(token);
+    expect(isValidCsrfOrigin(mutation({ origin: 'null' }), 'data:text/plain,x')).toBe(false);
+    expect(isValidCsrfOrigin(new Request(`${official}/api/v1/iam/me`), official)).toBe(true);
+  });
 });

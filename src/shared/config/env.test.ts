@@ -46,6 +46,42 @@ describe('Environment validation and feature flags (DEPLOYMENT_GUIDE.md §2)', (
     expect(validProd.APP_ENV).toBe('production');
   });
 
+  it('uses only Vercel production project metadata when the canonical URL is missing or local', () => {
+    const production = {
+      VERCEL: '1',
+      VERCEL_ENV: 'production',
+      VERCEL_PROJECT_PRODUCTION_URL: 'barbetheus.vercel.app',
+    };
+    for (const value of [undefined, '', 'http://localhost:3000/']) {
+      expect(
+        parseServerEnv({ ...production, NEXT_PUBLIC_APP_URL: value }).NEXT_PUBLIC_APP_URL,
+      ).toBe('https://barbetheus.vercel.app');
+    }
+    expect(
+      parseServerEnv({ ...production, NEXT_PUBLIC_APP_URL: 'https://barber.example.test' })
+        .NEXT_PUBLIC_APP_URL,
+    ).toBe('https://barber.example.test');
+    expect(parseServerEnv({ ...production, VERCEL_ENV: 'preview' }).NEXT_PUBLIC_APP_URL).toBe(
+      'http://localhost:3000',
+    );
+    expect(parseServerEnv({ ...production, VERCEL: undefined }).NEXT_PUBLIC_APP_URL).toBe(
+      'http://localhost:3000',
+    );
+    for (const invalid of [
+      'https://attacker.example',
+      'barbetheus.vercel.app@evil.example',
+      'barbetheus.vercel.app/path',
+      'barbetheus.vercel.app:8080',
+      'localhost',
+      undefined,
+    ]) {
+      expect(
+        parseServerEnv({ ...production, VERCEL_PROJECT_PRODUCTION_URL: invalid })
+          .NEXT_PUBLIC_APP_URL,
+      ).toBe('http://localhost:3000');
+    }
+  });
+
   it('requires explicit operational configuration for production MVP only', () => {
     const mvp = {
       APP_ENV: 'production',

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/client';
 import { GET as meGet } from '@/app/api/v1/iam/me/route';
 import { POST as logoutPost } from '@/app/api/v1/iam/logout/route';
+import { POST as reauthPost } from '@/app/api/v1/iam/reauth/route';
 import { POST as onboardingPost } from '@/app/api/v1/onboarding/route';
 import { resetEnvCacheForTesting } from '@/shared/config/env';
 
@@ -173,6 +174,55 @@ describe.skipIf(!DATABASE_URL)(
       created.push({ tenantId: body.data.tenantId, ownerUserId: body.data.ownerUserId });
       expect(typeof body.data.sessionToken).toBe('string');
       expect(res.headers.get('set-cookie')).toContain('Secure');
+    });
+
+    it('Vercel production: cookie reauthentication works with the official URL, not a foreign origin', async () => {
+      vi.stubEnv('NODE_ENV', 'production');
+      vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://localhost:3000');
+      vi.stubEnv('VERCEL', '1');
+      vi.stubEnv('VERCEL_ENV', 'production');
+      vi.stubEnv('VERCEL_PROJECT_PRODUCTION_URL', 'barbetheus.vercel.app');
+      resetEnvCacheForTesting();
+      try {
+        const res = await onboardingPost(onboardRequest('vercel'));
+        expect(res.status, await res.clone().text()).toBe(201);
+        const body = (await res.json()) as { data: { tenantId: string; ownerUserId: string } };
+        created.push(body.data);
+        const cookieHeader = res.headers.get('set-cookie') ?? '';
+        expect(cookieHeader).toContain('Secure');
+        const cookie = cookieHeader.split(';')[0]!;
+        const official = 'https://barbetheus.vercel.app';
+        const confirm = (headers: Record<string, string>, password = 'Passw0rd-vercel-2026!') =>
+          reauthPost(
+            new Request(`${official}/api/v1/iam/reauth`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                cookie,
+                'x-tenant-id': body.data.tenantId,
+                ...headers,
+              },
+              body: JSON.stringify({ password }),
+            }),
+          );
+        expect((await confirm({})).status).toBe(403);
+        const foreign = await confirm({
+          origin: 'https://evil.example',
+          referer: `${official}/security`,
+        });
+        expect(foreign.status).toBe(403);
+        expect((await foreign.json()).error.details).toEqual([
+          { field: 'origin', issue: 'Invalid or missing CSRF origin.' },
+        ]);
+        expect((await confirm({ origin: official }, 'wrong-password')).status).toBe(401);
+        const valid = await confirm({ origin: official });
+        expect(valid.status, await valid.clone().text()).toBe(200);
+        expect((await valid.json()).data.mfaVerified).toBe(false);
+        expect((await confirm({ referer: `${official}/security` })).status).toBe(200);
+      } finally {
+        vi.unstubAllEnvs();
+        resetEnvCacheForTesting();
+      }
     });
   },
 );

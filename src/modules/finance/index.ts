@@ -58,3 +58,8 @@ export { postMvpSaleJournal } from './application/mvp-sale-journal';
 
 export { mvpReportQuerySchema, type MvpReport } from './domain/mvp-reports';
 export { readMvpReport } from './application/mvp-report-service';
+export {
+  postDepositReceivedJournal,
+  postDepositRefundedJournal,
+  postDepositSaleJournal,
+} from './application/deposit-journal';

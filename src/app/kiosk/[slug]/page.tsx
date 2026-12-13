@@ -18,7 +18,7 @@ export default async function KioskPage({
   try {
     const pool = getAppPostgresPool();
     const catalog = await getPublicPortalCatalog(pool, slug);
-    const eligibleIds = await listLegacyPublicBookingBranches(pool, slug);
+    const eligibleIds = await listLegacyPublicBookingBranches(pool, slug, false);
     try {
       await resolveCustomerPortal(pool, slug);
     } catch {

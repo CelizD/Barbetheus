@@ -2,6 +2,12 @@ import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
+import {
+  depositProviderFromEnv,
+  type DepositCheckoutProvider,
+} from '@/adapters/stripe/deposit-checkout';
+import { reconcileDepositSession } from '@/modules/booking';
+import { postDepositSaleJournal } from '@/modules/finance';
 import { recordAuditEvent } from '@/modules/audit';
 import { assertAuthorized, type VerifiedActorContext } from '@/modules/iam';
 import { AppError } from '@/shared/http/errors';
@@ -72,6 +78,7 @@ export interface PosCommandMeta {
   readonly requestId: RequestId;
   readonly idempotencyKey?: string;
   readonly clientIp?: string | null;
+  readonly depositProvider?: DepositCheckoutProvider | null;
 }
 
 function getPgErrorCode(error: unknown): string | undefined {
@@ -330,6 +337,17 @@ export async function createSale(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
+      if (input.appointmentId) {
+        const appointment = (
+          await client.query<{ branch_id: string; policy_snapshot: { onlineDeposit?: boolean } }>(
+            'SELECT branch_id,policy_snapshot FROM booking.appointments WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+            [actor.tenantId, input.appointmentId],
+          )
+        ).rows[0];
+        if (!appointment || appointment.branch_id !== input.branchId)
+          throw new AppError('NOT_FOUND');
+        if (appointment.policy_snapshot?.onlineDeposit) throw new AppError('RULE_VIOLATION');
+      }
       const saleRes = await client.query<{ id: string }>(
         `INSERT INTO sales.sales (
            tenant_id, branch_id, customer_id, appointment_id, cash_session_id,
@@ -443,6 +461,77 @@ export async function captureSalePayment(
   const payloadHash = hashPayload(input);
   const expiresAtIso = new Date(Date.now() + 24 * 3_600_000).toISOString();
 
+  // Before collecting the remaining balance, reconcile any linked provider credit.
+  // to_jsonb preserves compatibility during an application-first rollout of 0046.
+  const linked = await withTenantTransaction(
+    pool,
+    { tenantId: actor.tenantId, userId: actor.userId },
+    async (c) => {
+      const row = (
+        await c.query<{ branch_id: string; deposit_order_id: string | null }>(
+          "SELECT branch_id,to_jsonb(s)->>'deposit_order_id' AS deposit_order_id FROM sales.sales s WHERE id=$1",
+          [saleId],
+        )
+      ).rows[0];
+      if (!row) throw new AppError('NOT_FOUND');
+      assertAuthorized(actor, {
+        action: 'sales.write',
+        tenantId: actor.tenantId,
+        branchId: parseBranchId(row.branch_id),
+      });
+      if (!row.deposit_order_id) return null;
+      const prior = (
+        await c.query<{
+          payload_hash: string;
+          response_body: {
+            paymentId: string;
+            saleStatus: string;
+            paidMinor: number;
+            tipMinor: number;
+            remainingMinor: number;
+          };
+        }>(
+          'SELECT payload_hash,response_body FROM audit.idempotency_keys WHERE actor_user_id=$1 AND endpoint=$2 AND idempotency_key=$3',
+          [actor.userId, endpoint, meta.idempotencyKey],
+        )
+      ).rows[0];
+      if (prior) {
+        if (prior.payload_hash !== payloadHash) throw new AppError('IDEMPOTENCY_MISMATCH');
+        return { replay: prior.response_body } as const;
+      }
+      const deposit = (
+        await c.query<{
+          id: string;
+          stripe_account_id: string;
+          stripe_session_id: string | null;
+          livemode: boolean;
+        }>(
+          "SELECT id,stripe_account_id,stripe_session_id,livemode FROM booking.stripe_deposit_orders WHERE tenant_id=$1 AND id=$2 AND state='applied' AND applied_sale_id=$3",
+          [actor.tenantId, row.deposit_order_id, saleId],
+        )
+      ).rows[0];
+      if (!deposit?.stripe_session_id) throw new AppError('CONFLICT');
+      return { deposit } as const;
+    },
+  );
+  if (linked && 'replay' in linked) return { ...linked.replay, replayed: true };
+  if (linked && 'deposit' in linked) {
+    const provider =
+      meta.depositProvider === undefined ? depositProviderFromEnv() : meta.depositProvider;
+    if (!provider || provider.livemode !== linked.deposit.livemode)
+      throw new AppError('SERVICE_UNAVAILABLE');
+    const verified = await reconcileDepositSession(
+      pool,
+      actor.tenantId,
+      linked.deposit.id,
+      provider,
+      linked.deposit.stripe_account_id,
+      linked.deposit.stripe_session_id!,
+      meta.requestId,
+    );
+    if (verified.state !== 'applied') throw new AppError('CONFLICT');
+  }
+
   return withTenantTransaction(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
@@ -489,9 +578,11 @@ export async function captureSalePayment(
         paid_minor: string;
         tip_minor: string;
         cash_session_id: string | null;
+        tax_minor: string;
+        deposit_order_id: string | null;
       }>(
-        `SELECT status, currency, total_minor::text, paid_minor::text, tip_minor::text, cash_session_id
-         FROM sales.sales
+        `SELECT status, currency, total_minor::text, paid_minor::text, tip_minor::text, cash_session_id,tax_minor::text,to_jsonb(s)->>'deposit_order_id' AS deposit_order_id
+         FROM sales.sales s
          WHERE id = $1
          FOR UPDATE`,
         [saleId],
@@ -518,6 +609,13 @@ export async function captureSalePayment(
         });
       }
 
+      if (sale.deposit_order_id) {
+        const applied = await client.query(
+          "SELECT id FROM booking.stripe_deposit_orders WHERE tenant_id=$1 AND id=$2 AND applied_sale_id=$3 AND state='applied' FOR UPDATE",
+          [actor.tenantId, sale.deposit_order_id, saleId],
+        );
+        if (!applied.rowCount) throw new AppError('CONFLICT');
+      }
       const totalMinor = Number(sale.total_minor);
       const currentPaid = Number(sale.paid_minor);
       const remainingBefore = totalMinor - currentPaid;
@@ -600,6 +698,21 @@ export async function captureSalePayment(
       );
 
       if (nextStatus === 'paid') {
+        if (sale.deposit_order_id)
+          await postDepositSaleJournal(
+            client,
+            {
+              tenantId: actor.tenantId,
+              branchId: saleBranch.rows[0].branch_id,
+              userId: actor.userId,
+              currency: sale.currency,
+            },
+            saleId,
+            totalMinor,
+            Number(sale.tax_minor),
+            nextTip,
+          );
+
         await client.query(
           `INSERT INTO audit.outbox_events (tenant_id, event_type, payload, request_id)
            VALUES ($1, 'sale.paid', $2::jsonb, $3)`,
@@ -692,9 +805,10 @@ export async function refundSale(
         currency: CurrencyCode;
         paid_minor: string;
         refunded_minor: string;
+        deposit_order_id: string | null;
       }>(
-        `SELECT status, currency, paid_minor::text, refunded_minor::text
-         FROM sales.sales
+        `SELECT status, currency, paid_minor::text, refunded_minor::text,to_jsonb(s)->>'deposit_order_id' AS deposit_order_id
+         FROM sales.sales s
          WHERE id = $1
          FOR UPDATE`,
         [saleId],
@@ -704,6 +818,7 @@ export async function refundSale(
         throw new AppError('NOT_FOUND');
       }
 
+      if (sale.deposit_order_id) throw new AppError('RULE_VIOLATION');
       const paidMinor = Number(sale.paid_minor);
       const refundedMinor = Number(sale.refunded_minor);
       if (refundedMinor + input.amountMinor > paidMinor) {

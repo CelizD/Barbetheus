@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { withTenantTransaction } from '@/adapters/postgres/tenant-context';
@@ -11,6 +11,8 @@ import { getServerEnv } from '@/shared/config/env';
 import { AppError } from '@/shared/http/errors';
 import type { RequestId } from '@/shared/kernel/ids';
 import type { CurrencyCode } from '@/shared/kernel/money';
+import { calculateDepositQuote, type AcceptedDeposit } from '../domain/deposits';
+import { mapPolicyRow, type RawDepositPolicyRow } from './deposits-service';
 import { SystemClock, type Clock } from '@/shared/kernel/time';
 import {
   computeAvailableSlots,
@@ -108,6 +110,7 @@ export interface AppointmentView {
   readonly version: number;
   readonly priceMinor: number;
   readonly currency: CurrencyCode;
+  readonly depositOrderId?: string;
 }
 
 export interface BookingCommandMeta {
@@ -117,6 +120,8 @@ export interface BookingCommandMeta {
   readonly publicSlug?: string;
   readonly expectedServiceVersionId?: string;
   readonly expectedVersion?: number;
+  /** Internal only: HTTP guest input is a validated accepted quote, never an account or order id. */
+  readonly depositCheckout?: { accountId: string; livemode: boolean; accepted: AcceptedDeposit };
 }
 
 function getPgErrorCode(error: unknown): string | undefined {
@@ -422,6 +427,8 @@ export async function confirmAppointment(
 }> {
   assertAuthorized(actor, { action: 'booking.write', tenantId: actor.tenantId });
 
+  if (meta.depositCheckout && (!meta.publicSlug || mvpEnabled() || meta.depositCheckout.livemode))
+    throw new AppError('FORBIDDEN');
   if (!meta.idempotencyKey || meta.idempotencyKey.length < 8 || meta.idempotencyKey.length > 128) {
     throw new AppError('VALIDATION_ERROR', {
       details: [
@@ -434,9 +441,13 @@ export async function confirmAppointment(
   }
 
   const endpoint = meta.publicSlug
-    ? 'POST /api/v1/public/appointments'
+    ? meta.depositCheckout
+      ? 'POST /api/v1/public/deposit-appointments'
+      : 'POST /api/v1/public/appointments'
     : 'POST /api/v1/appointments';
-  const payloadHash = hashPayload(input);
+  const payloadHash = hashPayload(
+    meta.depositCheckout ? { input, quote: meta.depositCheckout.accepted } : input,
+  );
   const nowIso = clock.now().toISOString();
   const expiresAtIso = new Date(clock.now().getTime() + 24 * 3_600_000).toISOString();
 
@@ -458,7 +469,9 @@ export async function confirmAppointment(
             const publicShop = await client.query(
               mvpEnabled()
                 ? 'SELECT tenant_id FROM core.resolve_mvp_public_booking($1) WHERE tenant_id=$2 AND branch_id=$3'
-                : 'SELECT tenant_id FROM core.resolve_legacy_public_booking($1,$3) WHERE tenant_id=$2 AND branch_id=$3',
+                : meta.depositCheckout
+                  ? 'SELECT tenant_id FROM core.resolve_legacy_paid_booking($1,$3,false) WHERE tenant_id=$2 AND branch_id=$3'
+                  : 'SELECT tenant_id FROM core.resolve_legacy_public_booking($1,$3) WHERE tenant_id=$2 AND branch_id=$3',
               [meta.publicSlug, actor.tenantId, input.branchId],
             );
             if (publicShop.rowCount !== 1) throw new AppError('NOT_FOUND');
@@ -593,6 +606,41 @@ export async function confirmAppointment(
           svc.duration_minutes + svc.buffer_before_minutes + svc.buffer_after_minutes,
           Boolean(meta.publicSlug),
         );
+        const orderId = meta.depositCheckout ? randomUUID() : null;
+        const orderExpiresAt = new Date(
+          Math.floor(clock.now().getTime() / 1000) * 1000 + 45 * 60_000,
+        );
+        let accepted: AcceptedDeposit | null = null;
+        if (meta.depositCheckout) {
+          if (Date.parse(input.startAt) < clock.now().getTime() + 60 * 60_000)
+            throw new AppError('SLOT_UNAVAILABLE');
+          const policy = (
+            await client.query<RawDepositPolicyRow>(
+              'SELECT * FROM booking.deposit_policies WHERE tenant_id=$1 AND branch_id=$2 AND enabled AND paid_booking_opt_in',
+              [actor.tenantId, input.branchId],
+            )
+          ).rows[0];
+          const linked = (
+            await client.query(
+              'SELECT tenant_id FROM core.stripe_connect_accounts WHERE tenant_id=$1 AND stripe_account_id=$2 AND livemode=$3',
+              [actor.tenantId, meta.depositCheckout.accountId, meta.depositCheckout.livemode],
+            )
+          ).rowCount;
+          if (!policy || linked !== 1 || policy.currency !== svc.currency)
+            throw new AppError('SERVICE_UNAVAILABLE');
+          const quote = calculateDepositQuote(Number(svc.price_minor), mapPolicyRow(policy));
+          const expected = meta.depositCheckout.accepted;
+          if (
+            !quote.depositRequired ||
+            quote.depositMinor !== expected.depositMinor ||
+            quote.serviceTotalMinor !== expected.serviceTotalMinor ||
+            quote.currency !== expected.currency ||
+            quote.freeCancelHours !== expected.freeCancelHours ||
+            quote.noShowForfeit !== expected.noShowForfeit
+          )
+            throw new AppError('SLOT_UNAVAILABLE');
+          accepted = expected;
+        }
         const customerId =
           mvpEnabled() || meta.publicSlug || input.customerEmail || input.customerPhone
             ? await resolveBookingCustomer(client, actor.tenantId, {
@@ -607,7 +655,7 @@ export async function confirmAppointment(
           `INSERT INTO booking.appointments (
              tenant_id, branch_id, customer_name, source, status, start_at, end_at, created_by_user_id, customer_id, notify_email, policy_snapshot
            )
-           VALUES ($1, $2, $3, $4, 'confirmed', $5::timestamptz, $6::timestamptz, $7, $8, $9, COALESCE((SELECT jsonb_build_object('cancellation',booking_policy_text,'noShow',no_show_policy_text) FROM core.portal_branding WHERE tenant_id=$1),'{}'::jsonb) || CASE WHEN $10::boolean THEN COALESCE((SELECT jsonb_build_object('publicPayAtShop',true,'freeCancelHours',free_cancel_hours) FROM booking.deposit_policies WHERE tenant_id=$1 AND branch_id=$2 AND NOT enabled),'{}'::jsonb) ELSE '{}'::jsonb END)
+           VALUES ($1, $2, $3, $4, $11, $5::timestamptz, $6::timestamptz, $7, $8, $9, COALESCE((SELECT jsonb_build_object('cancellation',booking_policy_text,'noShow',no_show_policy_text) FROM core.portal_branding WHERE tenant_id=$1),'{}'::jsonb) || CASE WHEN $10::boolean THEN COALESCE((SELECT jsonb_build_object('publicPayAtShop',true,'freeCancelHours',free_cancel_hours) FROM booking.deposit_policies WHERE tenant_id=$1 AND branch_id=$2 AND NOT enabled),'{}'::jsonb) ELSE '{}'::jsonb END || $12::jsonb)
            RETURNING id, version`,
           [
             actor.tenantId,
@@ -619,7 +667,9 @@ export async function confirmAppointment(
             meta.publicSlug ? null : actor.userId,
             customerId,
             Boolean(mvpEnabled() && customerId && input.customerEmail && input.notifyEmail),
-            Boolean(!mvpEnabled() && meta.publicSlug),
+            Boolean(!mvpEnabled() && meta.publicSlug && !meta.depositCheckout),
+            meta.depositCheckout ? 'pending' : 'confirmed',
+            JSON.stringify(accepted ? { ...accepted, onlineDeposit: true } : {}),
           ],
         );
         const apt = aptRes.rows[0];
@@ -659,10 +709,36 @@ export async function confirmAppointment(
           [actor.tenantId, input.branchId, input.resourceId, apt.id, input.startAt, input.endAt],
         );
 
-        if (mvpEnabled())
-          await replaceBookingEmails(client, actor.tenantId, apt.id, meta.requestId, 'confirmed');
-        else
-          await replaceBookingWhatsApp(client, actor.tenantId, apt.id, meta.requestId, 'confirmed');
+        if (orderId && accepted && meta.depositCheckout) {
+          await client.query(
+            `INSERT INTO booking.stripe_deposit_orders(id,tenant_id,branch_id,appointment_id,stripe_account_id,livemode,currency,service_total_minor,amount_minor,expires_at)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+            [
+              orderId,
+              actor.tenantId,
+              input.branchId,
+              apt.id,
+              meta.depositCheckout.accountId,
+              meta.depositCheckout.livemode,
+              accepted.currency,
+              accepted.serviceTotalMinor,
+              accepted.depositMinor,
+              orderExpiresAt,
+            ],
+          );
+        }
+        if (!orderId) {
+          if (mvpEnabled())
+            await replaceBookingEmails(client, actor.tenantId, apt.id, meta.requestId, 'confirmed');
+          else
+            await replaceBookingWhatsApp(
+              client,
+              actor.tenantId,
+              apt.id,
+              meta.requestId,
+              'confirmed',
+            );
+        }
         const view: AppointmentView = {
           id: apt.id,
           tenantId: actor.tenantId,
@@ -670,7 +746,8 @@ export async function confirmAppointment(
           resourceId: input.resourceId,
           customerName: input.customerName,
           source: input.source,
-          status: 'confirmed',
+          status: orderId ? 'pending' : 'confirmed',
+          ...(orderId ? { depositOrderId: orderId } : {}),
           startAt: new Date(input.startAt).toISOString(),
           endAt: new Date(input.endAt).toISOString(),
           version: apt.version,
@@ -681,19 +758,20 @@ export async function confirmAppointment(
         // 8. Persist transactional outbox + immutable audit + idempotency key atomically
         await client.query(
           `INSERT INTO audit.outbox_events (tenant_id, event_type, payload, request_id, available_at)
-           VALUES ($1, 'appointment.confirmed', $2::jsonb, $3, $4::timestamptz)`,
+           VALUES ($1, $5, $2::jsonb, $3, $4::timestamptz)`,
           [
             actor.tenantId,
             JSON.stringify({ appointmentId: apt.id, branchId: input.branchId }),
             meta.requestId,
             nowIso,
+            orderId ? 'appointment.deposit_pending' : 'appointment.confirmed',
           ],
         );
 
         await recordAuditEvent(client, {
           tenantId: actor.tenantId,
           actorUserId: actor.userId,
-          action: 'booking.appointment.confirmed',
+          action: orderId ? 'booking.appointment.deposit_pending' : 'booking.appointment.confirmed',
           targetType: 'appointment',
           targetId: apt.id,
           outcome: 'success',

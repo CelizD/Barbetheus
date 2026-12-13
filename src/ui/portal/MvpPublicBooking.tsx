@@ -8,12 +8,21 @@ type Service = {
   currency: string;
   branchIds: readonly string[];
 };
+type Quote = {
+  depositMinor: number;
+  serviceTotalMinor: number;
+  currency: 'MXN' | 'USD';
+  freeCancelHours: number;
+  noShowForfeit: boolean;
+  testMode: true;
+};
 type Slot = {
   resourceId: string;
   resourceName: string;
   startAt: string;
   endAt: string;
   slotToken: string;
+  depositQuote?: Quote;
 };
 type Result = { id: string; status: string; startAt: string; endAt: string };
 export function MvpPublicBooking({
@@ -47,6 +56,9 @@ export function MvpPublicBooking({
     new Intl.DateTimeFormat('es-MX', { timeZone, dateStyle: 'medium', timeStyle: 'short' }).format(
       new Date(value),
     );
+  const quote = slots.find((slot) => slot.slotToken === selected)?.depositQuote;
+  const money = (value: number, currency: string) =>
+    new Intl.NumberFormat('es-MX', { style: 'currency', currency }).format(value / 100);
   const endpoint = '/api/v1/public/' + encodeURIComponent(slug);
   function reset() {
     setSlots([]);
@@ -83,7 +95,19 @@ export function MvpPublicBooking({
     setBusy(true);
     setError('');
     try {
+      const acceptedDeposit = quote
+        ? {
+            depositMinor: quote.depositMinor,
+            serviceTotalMinor: quote.serviceTotalMinor,
+            currency: quote.currency,
+            freeCancelHours: quote.freeCancelHours,
+            noShowForfeit: quote.noShowForfeit,
+          }
+        : undefined;
+      if (quote && data.get('acceptDeposit') !== 'on')
+        throw new Error('Acepta las condiciones del anticipo.');
       const payload = JSON.stringify({
+        ...(acceptedDeposit ? { acceptedDeposit } : {}),
         slotToken: selected,
         customerName: data.get('name'),
         customerPhone: data.get('phone'),
@@ -105,6 +129,13 @@ export function MvpPublicBooking({
             ? 'El horario ya no está disponible. Consulta nuevamente.'
             : (json.error?.message ?? 'No fue posible reservar.'),
         );
+      }
+      if (json.data?.status === 'pending' && quote && json.data.testMode === true) {
+        const url = new URL(json.data.checkoutUrl);
+        if (url.origin !== 'https://checkout.stripe.com' || url.username || url.password)
+          throw new Error('No se recibió un enlace de pago válido.');
+        window.location.assign(url.href);
+        return;
       }
       if (json.data?.status !== 'confirmed' || typeof json.data?.id !== 'string')
         throw new Error('No se recibió una confirmación de la cita. Consulta con recepción.');
@@ -151,7 +182,10 @@ export function MvpPublicBooking({
         {kiosk ? 'Autoservicio · ' : 'Reserva en '}
         {name}
       </h1>
-      {branchId && <p>Pago en la barbería. No se cobra anticipo en línea.</p>}
+      {branchId && !searched && <p>La forma de pago se muestra al consultar los horarios.</p>}
+      {branchId && searched && !slots.some((slot) => slot.depositQuote) && slots.length > 0 && (
+        <p>Pago en la barbería. No se cobra anticipo en línea.</p>
+      )}
       <p>Sin crear cuenta. Horario de {timeZone}.</p>
       {error && <p role="alert">{error}</p>}
       <form className="bt-card bt-stack" onSubmit={(e) => void search(e)}>
@@ -259,7 +293,30 @@ export function MvpPublicBooking({
             )}
             <p>{policy}</p>
             <p>Los datos se usarán para gestionar esta reserva; no se autoriza marketing.</p>
-            <button type="submit">Confirmar reserva</button>
+            {quote && (
+              <section className="bt-card bt-stack" key={selected}>
+                <h3>Anticipo · Stripe en modo de prueba</h3>
+                <p>
+                  Total: <strong>{money(quote.serviceTotalMinor, quote.currency)}</strong>
+                </p>
+                <p>
+                  Anticipo: <strong>{money(quote.depositMinor, quote.currency)}</strong> · Saldo en
+                  la barbería: {money(quote.serviceTotalMinor - quote.depositMinor, quote.currency)}
+                </p>
+                <p>
+                  Prueba sin dinero real. Tu cita se confirma únicamente después de verificar el
+                  pago. Si necesitas cancelar, contacta con la barbería; no hay devoluciones
+                  automáticas.
+                </p>
+                <label>
+                  <input type="checkbox" name="acceptDeposit" required /> Acepto el importe y las
+                  condiciones de esta prueba.
+                </label>
+              </section>
+            )}
+            <button type="submit">
+              {quote ? 'Continuar a Stripe (prueba)' : 'Confirmar reserva'}
+            </button>
           </fieldset>
         </form>
       )}

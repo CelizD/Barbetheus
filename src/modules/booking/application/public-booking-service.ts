@@ -2,6 +2,14 @@ import { createHmac } from 'node:crypto';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import {
+  depositPilotProvider,
+  type DepositCheckoutProvider,
+} from '@/adapters/stripe/deposit-checkout';
+import { stripeConnectFromEnv } from '@/adapters/stripe/connect';
+import { acceptedDepositSchema, calculateDepositQuote } from '../domain/deposits';
+import { mapPolicyRow, type RawDepositPolicyRow } from './deposits-service';
+import { startDepositCheckout } from './stripe-deposit-service';
+import {
   withTenantTransaction,
   withUnscopedAppTransaction,
 } from '@/adapters/postgres/tenant-context';
@@ -25,13 +33,66 @@ export const guestBookingSchema = z
       .regex(/^\+?[0-9 ()-]{7,25}$/)
       .refine((v) => v.replace(/\D/g, '').length >= 7),
     notifyEmail: z.boolean(),
+    acceptedDeposit: acceptedDepositSchema.optional(),
   })
   .strict();
+type PublicActor = VerifiedActorContext & { depositAccount?: string };
+async function paidActor(
+  pool: Pool,
+  slug: string,
+  branchId: string | undefined,
+  provider: DepositCheckoutProvider,
+): Promise<PublicActor | null> {
+  if (provider.livemode) return null;
+  const row = await withUnscopedAppTransaction(
+    pool,
+    async (c) =>
+      (
+        await c.query<{ tenant_id: string; branch_id: string }>(
+          'SELECT * FROM core.resolve_legacy_paid_booking($1,$2,false) LIMIT 1',
+          [slug, branchId ?? null],
+        )
+      ).rows[0],
+  );
+  if (!row) return null;
+  const context = { tenantId: parseTenantId(row.tenant_id), userId: guestUserId };
+  const account = await withTenantTransaction(
+    pool,
+    context,
+    async (c) =>
+      (
+        await c.query<{ stripe_account_id: string; country: string }>(
+          'SELECT stripe_account_id,country FROM core.stripe_connect_accounts WHERE tenant_id=$1 AND NOT livemode AND stripe_account_id IS NOT NULL',
+          [row.tenant_id],
+        )
+      ).rows[0],
+  );
+  const connect = stripeConnectFromEnv();
+  if (!account || !connect || connect.livemode) return null;
+  const verified = await connect.retrieveAccount(account.stripe_account_id);
+  if (
+    verified.id !== account.stripe_account_id ||
+    verified.country !== account.country ||
+    !verified.detailsSubmitted ||
+    !verified.chargesEnabled ||
+    !verified.payoutsEnabled ||
+    !verified.cardPaymentsActive
+  )
+    return null;
+  return {
+    ...context,
+    branchId: parseBranchId(row.branch_id),
+    sessionId: 'guest-booking',
+    role: 'customer',
+    permissions: new Set(['booking.read', 'booking.write']),
+    depositAccount: account.stripe_account_id,
+  };
+}
 export async function resolvePublicBookingActor(
   pool: Pool,
   slug: string,
   branchId?: string,
-): Promise<VerifiedActorContext> {
+): Promise<PublicActor> {
   const mvp = resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
   if (
     !/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(slug) ||
@@ -50,6 +111,13 @@ export async function resolvePublicBookingActor(
         )
       ).rows[0],
   );
+  if (!row && !mvp) {
+    const provider = depositPilotProvider();
+    if (provider) {
+      const paid = await paidActor(pool, slug, branchId, provider);
+      if (paid) return paid;
+    }
+  }
   if (!row || (branchId && branchId !== row.branch_id)) throw new AppError('NOT_FOUND');
   return {
     tenantId: parseTenantId(row.tenant_id),
@@ -63,6 +131,7 @@ export async function resolvePublicBookingActor(
 export async function listLegacyPublicBookingBranches(
   pool: Pool,
   slug: string,
+  includePaid = true,
 ): Promise<readonly string[]> {
   if (
     resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) !== 'legacy' ||
@@ -70,13 +139,30 @@ export async function listLegacyPublicBookingBranches(
   )
     return [];
   try {
-    return await withUnscopedAppTransaction(pool, async (client) => {
+    const unpaid = await withUnscopedAppTransaction(pool, async (client) => {
       const res = await client.query<{ branch_id: string }>(
         'SELECT branch_id FROM core.resolve_legacy_public_booking($1,NULL)',
         [slug],
       );
       return res.rows.map((row) => row.branch_id);
     });
+    const provider = includePaid ? depositPilotProvider() : null;
+    if (!provider) return unpaid;
+    try {
+      const actor = await paidActor(pool, slug, undefined, provider);
+      if (!actor) return unpaid;
+      const paid = await withUnscopedAppTransaction(pool, async (c) =>
+        (
+          await c.query<{ branch_id: string }>(
+            'SELECT branch_id FROM core.resolve_legacy_paid_booking($1,NULL,false)',
+            [slug],
+          )
+        ).rows.map((r) => r.branch_id),
+      );
+      return [...new Set([...unpaid, ...paid])];
+    } catch {
+      return unpaid;
+    }
   } catch (error) {
     // During an application-first rollout the catalog still works; without the migration
     // the public booking system remains closed. Do not swallow other database errors.
@@ -141,7 +227,45 @@ export async function publicAvailability(
   const offset = Date.parse(parsed.data.date + 'T00:00:00Z') - Date.now();
   if (offset < -172_800_000 || offset > 61 * 86_400_000) throw new AppError('VALIDATION_ERROR');
   await budget(pool, actor, ip, 'search');
-  return searchAvailability(pool, actor, parsed.data);
+  const slots = await searchAvailability(pool, actor, parsed.data);
+  if (!actor.depositAccount || !slots.length) return slots;
+  const quote = await withTenantTransaction(
+    pool,
+    { tenantId: actor.tenantId, userId: actor.userId },
+    async (c) => {
+      const policy = (
+        await c.query<RawDepositPolicyRow>(
+          'SELECT * FROM booking.deposit_policies WHERE tenant_id=$1 AND branch_id=$2 AND enabled AND paid_booking_opt_in',
+          [actor.tenantId, actor.branchId],
+        )
+      ).rows[0];
+      const version = (
+        await c.query<{ price_minor: string; currency: string }>(
+          'SELECT price_minor::text,currency FROM catalog.service_versions WHERE tenant_id=$1 AND id=$2 AND valid_to IS NULL',
+          [actor.tenantId, slots[0]!.serviceVersionId],
+        )
+      ).rows[0];
+      if (!policy || !version || policy.currency !== version.currency)
+        throw new AppError('SLOT_UNAVAILABLE');
+      const q = calculateDepositQuote(Number(version.price_minor), mapPolicyRow(policy));
+      if (!q.depositRequired) throw new AppError('RULE_VIOLATION');
+      return q;
+    },
+  );
+  const { depositMinor, serviceTotalMinor, currency, freeCancelHours, noShowForfeit } = quote;
+  return slots
+    .filter((s) => Date.parse(s.startAt) >= Date.now() + 60 * 60_000)
+    .map((s) => ({
+      ...s,
+      depositQuote: {
+        depositMinor,
+        serviceTotalMinor,
+        currency,
+        freeCancelHours,
+        noShowForfeit,
+        testMode: true as const,
+      },
+    }));
 }
 export async function reserveGuest(
   pool: Pool,
@@ -160,6 +284,10 @@ export async function reserveGuest(
     Date.parse(token.startAt) > Date.now() + 61 * 86_400_000
   )
     throw new AppError('SLOT_UNAVAILABLE');
+  const provider = actor.depositAccount ? depositPilotProvider() : null;
+  if (actor.depositAccount && (!input.acceptedDeposit || !provider))
+    throw new AppError('VALIDATION_ERROR');
+  if (!actor.depositAccount && input.acceptedDeposit) throw new AppError('SLOT_UNAVAILABLE');
   await budget(pool, actor, ip, 'reserve');
   const result = await confirmAppointment(
     pool,
@@ -181,8 +309,32 @@ export async function reserveGuest(
       idempotencyKey,
       publicSlug: slug,
       expectedServiceVersionId: token.serviceVersionId,
+      ...(actor.depositAccount && input.acceptedDeposit && provider
+        ? {
+            depositCheckout: {
+              accountId: actor.depositAccount,
+              livemode: provider.livemode,
+              accepted: input.acceptedDeposit,
+            },
+          }
+        : {}),
     },
   );
   const { id, startAt, endAt, status } = result.body;
+  if (result.body.depositOrderId && provider) {
+    const checkout = await startDepositCheckout(
+      pool,
+      actor.tenantId,
+      result.body.depositOrderId,
+      slug,
+      provider,
+      requestId,
+    );
+    return {
+      status: result.status,
+      replayed: result.replayed,
+      body: { id, startAt, endAt, status, ...checkout, testMode: true as const },
+    };
+  }
   return { status: result.status, replayed: result.replayed, body: { id, startAt, endAt, status } };
 }

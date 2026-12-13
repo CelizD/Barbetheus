@@ -58,7 +58,20 @@ export async function GET(request: Request) {
             `SELECT id,status,currency,total_minor::text AS "totalMinor",paid_minor::text AS "paidMinor",occurred_at AS "occurredAt" FROM sales.sales WHERE tenant_id=$1 AND branch_id=$2 ORDER BY (status='open') DESC,occurred_at DESC LIMIT 100`,
             args,
           );
-          return { sessions: sessions.rows, sales: sales.rows };
+          const schema = await client.query<{ present: boolean }>(
+            "SELECT to_regclass('booking.stripe_deposit_orders') IS NOT NULL AS present",
+          );
+          const deposits = schema.rows[0]?.present
+            ? (
+                await client.query(
+                  `SELECT o.appointment_id AS "appointmentId",a.start_at AS "startAt",a.status AS "appointmentStatus",o.state,o.currency,o.amount_minor::text AS "creditMinor",o.service_total_minor::text AS "totalMinor"
+            FROM booking.stripe_deposit_orders o JOIN booking.appointments a ON a.tenant_id=o.tenant_id AND a.id=o.appointment_id
+            WHERE o.tenant_id=$1 AND o.branch_id=$2 AND o.state IN ('preparing','open','paid','review') ORDER BY a.start_at DESC LIMIT 100`,
+                  args,
+                )
+              ).rows
+            : [];
+          return { sessions: sessions.rows, sales: sales.rows, deposits };
         }
         if (section === 'inventory') {
           const locations = await client.query(

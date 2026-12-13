@@ -4,6 +4,7 @@ import { resolveProductProfile } from '@/shared/feature-flags/product-profile';
 const AppEnvEnum = z.enum(['local', 'preview', 'staging', 'production']);
 const LogLevelEnum = z.enum(['debug', 'info', 'warn', 'error']);
 const LocaleEnum = z.enum(['es', 'en']);
+const DEFAULT_LOCAL_APP_URL = 'http://localhost:3000';
 
 const BooleanFlagSchema = z
   .enum(['true', 'false', '1', '0'])
@@ -12,7 +13,7 @@ const BooleanFlagSchema = z
 
 export const publicEnvSchema = z.object({
   NEXT_PUBLIC_APP_NAME: z.string().min(1).default('BARBETHEUS'),
-  NEXT_PUBLIC_APP_URL: z.string().url().default('http://localhost:3000'),
+  NEXT_PUBLIC_APP_URL: z.string().url().default(DEFAULT_LOCAL_APP_URL),
   NEXT_PUBLIC_DEFAULT_LOCALE: LocaleEnum.default('es'),
   NEXT_PUBLIC_SUPABASE_URL: z.string().url().optional(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1).optional(),
@@ -76,6 +77,7 @@ export function parseServerEnv(
 ): ServerEnv {
   const parsed = serverEnvSchema.parse({
     ...source,
+    NEXT_PUBLIC_APP_URL: resolveServerAppUrl(source),
     NEXT_PUBLIC_SUPABASE_URL: source.NEXT_PUBLIC_SUPABASE_URL || undefined,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: source.NEXT_PUBLIC_SUPABASE_ANON_KEY || undefined,
     NEXT_PUBLIC_VAPID_PUBLIC_KEY: source.NEXT_PUBLIC_VAPID_PUBLIC_KEY || undefined,
@@ -156,6 +158,22 @@ export function parseServerEnv(
   }
 
   return parsed;
+}
+
+/** Explicit canonical origins win. Only trusted Vercel production metadata may replace
+ * a missing URL or the development placeholder; never derive an origin from a request.
+ */
+function resolveServerAppUrl(source: Record<string, string | undefined>): string | undefined {
+  const configured = source.NEXT_PUBLIC_APP_URL?.trim() || undefined;
+  if (configured && configured.replace(/\/$/, '') !== DEFAULT_LOCAL_APP_URL) return configured;
+  if (source.VERCEL === '1' && source.VERCEL_ENV === 'production') {
+    const host = source.VERCEL_PROJECT_PRODUCTION_URL;
+    // Vercel documents this as a hostname, not a URL; reject paths, credentials and ports.
+    if (host && /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$/i.test(host)) {
+      return `https://${host.toLowerCase()}`;
+    }
+  }
+  return configured;
 }
 
 let cachedServerEnv: ServerEnv | null = null;

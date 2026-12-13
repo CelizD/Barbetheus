@@ -3,6 +3,8 @@ import { LegacyPublicBooking } from '@/ui/portal/LegacyPublicBooking';
 import { getPublicPortalCatalog } from '@/modules/core';
 import { listLegacyPublicBookingBranches } from '@/modules/booking';
 import { getAppPostgresPool } from '@/adapters/postgres/client';
+import { CustomerCheckin } from '@/ui/portal/VerifiedCustomerPortal';
+import { resolveCustomerPortal } from '@/modules/booking/application/customer-portal';
 import { notFound } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
@@ -17,9 +19,23 @@ export default async function KioskPage({
     const pool = getAppPostgresPool();
     const catalog = await getPublicPortalCatalog(pool, slug);
     const eligibleIds = await listLegacyPublicBookingBranches(pool, slug);
-    if (eligibleIds.length)
-      return <LegacyPublicBooking catalog={catalog} eligibleIds={eligibleIds} kiosk />;
-    return <PublicFeatureUnavailable slug={slug} title="Recepción de clientes" />;
+    try {
+      await resolveCustomerPortal(pool, slug);
+    } catch {
+      return eligibleIds.length ? (
+        <LegacyPublicBooking catalog={catalog} eligibleIds={eligibleIds} kiosk />
+      ) : (
+        <PublicFeatureUnavailable slug={slug} title="Recepción de clientes" />
+      );
+    }
+    return (
+      <div className="bt-stack">
+        <CustomerCheckin catalog={catalog} />
+        {eligibleIds.length > 0 && (
+          <LegacyPublicBooking catalog={catalog} eligibleIds={eligibleIds} kiosk />
+        )}
+      </div>
+    );
   } catch {
     notFound();
   }

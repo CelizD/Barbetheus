@@ -1389,6 +1389,96 @@ paths:
         '404': { description: Portal o sucursal no habilitados }
         '409': { description: Conflicto de reserva }
         '429': { description: Límite de solicitudes }
+  /public/{slug}/customer:
+    parameters:
+      - name: slug
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: readCustomerAppointmentHistory
+      summary: Consultar hasta 100 citas asociadas a una sesión de correo verificada (legacy)
+      tags: [PublicPortal]
+      security: []
+      responses:
+        '200': { description: Historial privado; requiere cookie HttpOnly bt_customer_session }
+        '401': { description: Sesión inválida o vencida }
+        '404': { description: Portal no publicado }
+    post:
+      operationId: manageCustomerPortalSession
+      summary: Solicitar código, verificar correo y establecer contraseña, iniciar/cerrar sesión, cancelar cita sin anticipo o generar código de llegada
+      tags: [PublicPortal]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [action, email]
+                  properties:
+                    action: { const: request }
+                    email: { type: string, format: email }
+                - type: object
+                  required: [action, token, password]
+                  properties:
+                    action: { const: verify }
+                    token: { type: string, minLength: 43, maxLength: 43 }
+                    password: { type: string, minLength: 10, maxLength: 128 }
+                - type: object
+                  required: [action, email, password]
+                  properties:
+                    action: { const: login }
+                    email: { type: string, format: email }
+                    password: { type: string, minLength: 1, maxLength: 128 }
+                - type: object
+                  required: [action]
+                  properties:
+                    action: { const: logout }
+                - type: object
+                  required: [action, appointmentId]
+                  properties:
+                    action: { enum: [cancel, checkin] }
+                    appointmentId: { type: string, format: uuid }
+      responses:
+        '200':
+          {
+            description: Operación confirmada; verify/login establecen cookie y checkin devuelve código temporal,
+          }
+        '202': { description: Correo aceptado por proveedor sin revelar existencia del cliente }
+        '401': { description: Credencial inválida o vencida }
+        '403': { description: Origen no permitido }
+        '422': { description: Cita no elegible para la operación }
+        '429': { description: Límite de intentos }
+        '503': { description: Proveedor de correo no disponible }
+  /public/{slug}/check-in:
+    post:
+      operationId: redeemCustomerArrivalCode
+      summary: Registrar llegada con código de un solo uso asociado a cita y sucursal
+      tags: [PublicPortal]
+      security: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [branchId, token]
+              properties:
+                branchId: { type: string, format: uuid }
+                token: { type: string, minLength: 43, maxLength: 43 }
+      responses:
+        '200': { description: Llegada registrada; devuelve folio no identificativo }
+        '401': { description: Credencial inválida o consumida }
+        '403': { description: Origen no permitido }
+        '422': { description: Cita o sucursal no elegible }
+        '429': { description: Límite de intentos }
   /bookings/deposit-policy:
     get:
       operationId: getBranchDepositPolicy

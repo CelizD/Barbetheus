@@ -76,3 +76,4 @@ export {
   platformTenantActionSchema,
 } from './application/platform-tenant-service';
 export type { OwnerInvitation } from './application/private-invitation';
+export { hashStaffPassword, verifyStaffPassword, newPasswordSchema } from './domain/password';

@@ -2995,3 +2995,88 @@ a {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Owner growth dashboard: accessible cards, responsive tables and public brand preview. */
+.bt-growth-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 1rem;
+}
+.bt-growth-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1rem;
+  border: 1px solid var(--bt-border);
+  background: var(--bt-surface-elevated);
+  border-radius: 0.85rem;
+  min-width: 0;
+}
+.bt-growth-metric > strong {
+  font-size: 2rem;
+  font-variant-numeric: tabular-nums;
+}
+.bt-growth-metric > .bt-growth-state {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.bt-growth-metric > button {
+  margin-top: auto;
+  align-self: flex-start;
+}
+.bt-growth-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding-block: 0.85rem;
+  border-bottom: 1px solid var(--bt-border);
+}
+.bt-growth-row:last-child {
+  border-bottom: 0;
+}
+.bt-growth-row p {
+  margin: 0.25rem 0;
+  overflow-wrap: anywhere;
+}
+.bt-growth-table {
+  overflow-x: auto;
+}
+.bt-growth-table table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+.bt-growth-table th,
+.bt-growth-table td {
+  padding: 0.8rem;
+  border-bottom: 1px solid var(--bt-border);
+}
+.bt-growth-table td:not(:first-child) {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.bt-growth-preview {
+  border: 1px solid var(--bt-border);
+  border-top: 5px solid var(--bt-ink-950);
+  padding: 1.25rem;
+  border-radius: 0.75rem;
+}
+.bt-growth-preview-btn {
+  display: inline-block;
+  background: var(--bt-ink-950);
+  color: #fff;
+  border-radius: 0.5rem;
+  padding: 0.6rem 1rem;
+}
+.bt-booking-logo {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+}
+.bt-booking-branded button[type='submit'] {
+  background: var(--bt-booking-accent, var(--bt-ink-950));
+  border-color: var(--bt-booking-accent, var(--bt-ink-950));
+  color: #fff;
+}

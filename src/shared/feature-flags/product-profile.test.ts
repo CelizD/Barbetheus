@@ -74,6 +74,12 @@ describe('MVP product profile (MVP-01, ADR-0015)', () => {
     expect(isMvpRouteAvailable(path, 'GET')).toBe(false);
   });
 
+  it('allows only reviewed growth methods', () => {
+    expect(isMvpRouteAvailable('/api/v1/owner/growth', 'GET')).toBe(true);
+    expect(isMvpRouteAvailable('/api/v1/owner/growth', 'POST')).toBe(true);
+    expect(isMvpRouteAvailable('/api/v1/owner/growth', 'DELETE')).toBe(false);
+  });
+
   it('disallows legacy contract mutations and preserves read access', () => {
     expect(isMvpRouteAvailable('/api/v1/subscriptions', 'GET')).toBe(true);
     expect(isMvpRouteAvailable('/api/v1/subscriptions', 'PUT')).toBe(false);

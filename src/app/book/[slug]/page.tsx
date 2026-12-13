@@ -47,6 +47,7 @@ export default async function PublicBookingPage({
         <MvpPublicBooking
           slug={slug}
           name={catalog.branding.displayName}
+          branding={catalog.branding}
           policy={catalog.branding.bookingPolicyText}
           timeZone={branch.timeZone}
           services={catalog.services.filter((s) => s.branchIds.includes(branch.id))}

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { LiveOperations } from './LiveOperations';
+import { GrowthWorkspace } from './GrowthWorkspace';
 import { OwnerSettings } from './OwnerSettings';
 import type { BranchRecord } from '@/modules/core/application/branch-service';
 import { Badge } from '@/ui/components/Badge';
@@ -436,6 +437,7 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
     'commissions',
     'inventory',
     'marketing',
+    'growth',
     'messaging',
     'reports',
     'assistant',
@@ -450,6 +452,7 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
     commissions: PercentIcon,
     inventory: BoxIcon,
     marketing: GiftIcon,
+    growth: ChartIcon,
     messaging: BellIcon,
     reports: ChartIcon,
     assistant: MessageIcon,
@@ -550,7 +553,7 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
         <nav aria-label={t.navLabel}>
           <ul className="bt-nav-list">
             {sections
-              .filter((id) => accountRole === 'owner' || id !== 'settings')
+              .filter((id) => accountRole === 'owner' || (id !== 'settings' && id !== 'growth'))
               .map((sectionId) => {
                 const NavIcon = sectionIcons[sectionId];
                 return (
@@ -605,6 +608,15 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
           </div>
 
           <div className="bt-context-group">
+            {accountRole === 'owner' && (
+              <button
+                className="bt-btn"
+                onClick={() => setActiveSection('growth')}
+                aria-label={locale === 'es' ? 'Centro de avisos' : 'Notification center'}
+              >
+                <BellIcon width={18} height={18} />
+              </button>
+            )}
             <button
               type="button"
               className="bt-btn"
@@ -982,6 +994,16 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
             </section>
           )}
 
+          {activeSection === 'growth' && accountRole === 'owner' && liveSession && (
+            <GrowthWorkspace
+              key={branchId}
+              session={liveSession}
+              branchId={branchId}
+              locale={locale}
+              onNavigate={setActiveSection}
+              {...(fetchImpl ? { fetchImpl } : {})}
+            />
+          )}
           {activeSection === 'settings' && accountRole === 'owner' && liveSession && (
             <OwnerSettings
               onSaved={(profile) => {

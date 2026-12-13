@@ -33,6 +33,7 @@ export type CustomerAppointment = {
   endAt: string;
   canCancel: boolean;
   canCheckIn: boolean;
+  canReview?: boolean;
 };
 export async function resolveCustomerPortal(pool: Pool, slug: string): Promise<TenantId> {
   if (
@@ -290,7 +291,8 @@ export async function customerHistory(
       COALESCE((SELECT array_agg(i.service_name ORDER BY i.created_at,i.id) FROM booking.appointment_items i
       WHERE i.tenant_id=a.tenant_id AND i.appointment_id=a.id),ARRAY[]::text[]) AS services,
       COALESCE((${cancelCondition}),false) AS "canCancel",
-      (${checkinCondition}) AS "canCheckIn"
+      (${checkinCondition}) AS "canCheckIn",
+      (a.status='completed' AND a.end_at<=now() AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='booking' AND table_name='post_visit_reviews' AND column_name='verified_customer') AND NOT EXISTS(SELECT 1 FROM booking.post_visit_reviews r WHERE r.tenant_id=a.tenant_id AND r.appointment_id=a.id AND to_jsonb(r)->>'verified_customer'='true')) AS "canReview"
       FROM booking.appointments a JOIN core.branches b ON b.tenant_id=a.tenant_id AND b.id=a.branch_id
       WHERE a.tenant_id=$1 AND a.customer_id=$2 AND a.status NOT IN ('hold','expired')
       ORDER BY a.start_at DESC,a.id LIMIT 100`,
@@ -301,6 +303,53 @@ export async function customerHistory(
       startAt: row.startAt.toISOString(),
       endAt: row.endAt.toISOString(),
     }));
+  });
+}
+/** One private, verified-customer survey per completed visit. Never publish or send externally. */
+export async function submitVerifiedVisitReview(
+  pool: Pool,
+  slug: string,
+  session: string,
+  input: { appointmentId: string; rating: number; comment: string },
+  requestId: RequestId,
+) {
+  const tenant = await resolveCustomerPortal(pool, slug);
+  if (
+    !Number.isInteger(input.rating) ||
+    input.rating < 1 ||
+    input.rating > 5 ||
+    input.comment.length > 1000
+  )
+    throw new AppError('VALIDATION_ERROR');
+  return withTenantTransaction(pool, ctx(tenant), async (client) => {
+    const access = await sessionAccess(client, tenant, session);
+    const readiness = await client.query<{ ready: boolean }>(
+      "SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='booking' AND table_name='post_visit_reviews' AND column_name='verified_customer') AS ready",
+    );
+    if (!readiness.rows[0]?.ready) throw new AppError('SERVICE_UNAVAILABLE');
+    const {
+      rows: [appointment],
+    } = await client.query<{ branch_id: string }>(
+      `SELECT branch_id FROM booking.appointments WHERE tenant_id=$1 AND id=$2 AND customer_id=$3 AND status='completed' AND end_at<=now() FOR UPDATE`,
+      [tenant, input.appointmentId, access.customer_id],
+    );
+    if (!appointment) throw new AppError('RULE_VIOLATION');
+    const result = await client.query<{ id: string }>(
+      `INSERT INTO booking.post_visit_reviews(tenant_id,branch_id,appointment_id,rating,comment,published,verified_customer) VALUES($1,$2,$3,$4,$5,false,true) ON CONFLICT(tenant_id,appointment_id,verified_customer) DO NOTHING RETURNING id`,
+      [tenant, appointment.branch_id, input.appointmentId, input.rating, input.comment],
+    );
+    if (!result.rows[0]) return { saved: true };
+    await recordAuditEvent(client, {
+      tenantId: tenant,
+      actorUserId: guestUserId,
+      action: 'booking.review.verified_customer',
+      targetType: 'post_visit_review',
+      targetId: result.rows[0].id,
+      outcome: 'success',
+      requestId,
+      metadata: { appointmentId: input.appointmentId, rating: input.rating },
+    });
+    return { saved: true };
   });
 }
 async function transition(

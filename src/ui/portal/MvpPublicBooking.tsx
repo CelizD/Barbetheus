@@ -1,5 +1,5 @@
 'use client';
-import { useState, useRef, type FormEvent } from 'react';
+import { useState, useRef, type FormEvent, type CSSProperties } from 'react';
 type Service = {
   id: string;
   name: string;
@@ -33,6 +33,7 @@ export function MvpPublicBooking({
   services,
   branchId,
   kiosk = false,
+  branding,
 }: {
   slug: string;
   name: string;
@@ -41,6 +42,7 @@ export function MvpPublicBooking({
   services: readonly Service[];
   branchId?: string;
   kiosk?: boolean;
+  branding?: { tagline: string; accentHex: string; logoUrl: string | null };
 }) {
   const [service, setService] = useState('');
   const [date, setDate] = useState('');
@@ -149,7 +151,13 @@ export function MvpPublicBooking({
   const barbers = [...new Map(slots.map((s) => [s.resourceId, s.resourceName])).entries()];
   if (result)
     return (
-      <main id="main-content" className="bt-shell bt-stack bt-mvp">
+      <main
+        id="main-content"
+        className="bt-shell bt-stack bt-mvp bt-booking-branded"
+        style={
+          branding ? ({ '--bt-booking-accent': branding.accentHex } as CSSProperties) : undefined
+        }
+      >
         <h1>¡Cita confirmada!</h1>
         <p>
           {name} · {format(result.startAt)}
@@ -177,11 +185,32 @@ export function MvpPublicBooking({
       </main>
     );
   return (
-    <main id="main-content" className="bt-shell bt-stack bt-mvp">
-      <h1>
-        {kiosk ? 'Autoservicio · ' : 'Reserva en '}
-        {name}
-      </h1>
+    <main
+      id="main-content"
+      className="bt-shell bt-stack bt-mvp bt-booking-branded"
+      style={
+        branding ? ({ '--bt-booking-accent': branding.accentHex } as CSSProperties) : undefined
+      }
+    >
+      <header
+        className="bt-card bt-stack bt-growth-preview"
+        style={branding ? { borderTopColor: branding.accentHex } : undefined}
+      >
+        {branding?.logoUrl?.startsWith('https://') && (
+          // eslint-disable-next-line @next/next/no-img-element -- validated public HTTPS logo; no server-side fetch
+          <img
+            src={branding.logoUrl}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="bt-booking-logo"
+          />
+        )}
+        <h1>
+          {kiosk ? 'Autoservicio · ' : 'Reserva en '}
+          {name}
+        </h1>
+        {branding?.tagline && <p>{branding.tagline}</p>}
+      </header>
       {branchId && !searched && <p>La forma de pago se muestra al consultar los horarios.</p>}
       {branchId && searched && !slots.some((slot) => slot.depositQuote) && slots.length > 0 && (
         <p>Pago en la barbería. No se cobra anticipo en línea.</p>

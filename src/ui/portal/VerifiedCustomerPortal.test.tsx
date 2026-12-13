@@ -148,3 +148,41 @@ describe('Verified customer portal', () => {
     expect(screen.getByLabelText('Código de llegada')).toHaveValue('');
   });
 });
+
+it('collects one private review only for an eligible completed appointment', async () => {
+  const visit = {
+    ...appointment,
+    status: 'completed',
+    canCancel: false,
+    canCheckIn: false,
+    canReview: true,
+  };
+  const fetcher = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(success([visit]))
+    .mockResolvedValueOnce(success({ saved: true }))
+    .mockResolvedValueOnce(success([{ ...visit, canReview: false }]));
+  render(<VerifiedCustomerPortal slug="shop" name="Barbería" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Calificar mi visita' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Calificar mi visita' }));
+  fireEvent.change(screen.getByLabelText('¿Cómo fue tu visita?'), { target: { value: '5' } });
+  fireEvent.change(screen.getByLabelText('Comentario opcional'), {
+    target: { value: 'Synthetic feedback' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Enviar opinión' }));
+  expect(await screen.findByText('Gracias por compartir tu experiencia.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Calificar mi visita' })).not.toBeInTheDocument();
+  expect(fetcher).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'review',
+        appointmentId: visit.id,
+        rating: 5,
+        comment: 'Synthetic feedback',
+      }),
+    }),
+  );
+});

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { GrowthWorkspace } from './GrowthWorkspace';
 import { RetentionPanel } from './RetentionPanel';
 import { mvpApi } from '@/ui/auth/mvp-api';
 import { loadActiveSession } from '@/ui/auth/session-store';
@@ -47,6 +48,7 @@ const statuses: Record<string, string> = {
 
 export function MvpCustomers() {
   const [role, setRole] = useState('');
+  const [showGrowth, setShowGrowth] = useState(false);
   const [showRetention, setShowRetention] = useState(false);
   const [retentionSession, setRetentionSession] =
     useState<ReturnType<typeof loadActiveSession>>(null);
@@ -225,6 +227,21 @@ export function MvpCustomers() {
                 Fidelización de clientes
               </button>
               {showRetention && <RetentionPanel session={retentionSession} locale="es" />}
+              <button
+                type="button"
+                className="bt-btn"
+                aria-expanded={showGrowth}
+                onClick={() => setShowGrowth((v) => !v)}
+              >
+                Crecimiento y avisos
+              </button>
+              {showGrowth && (
+                <GrowthWorkspace
+                  session={retentionSession}
+                  {...(retentionSession.branchId ? { branchId: retentionSession.branchId } : {})}
+                  locale="es"
+                />
+              )}
             </section>
           )}
           <section aria-label="Buscar clientes" className="space-y-3">

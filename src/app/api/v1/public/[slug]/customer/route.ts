@@ -9,6 +9,7 @@ import {
   loginCustomer,
   requestCustomerAccess,
   verifyCustomerAccess,
+  submitVerifiedVisitReview,
 } from '@/modules/booking/application/customer-portal';
 import { newPasswordSchema } from '@/modules/iam';
 import { PASSWORD_MAX_LENGTH } from '@/shared/security/password-policy';
@@ -35,6 +36,14 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('logout') }).strict(),
   z.object({ action: z.literal('cancel'), appointmentId: z.string().uuid() }).strict(),
   z.object({ action: z.literal('checkin'), appointmentId: z.string().uuid() }).strict(),
+  z
+    .object({
+      action: z.literal('review'),
+      appointmentId: z.string().uuid(),
+      rating: z.number().int().min(1).max(5),
+      comment: z.string().trim().max(1000),
+    })
+    .strict(),
 ]);
 const cookieName = 'bt_customer_session';
 const session = (request: Request) =>
@@ -105,6 +114,11 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
       return response;
     }
     if (!session(request)) throw new AppError('UNAUTHORIZED');
+    if (input.action === 'review')
+      return jsonSuccess(
+        await submitVerifiedVisitReview(pool, slug, session(request), input, requestId),
+        { requestId },
+      );
     if (input.action === 'cancel') {
       await cancelCustomerAppointment(pool, slug, session(request), input.appointmentId, requestId);
       return jsonSuccess({ status: 'cancelled' }, { requestId });

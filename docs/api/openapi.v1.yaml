@@ -1653,7 +1653,7 @@ paths:
         '404': { description: Portal no publicado }
     post:
       operationId: manageCustomerPortalSession
-      summary: Solicitar código, verificar correo y establecer contraseña, iniciar/cerrar sesión, cancelar cita sin anticipo o generar código de llegada
+      summary: Solicitar código, verificar correo y establecer contraseña, iniciar/cerrar sesión, cancelar cita sin anticipo, enviar encuesta privada o generar código de llegada
       tags: [PublicPortal]
       security: []
       requestBody:
@@ -1688,6 +1688,13 @@ paths:
                   properties:
                     action: { enum: [cancel, checkin] }
                     appointmentId: { type: string, format: uuid }
+                - type: object
+                  required: [action, appointmentId, rating, comment]
+                  properties:
+                    action: { const: review }
+                    appointmentId: { type: string, format: uuid }
+                    rating: { type: integer, minimum: 1, maximum: 5 }
+                    comment: { type: string, maxLength: 1000 }
       responses:
         '200':
           {
@@ -2151,6 +2158,91 @@ paths:
           description: Respuesta consultiva con citas de fuente/periodo o rechazo explícito BR-071
         '403':
           description: Permiso report.read insuficiente
+  /owner/growth:
+    get:
+      operationId: readOwnerGrowth
+      summary: Avisos, retención, fidelidad, ofertas, espera, encuestas y margen registrado de la sucursal
+      tags: [Core]
+      parameters:
+        - name: branchId
+          in: query
+          schema: { type: string, format: uuid }
+          description: Obligatoria si existen varias sucursales activas
+      responses:
+        '200':
+          { description: Datos persistidos; máximo 100 registros por listado y 200 filas de margen }
+        '403': { description: Sesión de dueño o permisos insuficientes }
+        '503': { description: Migración de crecimiento pendiente }
+    post:
+      operationId: manageOwnerGrowth
+      summary: Buscar clientes sin PII en URL, o modificar el espacio de crecimiento
+      tags: [Core]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [query]
+                  properties:
+                    branchId: { type: string, format: uuid }
+                    query: { type: string, maxLength: 120 }
+                - type: object
+                  required: [branchId, operation]
+                  properties:
+                    branchId: { type: string, format: uuid }
+                    operation:
+                      oneOf:
+                        - type: object
+                          required: [action, enabled, pointsPerVisit, rewardPoints, rewardName]
+                          properties:
+                            action: { const: loyalty-settings }
+                            enabled: { type: boolean }
+                            pointsPerVisit: { type: integer, minimum: 1, maximum: 1000 }
+                            rewardPoints: { type: integer, minimum: 1, maximum: 100000 }
+                            rewardName: { type: string, minLength: 2, maxLength: 120 }
+                        - type: object
+                          required: [action, appointmentId]
+                          properties:
+                            action: { const: earn }
+                            appointmentId: { type: string, format: uuid }
+                        - type: object
+                          required: [action, customerId, operationId]
+                          properties:
+                            action: { const: redeem }
+                            customerId: { type: string, format: uuid }
+                            operationId: { type: string, format: uuid }
+                        - type: object
+                          required: [action, name, credits, priceMinor]
+                          properties:
+                            action: { const: membership-offer }
+                            name: { type: string, minLength: 2, maxLength: 120 }
+                            credits: { type: integer, minimum: 1, maximum: 100 }
+                            priceMinor: { type: integer, minimum: 1, maximum: 100000000 }
+                        - type: object
+                          required: [action, offerId]
+                          properties:
+                            action: { const: archive-offer }
+                            offerId: { type: string, format: uuid }
+                        - type: object
+                          required: [action, customerId, serviceId, date]
+                          properties:
+                            action: { const: waitlist-add }
+                            customerId: { type: string, format: uuid }
+                            serviceId: { type: string, format: uuid }
+                            date: { type: string, format: date }
+                        - type: object
+                          required: [action, entryId]
+                          properties:
+                            action: { const: waitlist-cancel }
+                            entryId: { type: string, format: uuid }
+      responses:
+        '200': { description: Consulta o cambio confirmado en base de datos }
+        '403': { description: Sesión de owner o permiso insuficiente }
+        '409': { description: Conflicto, por ejemplo oferta o espera duplicada }
+        '422': { description: Regla de programa, cita o puntos no satisfecha }
+        '503': { description: Migración pendiente }
   /owner/operations:
     get:
       operationId: getOwnerOperations

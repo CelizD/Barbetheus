@@ -58,6 +58,9 @@ export function VerifiedCustomerPortal({ slug, name }: { slug: string; name: str
   const [notice, setNotice] = useState('');
   const [checkin, setCheckin] = useState('');
   const [cancelId, setCancelId] = useState('');
+  const [reviewId, setReviewId] = useState('');
+  const [rating, setRating] = useState('');
+  const [comment, setComment] = useState('');
   const refresh = useCallback(async () => {
     setHistory(await api<CustomerAppointment[]>(endpoint));
   }, [endpoint]);
@@ -298,6 +301,74 @@ export function VerifiedCustomerPortal({ slug, name }: { slug: string; name: str
                     · {a.branch}
                   </p>
                   <span className="bt-label">Folio {a.folio}</span>
+                  {a.canReview &&
+                    (reviewId === a.id ? (
+                      <form
+                        className="bt-stack"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void execute(async () => {
+                            await api(endpoint, {
+                              action: 'review',
+                              appointmentId: a.id,
+                              rating: Number(rating),
+                              comment,
+                            });
+                            setReviewId('');
+                            setRating('');
+                            setComment('');
+                            await refresh();
+                            setNotice('Gracias por compartir tu experiencia.');
+                          });
+                        }}
+                      >
+                        <label className="bt-field">
+                          ¿Cómo fue tu visita?
+                          <select
+                            className="bt-select"
+                            required
+                            value={rating}
+                            onChange={(e) => setRating(e.target.value)}
+                          >
+                            <option value="">Selecciona</option>
+                            {[5, 4, 3, 2, 1].map((n) => (
+                              <option key={n} value={n}>
+                                {n}/5
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="bt-field">
+                          Comentario opcional
+                          <textarea
+                            className="bt-input"
+                            rows={3}
+                            maxLength={1000}
+                            value={comment}
+                            onChange={(e) => setComment(e.target.value)}
+                          />
+                        </label>
+                        <p>Tu opinión es privada y la podrá consultar la barbería.</p>
+                        <button className="bt-btn bt-btn-primary" disabled={busy || !rating}>
+                          Enviar opinión
+                        </button>
+                        <button type="button" className="bt-btn" onClick={() => setReviewId('')}>
+                          Cerrar
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        className="bt-btn"
+                        disabled={busy}
+                        onClick={() => {
+                          setReviewId(a.id);
+                          setRating('');
+                          setComment('');
+                        }}
+                      >
+                        Calificar mi visita
+                      </button>
+                    ))}
                   {a.canCheckIn && (
                     <button
                       className="bt-btn bt-btn-primary"

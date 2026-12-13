@@ -153,8 +153,9 @@ async function assertMvpBookable(
   startAt: string,
   endAt: string,
   durationMinutes: number,
+  strictPublic = false,
 ) {
-  if (!mvpEnabled()) return;
+  if (!mvpEnabled() && !strictPublic) return;
   if (Date.parse(endAt) - Date.parse(startAt) !== durationMinutes * 60_000)
     throw new AppError('SLOT_UNAVAILABLE');
   const locked = await client.query(
@@ -223,7 +224,7 @@ export async function searchAvailability(
     pool,
     { tenantId: actor.tenantId, userId: actor.userId },
     async (client) => {
-      const mvp = mvpEnabled();
+      const mvp = mvpEnabled() || actor.sessionId === 'guest-booking';
       if (mvp) {
         const range = await client.query<{ start_at: Date; end_at: Date }>(
           "SELECT ($2::date::timestamp AT TIME ZONE time_zone) AS start_at, (($2::date+1)::timestamp AT TIME ZONE time_zone) AS end_at FROM core.branches WHERE id=$1 AND status='active' AND deleted_at IS NULL",
@@ -444,7 +445,7 @@ export async function confirmAppointment(
       pool,
       { tenantId: actor.tenantId, userId: actor.userId },
       async (client) => {
-        if (mvpEnabled()) {
+        if (mvpEnabled() || meta.publicSlug) {
           if (actor.branchId && actor.branchId !== input.branchId) throw new AppError('FORBIDDEN');
           const branch = await client.query(
             "SELECT id FROM core.branches WHERE tenant_id=$1 AND id=$2 AND status='active' AND deleted_at IS NULL FOR UPDATE",
@@ -455,7 +456,9 @@ export async function confirmAppointment(
             if (actor.role !== 'customer' || input.source !== 'public')
               throw new AppError('FORBIDDEN');
             const publicShop = await client.query(
-              'SELECT tenant_id FROM core.resolve_mvp_public_booking($1) WHERE tenant_id=$2 AND branch_id=$3',
+              mvpEnabled()
+                ? 'SELECT tenant_id FROM core.resolve_mvp_public_booking($1) WHERE tenant_id=$2 AND branch_id=$3'
+                : 'SELECT tenant_id FROM core.resolve_legacy_public_booking($1,$3) WHERE tenant_id=$2 AND branch_id=$3',
               [meta.publicSlug, actor.tenantId, input.branchId],
             );
             if (publicShop.rowCount !== 1) throw new AppError('NOT_FOUND');
@@ -486,7 +489,7 @@ export async function confirmAppointment(
           };
         }
 
-        if (mvpEnabled() && Date.parse(input.startAt) < clock.now().getTime())
+        if ((mvpEnabled() || meta.publicSlug) && Date.parse(input.startAt) < clock.now().getTime())
           throw new AppError('SLOT_UNAVAILABLE');
         // 2. Validate hold if provided (BR-013)
         if (input.holdId) {
@@ -588,14 +591,16 @@ export async function confirmAppointment(
           input.startAt,
           input.endAt,
           svc.duration_minutes + svc.buffer_before_minutes + svc.buffer_after_minutes,
+          Boolean(meta.publicSlug),
         );
-        const customerId = mvpEnabled()
-          ? await resolveBookingCustomer(client, actor.tenantId, {
-              name: input.customerName,
-              email: input.customerEmail,
-              phone: input.customerPhone,
-            })
-          : null;
+        const customerId =
+          mvpEnabled() || meta.publicSlug
+            ? await resolveBookingCustomer(client, actor.tenantId, {
+                name: input.customerName,
+                email: input.customerEmail,
+                phone: input.customerPhone,
+              })
+            : null;
         // 5. Insert appointment header
         const aptRes = await client.query<{ id: string; version: number }>(
           `INSERT INTO booking.appointments (

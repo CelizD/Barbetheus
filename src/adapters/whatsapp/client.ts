@@ -88,11 +88,15 @@ export function createWhatsAppCloudAdapter(
 
         if (res.ok) {
           const json = (await res.json()) as { messages?: { id?: string }[] };
-          return {
-            outcome: 'sent',
-            providerMessageId: json.messages?.[0]?.id ?? null,
-            errorDetail: null,
-          };
+          const id = json.messages?.[0]?.id;
+          if (typeof id !== 'string' || !id.trim()) {
+            return {
+              outcome: 'retryable_error',
+              providerMessageId: null,
+              errorDetail: 'WhatsApp did not return a message identifier.',
+            };
+          }
+          return { outcome: 'sent', providerMessageId: id, errorDetail: null };
         }
 
         const isRetryable = res.status === 429 || res.status >= 500;

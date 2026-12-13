@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import type { SubscriptionView } from '@/modules/core/application/subscription-service';
 import type { SafeBrandingInput } from '@/modules/core/domain/branding';
 import { callBarbetheusApi, formatMinorMoney, type AdminSessionCredentials } from './api-client';
+import { BookingSetupPanel } from './BookingSetupPanel';
+import { BranchBookingPolicy } from './BranchBookingPolicy';
 import { Badge } from '@/ui/components/Badge';
 import { CashIcon, GlobeIcon, SettingsIcon } from '@/ui/components/Icons';
 
@@ -34,15 +36,22 @@ export function OwnerSettings({
 }) {
   const es = locale === 'es';
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [published, setPublished] = useState(false);
   const [subscription, setSubscription] = useState<SubscriptionView | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
+  const [message, setMessage] = useState<{
+    error: boolean;
+    text: string;
+    security?: boolean;
+    login?: boolean;
+  } | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let canceled = false;
     setLoading(true);
     setProfile(null);
+    setPublished(false);
     setSubscription(null);
     setMessage(null);
     const options = {
@@ -56,14 +65,37 @@ export function OwnerSettings({
       callBarbetheusApi<SubscriptionView>({ ...options, path: '/subscriptions' }),
     ]).then(([p, s]) => {
       if (canceled) return;
-      if (p.ok && p.data) setProfile(p.data);
+      if (p.ok && p.data) {
+        setProfile(p.data);
+        setPublished(p.data.publicEnabled);
+      }
       if (s.ok && s.data) setSubscription(s.data);
       if (!p.ok || !s.ok || !p.data || !s.data) {
+        const failures = [p, s].filter((result) => !result.ok);
+        const security = failures.some(
+          (result) => result.errorCode === 'MFA_REQUIRED' || result.errorCode === 'REAUTH_REQUIRED',
+        );
+        const login = failures.some((result) => result.status === 401);
+        const forbidden = failures.some((result) => result.status === 403);
         setMessage({
           error: true,
-          text: es
-            ? 'No se pudo cargar toda la configuración. Intenta de nuevo.'
-            : 'Some settings could not be loaded. Try again.',
+          security: security && !login,
+          login,
+          text: login
+            ? es
+              ? 'Tu sesión expiró. Inicia sesión nuevamente.'
+              : 'Your session has expired. Sign in again.'
+            : security
+              ? es
+                ? 'Verifica tu identidad en Seguridad de la cuenta para consultar la configuración y la suscripción.'
+                : 'Verify your identity in Account security to view settings and subscription.'
+              : forbidden
+                ? es
+                  ? 'Tu sesión no tiene permiso para consultar toda la configuración. Verifica tu cuenta y permisos.'
+                  : 'Your session cannot view all settings. Check your account and permissions.'
+                : es
+                  ? 'No se pudo cargar toda la configuración. Intenta de nuevo.'
+                  : 'Some settings could not be loaded. Try again.',
         });
       }
       setLoading(false);
@@ -88,6 +120,7 @@ export function OwnerSettings({
     });
     setSaving(false);
     if (result.ok) {
+      setPublished(profile.publicEnabled);
       onSaved?.(profile);
       setMessage({ error: false, text: es ? 'Cambios guardados.' : 'Changes saved.' });
     } else {
@@ -95,6 +128,7 @@ export function OwnerSettings({
         result.errorCode === 'MFA_REQUIRED' || result.errorCode === 'REAUTH_REQUIRED';
       setMessage({
         error: true,
+        security,
         text: security
           ? es
             ? 'Confirma tu identidad en Seguridad de la cuenta antes de guardar.'
@@ -124,6 +158,18 @@ export function OwnerSettings({
       {message && (
         <div className="bt-owner-notice" role={message.error ? 'alert' : 'status'}>
           {message.text}
+          {message.security && (
+            <div>
+              <Link href="/security">
+                {es ? 'Ir a seguridad de la cuenta' : 'Go to account security'}
+              </Link>
+            </div>
+          )}
+          {message.login && (
+            <div>
+              <Link href="/login">{es ? 'Iniciar sesión' : 'Sign in'}</Link>
+            </div>
+          )}
         </div>
       )}
       {!loading && (!profile || !subscription) && (
@@ -163,13 +209,28 @@ export function OwnerSettings({
               <span className="bt-label">{es ? 'Enlace de reservas' : 'Booking link'}</span>
               <div className="bt-owner-booking-link">
                 <span>/book/{profile.slug}</span>
-                {profile.publicEnabled && (
+                {published && (
                   <Link href={`/book/${profile.slug}`}>
                     {es ? 'Abrir portal' : 'Open portal'} ↗
                   </Link>
                 )}
               </div>
             </label>
+            <div className="bt-row">
+              {published && (
+                <Link className="bt-btn" href={`/kiosk/${profile.slug}`}>
+                  {es ? 'Abrir autoservicio' : 'Open kiosk'}
+                </Link>
+              )}
+              {session.branchId && (
+                <Link
+                  className="bt-btn"
+                  href={`/tv/${profile.slug}?branchId=${encodeURIComponent(session.branchId)}`}
+                >
+                  {es ? 'Abrir turnero' : 'Open queue display'}
+                </Link>
+              )}
+            </div>
             <label className="bt-field">
               <span className="bt-label">
                 {es ? 'Política de cancelación' : 'Cancellation policy'}
@@ -185,12 +246,23 @@ export function OwnerSettings({
                 onChange={(e) => setProfile({ ...profile, bookingPolicyText: e.target.value })}
               />
             </label>
+            <label className="bt-field">
+              <span>
+                <input
+                  type="checkbox"
+                  checked={profile.publicEnabled}
+                  disabled={saving}
+                  onChange={(e) => setProfile({ ...profile, publicEnabled: e.target.checked })}
+                />{' '}
+                {es ? 'Publicar portal de reservas' : 'Publish booking portal'}
+              </span>
+            </label>
             <div className="bt-owner-form-footer">
               <button type="submit" className="bt-btn bt-btn-primary" disabled={saving}>
                 {saving ? (es ? 'Guardando…' : 'Saving…') : es ? 'Guardar cambios' : 'Save changes'}
               </button>
-              <Badge tone={profile.publicEnabled ? 'success' : 'neutral'}>
-                {profile.publicEnabled
+              <Badge tone={published ? 'success' : 'neutral'}>
+                {published
                   ? es
                     ? 'Portal publicado'
                     : 'Portal published'
@@ -202,6 +274,14 @@ export function OwnerSettings({
           </form>
         )}
         <div className="bt-owner-settings-side">
+          {session.branchId && (
+            <BranchBookingPolicy
+              key={session.branchId}
+              session={session as AdminSessionCredentials & { branchId: string }}
+              locale={locale}
+              {...(fetchImpl ? { fetchImpl } : {})}
+            />
+          )}
           {subscription && (
             <article className="bt-card bt-owner-plan">
               <div className="bt-owner-card-head">
@@ -301,6 +381,15 @@ export function OwnerSettings({
           </article>
         </div>
       </div>
+      {session.branchId && (
+        <BookingSetupPanel
+          key={session.branchId}
+          session={session}
+          branchId={session.branchId}
+          locale={locale}
+          {...(fetchImpl ? { fetchImpl } : {})}
+        />
+      )}
     </section>
   );
 }

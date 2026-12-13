@@ -11,7 +11,7 @@ export interface MercadoPagoCheckoutInput {
 export interface MercadoPagoCheckoutResult {
   readonly preferenceId: string;
   readonly initPointUrl: string;
-  readonly mode: 'live' | 'sandbox_stub';
+  readonly mode: 'live';
 }
 
 /**
@@ -31,7 +31,7 @@ export function minorToMajorDecimal(amountMinor: number): number {
 
 /**
  * Creates a Mercado Pago Checkout Pro preference for online deposits or full prepayments.
- * Falls back cleanly to a deterministic sandbox stub when MERCADOPAGO_ACCESS_TOKEN is unset.
+ * Refuses checkout when MERCADOPAGO_ACCESS_TOKEN is unset.
  */
 export async function createMercadoPagoPreference(
   input: MercadoPagoCheckoutInput,
@@ -40,12 +40,10 @@ export async function createMercadoPagoPreference(
   const token = options?.accessToken ?? process.env.MERCADOPAGO_ACCESS_TOKEN;
   const unitPrice = minorToMajorDecimal(input.amountMinor);
 
-  if (!token) {
-    return {
-      preferenceId: `mp_stub_${input.externalReference}`,
-      initPointUrl: `https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=mp_stub_${encodeURIComponent(input.externalReference)}`,
-      mode: 'sandbox_stub',
-    };
+  if (!token?.trim()) {
+    throw new AppError('SERVICE_UNAVAILABLE', {
+      details: [{ issue: 'Mercado Pago is not configured.' }],
+    });
   }
 
   const doFetch = options?.fetchImpl ?? fetch;
@@ -80,7 +78,15 @@ export async function createMercadoPagoPreference(
     });
   }
 
-  const json = (await res.json()) as { id: string; init_point: string };
+  const json = (await res.json()) as { id?: unknown; init_point?: unknown };
+  if (typeof json.id !== 'string' || !json.id || typeof json.init_point !== 'string') {
+    throw new AppError('SERVICE_UNAVAILABLE');
+  }
+  try {
+    if (new URL(json.init_point).protocol !== 'https:') throw new Error();
+  } catch {
+    throw new AppError('SERVICE_UNAVAILABLE');
+  }
   return {
     preferenceId: json.id,
     initPointUrl: json.init_point,

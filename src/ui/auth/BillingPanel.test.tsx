@@ -149,6 +149,38 @@ describe('BillingPanel', () => {
     });
   });
 
+  it('handles a failed subscription read without displaying an invented plan, then retries', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        json({ error: { code: 'MFA_REQUIRED', requestId: 'request-example' } }, 403),
+      )
+      .mockResolvedValueOnce(json(sub()));
+    render(<BillingPanel initialLocale="es" navigate={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Verifica el segundo factor');
+    expect(screen.getByRole('link', { name: 'Ir a seguridad de la cuenta' })).toHaveAttribute(
+      'href',
+      '/security',
+    );
+    expect(screen.queryByTestId('plan-starter')).not.toBeInTheDocument();
+    expect(screen.queryByText('Cargando suscripción…')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Prueba gratuita')).toBeInTheDocument();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('explains a forbidden read without claiming a payment or MFA failure', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      json({ error: { code: 'FORBIDDEN' } }, 403),
+    );
+    render(<BillingPanel initialLocale="es" navigate={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('no tiene permiso');
+    expect(
+      screen.queryByRole('link', { name: 'Ir a seguridad de la cuenta' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId('plan-starter')).not.toBeInTheDocument();
+  });
+
   it('asks to sign in without a session', async () => {
     window.sessionStorage.clear();
     render(<BillingPanel initialLocale="es" navigate={vi.fn()} />);

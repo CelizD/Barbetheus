@@ -2752,3 +2752,14 @@ a {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Large, anonymous waiting-room turn numbers. */
+.bt-queue-folio {
+  font-size: clamp(2rem, 5vw, 4rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  margin: 0;
+  padding: 0.7em;
+  border-bottom: 1px solid currentColor;
+}

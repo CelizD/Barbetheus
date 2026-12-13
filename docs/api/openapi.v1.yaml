@@ -1327,6 +1327,141 @@ paths:
           description: Transferencia recibida
         '409':
           description: Transferencia ya recibida o cancelada
+  /public/{slug}/availability:
+    get:
+      operationId: getPublicBookingAvailability
+      summary: Consultar disponibilidad real por servicio, fecha y sucursal pública habilitada
+      tags: [PublicPortal]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+        - name: branchId
+          in: query
+          description: Obligatorio en legacy; en MVP se infiere la sucursal única
+          schema: { type: string, format: uuid }
+        - name: serviceId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: date
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: resourceId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Horarios libres y tokens temporales firmados; sin datos de clientes }
+        '404': { description: Portal o sucursal no habilitados para reservar }
+        '429': { description: Límite de consultas }
+  /public/{slug}/appointments:
+    post:
+      operationId: reservePublicAppointment
+      summary: Confirmar reserva pública con token firmado; legacy solo sin anticipo autorizado por dueño
+      tags: [PublicPortal]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 8, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slotToken, customerName, customerEmail, customerPhone, notifyEmail]
+              properties:
+                slotToken: { type: string }
+                customerName: { type: string }
+                customerEmail: { type: string, format: email }
+                customerPhone: { type: string }
+                notifyEmail: { type: boolean }
+      responses:
+        '201': { description: Cita confirmada en PostgreSQL }
+        '200': { description: Resultado idempotente }
+        '404': { description: Portal o sucursal no habilitados }
+        '409': { description: Conflicto de reserva }
+        '429': { description: Límite de solicitudes }
+  /bookings/deposit-policy:
+    get:
+      operationId: getBranchDepositPolicy
+      summary: Consultar la política real de anticipos de una sucursal (propietario)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: branchId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Política y configured; false indica que no hay política persistida }
+        '403': { description: Sin autorización o MFA }
+        '404': { description: Sucursal no disponible }
+    put:
+      operationId: saveBranchDepositPolicy
+      summary: Guardar política de pago por sucursal (propietario)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200': { description: Política persistida }
+        '403': { description: Sin autorización o MFA }
+        '404': { description: Sucursal no disponible }
+  /branches/{branchId}/booking-setup:
+    get:
+      operationId: readBranchBookingSetup
+      summary: Consultar horarios, servicios y barberos reales de una sucursal legacy
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: branchId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Configuración de la sucursal }
+        '403': { description: Requiere propietario autorizado con MFA }
+        '404': { description: Sucursal no disponible }
+    put:
+      operationId: saveBranchBookingSetup
+      summary: Guardar horarios semanales o asignaciones de barberos por servicio
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: branchId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Configuración guardada }
+        '403': { description: Requiere propietario autorizado con MFA }
+        '404': { description: Sucursal o servicio no disponible }
+  /owner/queue:
+    get:
+      operationId: readAnonymousLiveQueue
+      summary: Consultar turnos anónimos de una sucursal por propietario o recepcionista autenticado
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+        - name: slug
+          in: query
+          required: true
+          schema: { type: string }
+        - name: branchId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Estado actual y folios truncados, sin nombres ni contactos }
+        '403': { description: Sin autorización }
+        '404': { description: Sucursal no disponible }
   /public/{slug}/catalog:
     get:
       operationId: getPublicPortalCatalog

@@ -5,6 +5,7 @@ import {
 } from '@/modules/booking/application/deposits-service';
 import { upsertDepositPolicySchema } from '@/modules/booking/domain/deposits';
 import { resolveRequestActor } from '@/modules/iam';
+import { uuidSchema } from '@/shared/kernel/ids';
 import { AppError } from '@/shared/http/errors';
 import { extractRequestContext, jsonError, jsonSuccess } from '@/shared/http/response';
 
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
     const actor = await resolveRequestActor(pool, request);
     const url = new URL(request.url);
     const branchId = url.searchParams.get('branchId');
-    if (!branchId) {
+    if (!branchId || !uuidSchema.safeParse(branchId).success) {
       throw new AppError('VALIDATION_ERROR', {
         details: [{ field: 'branchId', issue: 'branchId query parameter is required.' }],
       });
@@ -49,7 +50,7 @@ export async function PUT(request: Request) {
       });
     }
 
-    const policy = await upsertBranchDepositPolicy(pool, actor, parsed.data);
+    const policy = await upsertBranchDepositPolicy(pool, actor, parsed.data, requestId);
     return jsonSuccess(policy, { requestId });
   } catch (error) {
     return jsonError(error, { requestId, locale });

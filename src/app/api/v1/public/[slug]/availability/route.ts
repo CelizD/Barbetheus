@@ -12,6 +12,7 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
       slug,
       {
         serviceId: q.get('serviceId'),
+        branchId: q.get('branchId') || undefined,
         date: q.get('date'),
         resourceId: q.get('resourceId') || undefined,
       },

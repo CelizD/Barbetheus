@@ -1,16 +1,20 @@
 import type { Metadata } from 'next';
-import { PublicFeatureUnavailable } from '@/ui/portal/PublicCatalogOnly';
+import { LiveQueue } from '@/ui/portal/LiveQueue';
 
 export const metadata: Metadata = {
-  title: 'BARBETHEUS · Pantalla de Turnos (Sala de Espera)',
-  description: 'Turnero en vivo para pantalla de TV en barbería: en silla, siguientes turnos y QR.',
+  title: 'BARBETHEUS · Pantalla de turnos',
+  description: 'Turnos de la sucursal activa.',
+  robots: { index: false, follow: false },
 };
 
 export default async function LobbyTvPage({
   params,
+  searchParams,
 }: {
   readonly params: Promise<{ readonly slug: string }>;
+  readonly searchParams: Promise<{ readonly branchId?: string | string[] }>;
 }) {
   const { slug } = await params;
-  return <PublicFeatureUnavailable slug={slug} title="Pantalla de turnos" />;
+  const { branchId } = await searchParams;
+  return <LiveQueue slug={slug} {...(typeof branchId === 'string' ? { branchId } : {})} />;
 }

@@ -102,5 +102,5 @@ export { TRIAL_DAYS } from './application/subscription-service';
 
 export { renderBillingEmail, type BillingNotificationKind } from './domain/billing-email';
 
-export { mvpSettingsSchema } from './domain/mvp-settings';
+export { mvpSettingsSchema, weeklyHoursSchema } from './domain/mvp-settings';
 export { readMvpSettings, writeMvpSettings } from './application/mvp-settings-service';

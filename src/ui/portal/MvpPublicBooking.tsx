@@ -22,12 +22,16 @@ export function MvpPublicBooking({
   policy,
   timeZone,
   services,
+  branchId,
+  kiosk = false,
 }: {
   slug: string;
   name: string;
   policy: string;
   timeZone: string;
   services: readonly Service[];
+  branchId?: string;
+  kiosk?: boolean;
 }) {
   const [service, setService] = useState('');
   const [date, setDate] = useState('');
@@ -58,7 +62,9 @@ export function MvpPublicBooking({
     reset();
     try {
       const r = await fetch(
-        endpoint + '/availability?' + new URLSearchParams({ serviceId: service, date }),
+        endpoint +
+          '/availability?' +
+          new URLSearchParams({ serviceId: service, date, ...(branchId ? { branchId } : {}) }),
         { cache: 'no-store' },
       );
       const json = await r.json();
@@ -100,6 +106,8 @@ export function MvpPublicBooking({
             : (json.error?.message ?? 'No fue posible reservar.'),
         );
       }
+      if (json.data?.status !== 'confirmed' || typeof json.data?.id !== 'string')
+        throw new Error('No se recibió una confirmación de la cita. Consulta con recepción.');
       setResult(json.data);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No fue posible reservar.');
@@ -117,14 +125,33 @@ export function MvpPublicBooking({
         </p>
         <p>Folio: {result.id}</p>
         <p>
-          Guarda esta confirmación. Si solicitaste correo, se enviará mediante el servicio de
-          notificaciones.
+          {branchId
+            ? 'Guarda este folio. Paga el servicio en la barbería.'
+            : 'Guarda esta confirmación. Si solicitaste correo, se enviará mediante el servicio de notificaciones.'}
         </p>
+        {kiosk && (
+          <button
+            className="bt-btn bt-btn-primary"
+            type="button"
+            onClick={() => {
+              setResult(null);
+              setService('');
+              setDate('');
+              reset();
+            }}
+          >
+            Nueva reserva
+          </button>
+        )}
       </main>
     );
   return (
     <main id="main-content" className="bt-shell bt-stack bt-mvp">
-      <h1>Reserva en {name}</h1>
+      <h1>
+        {kiosk ? 'Autoservicio · ' : 'Reserva en '}
+        {name}
+      </h1>
+      {branchId && <p>Pago en la barbería. No se cobra anticipo en línea.</p>}
       <p>Sin crear cuenta. Horario de {timeZone}.</p>
       {error && <p role="alert">{error}</p>}
       <form className="bt-card bt-stack" onSubmit={(e) => void search(e)}>
@@ -224,10 +251,12 @@ export function MvpPublicBooking({
             <label>
               Correo <input name="email" type="email" required autoComplete="email" />
             </label>
-            <label>
-              <input type="checkbox" name="notify" defaultChecked /> Recibir confirmación y
-              recordatorios de esta cita por correo.
-            </label>
+            {!branchId && (
+              <label>
+                <input type="checkbox" name="notify" defaultChecked /> Recibir confirmación y
+                recordatorios de esta cita por correo.
+              </label>
+            )}
             <p>{policy}</p>
             <p>Los datos se usarán para gestionar esta reserva; no se autoriza marketing.</p>
             <button type="submit">Confirmar reserva</button>

@@ -23,6 +23,7 @@ const MVP_API_PATHS: readonly RegExp[] = [
   /^\/api\/v1\/mvp\/customers(?:\/(?:search|barbers|[^/]+(?:\/notes)?))?$/,
   /^\/api\/v1\/availability$/,
   /^\/api\/v1\/appointments(?:\/[^/]+\/(cancel|reschedule|status))?$/,
+  /^\/api\/v1\/customers\/retention(?:\/(settings|preference|action))?$/,
   /^\/api\/v1\/customers(?:\/[^/]+\/(consents|anonymize|export))?$/,
   /^\/api\/v1\/sales(?:\/[^/]+\/(payments|receipt|refunds))?$/,
   /^\/api\/v1\/cash-sessions(?:\/[^/]+\/close)?$/,
@@ -43,6 +44,13 @@ export function isMvpRouteAvailable(pathname: string, method: string): boolean {
   const path = pathname.replace(/\/+$/, '') || '/';
 
   if (/^\/api\/v1(?:\/|$)/.test(path)) {
+    if (path === '/api/v1/customers/retention' || path === '/api/v1/customers/retention/action')
+      return method === 'POST';
+    if (
+      path === '/api/v1/customers/retention/settings' ||
+      path === '/api/v1/customers/retention/preference'
+    )
+      return method === 'PUT';
     // Legacy customer intake bypasses the MVP duplicate controls.
     if (path === '/api/v1/customers' || path === '/api/v1/reports') return false;
     // Subscription changes belong exclusively to the private platform administration API.

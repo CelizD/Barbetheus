@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { RetentionPanel } from './RetentionPanel';
 import { mvpApi } from '@/ui/auth/mvp-api';
 import { loadActiveSession } from '@/ui/auth/session-store';
 
@@ -46,6 +47,9 @@ const statuses: Record<string, string> = {
 
 export function MvpCustomers() {
   const [role, setRole] = useState('');
+  const [showRetention, setShowRetention] = useState(false);
+  const [retentionSession, setRetentionSession] =
+    useState<ReturnType<typeof loadActiveSession>>(null);
   const [items, setItems] = useState<Customer[]>([]);
   const [barbers, setBarbers] = useState<{ id: string; name: string }[]>([]);
   const [search, setSearch] = useState('');
@@ -62,7 +66,9 @@ export function MvpCustomers() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setRole(loadActiveSession()?.roleCode ?? '');
+    const session = loadActiveSession();
+    setRole(session?.roleCode ?? '');
+    setRetentionSession(session);
     Promise.all([
       mvpApi<Page>('mvp/customers/search', {
         method: 'POST',
@@ -208,6 +214,19 @@ export function MvpCustomers() {
       )}
       {ready && (
         <>
+          {role === 'owner' && retentionSession && (
+            <section>
+              <button
+                type="button"
+                className="bt-btn"
+                aria-expanded={showRetention}
+                onClick={() => setShowRetention((v) => !v)}
+              >
+                Fidelización de clientes
+              </button>
+              {showRetention && <RetentionPanel session={retentionSession} locale="es" />}
+            </section>
+          )}
           <section aria-label="Buscar clientes" className="space-y-3">
             <form
               onSubmit={(event) => {

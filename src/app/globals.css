@@ -2763,3 +2763,235 @@ a {
   padding: 0.7em;
   border-bottom: 1px solid currentColor;
 }
+
+/* Owner-only retention workspace. Uses the existing neutral surfaces and accessible controls. */
+.bt-retention {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 2.5vw, 1.5rem);
+  background: var(--bt-surface, #fff);
+  border: 1px solid var(--bt-border, #dedbd5);
+  border-radius: 18px;
+  min-width: 0;
+}
+.bt-retention-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.bt-retention-header h2 {
+  font-size: 1.35rem;
+  font-weight: 700;
+  margin: 0 0 0.35rem;
+}
+.bt-retention-header p,
+.bt-retention-form p,
+.bt-retention-detail p {
+  margin: 0;
+  font-size: 0.87rem;
+  line-height: 1.5;
+}
+.bt-retention-chip {
+  background: #e5f5ea;
+  color: #176137;
+  border-radius: 100px;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.bt-retention-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--bt-border, #dedbd5);
+  padding-bottom: 0.75rem;
+}
+.bt-retention-tab {
+  border: 1px solid transparent;
+  border-radius: 9px;
+  padding: 0.6rem 0.9rem;
+  font-weight: 600;
+}
+.bt-retention-tab[aria-pressed='true'] {
+  background: #181818;
+  color: white;
+}
+.bt-retention-tabs .bt-btn {
+  margin-left: auto;
+}
+.bt-retention-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0.6rem;
+}
+.bt-retention-stats button {
+  display: grid;
+  text-align: left;
+  gap: 0.3rem;
+  padding: 0.8rem;
+  border: 1px solid var(--bt-border, #dedbd5);
+  border-radius: 12px;
+  min-height: 76px;
+}
+.bt-retention-stats button[aria-pressed='true'] {
+  border: 2px solid currentColor;
+  background: var(--bt-surface-muted, #f6f4ef);
+}
+.bt-retention-stats strong {
+  font-size: 1.6rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.bt-retention-stats span {
+  font-size: 0.78rem;
+}
+.bt-retention-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.7rem;
+}
+.bt-retention-search .bt-field {
+  flex: 1;
+  min-width: min(160px, 100%);
+}
+.bt-retention-list {
+  display: grid;
+  gap: 0.65rem;
+}
+.bt-retention-item {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+  flex-wrap: wrap;
+  border: 1px solid var(--bt-border, #dedbd5);
+  border-radius: 12px;
+  padding: 0.85rem;
+}
+.bt-retention-avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #eee9df;
+  color: #514230;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.bt-retention-detail {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bt-retention-detail h3,
+.bt-retention-editor h3 {
+  font-weight: 700;
+  margin: 0 0 0.25rem;
+}
+.bt-retention-status {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  border-radius: 100px;
+  font-weight: 600;
+  color: #46423e;
+  background: #eeece8;
+}
+.bt-retention-pending {
+  color: #804308;
+  background: #fff1d8;
+}
+.bt-retention-soon {
+  color: #305d98;
+  background: #eaf2ff;
+}
+.bt-retention-contacted {
+  color: #176137;
+  background: #e5f5ea;
+}
+.bt-retention-blocked {
+  color: #85462c;
+  background: #fcece3;
+}
+.bt-retention-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.bt-retention-item .bt-retention-actions {
+  flex-basis: 100%;
+}
+.bt-retention-meta {
+  display: block;
+  font-size: 0.78rem;
+}
+.bt-retention-form {
+  display: grid;
+  gap: 0.9rem;
+  align-items: start;
+}
+.bt-retention-form > .bt-btn {
+  justify-self: start;
+}
+.bt-retention-services {
+  border: 1px solid var(--bt-border, #dedbd5);
+  padding: 1rem;
+  border-radius: 12px;
+  display: grid;
+  gap: 0.65rem;
+}
+.bt-retention-services legend {
+  font-weight: 650;
+  padding: 0 0.3rem;
+}
+.bt-retention-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  line-height: 1.5;
+  font-size: 0.9rem;
+}
+.bt-retention-check input {
+  margin-top: 0.25rem;
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+.bt-retention-empty {
+  text-align: center;
+  padding: 1.5rem;
+  border: 1px dashed var(--bt-border, #dedbd5);
+  border-radius: 12px;
+}
+.bt-retention-editor {
+  border: 1px solid var(--bt-border, #dedbd5);
+  border-radius: 12px;
+  padding: 1rem;
+}
+.bt-retention-whatsapp {
+  color: white;
+  background: #167743;
+  text-decoration: none;
+}
+.bt-retention button:focus-visible,
+.bt-retention a:focus-visible {
+  outline: 2px solid #a77b3f;
+  outline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .bt-retention-tabs .bt-btn {
+    margin-left: 0;
+  }
+  .bt-retention-item .bt-retention-actions .bt-btn {
+    flex: 1 1 auto;
+  }
+  .bt-retention-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

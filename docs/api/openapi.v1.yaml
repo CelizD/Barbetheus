@@ -1026,6 +1026,205 @@ paths:
       responses:
         '201':
           description: Cliente creado y auditado
+  /customers/retention:
+    post:
+      operationId: getRetentionDashboard
+      summary: Consultar alertas de regreso basadas en cortes completados y preferencias reales. Solo dueño con MFA; búsqueda en cuerpo para no exponer PII en URLs. Operación de solo lectura.
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                view:
+                  type: string
+                  enum: [alerts, customers]
+                  default: alerts
+                filter:
+                  type: string
+                  enum: [all, pending, soon, contacted, snoozed, blocked]
+                  default: all
+                query:
+                  type: string
+                  maxLength: 120
+                after:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Configuración, servicios reales, conteos por estado, página de hasta 50 y cursor. Sin datos de ejemplo.
+        '403':
+          description: Requiere propietario con sesión interactiva y MFA.
+        '503':
+          description: Migración 0050 todavía no disponible.
+  /customers/retention/settings:
+    put:
+      operationId: setRetentionSettings
+      summary: Activar manualmente seguimiento por barbería y seleccionar servicios que reinician el ciclo.
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled, intervalDays, serviceIds]
+              properties:
+                enabled:
+                  type: boolean
+                intervalDays:
+                  type: integer
+                  minimum: 1
+                  maximum: 365
+                serviceIds:
+                  type: array
+                  uniqueItems: true
+                  maxItems: 100
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '200':
+          description: Configuración persistida.
+        '403':
+          description: Requiere dueño con MFA.
+        '422':
+          description: Servicios inválidos o ajenos al tenant.
+        '503':
+          description: Migración pendiente.
+  /customers/retention/preference:
+    put:
+      operationId: setRetentionPreference
+      summary: Actualizar intervalo individual, teléfono opcional y consentimiento explícito de marketing por WhatsApp. Cambio de número invalida autorizaciones anteriores.
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                [customerId, intervalDays, expectedVersion, marketingConsent, consentConfirmed]
+              properties:
+                customerId:
+                  type: string
+                  format: uuid
+                intervalDays:
+                  type: [integer, 'null']
+                  minimum: 1
+                  maximum: 365
+                expectedVersion:
+                  type: integer
+                  minimum: 1
+                phone:
+                  type: [string, 'null']
+                  maxLength: 25
+                  description: Omitir para conservar teléfono, null para removerlo. Número internacional MX/US.
+                marketingConsent:
+                  type: boolean
+                consentConfirmed:
+                  type: boolean
+                  description: Debe ser true si se concede consentimiento nuevo o cambia el número autorizado.
+      responses:
+        '200':
+          description: Preferencia persistida con auditoría.
+        '403':
+          description: Requiere dueño con MFA.
+        '404':
+          description: Cliente activo no encontrado en el tenant.
+        '409':
+          description: Versión obsoleta o contacto duplicado.
+        '422':
+          description: Teléfono o autorización inválida.
+        '503':
+          description: Migración pendiente.
+  /customers/retention/action:
+    post:
+      operationId: performRetentionAction
+      summary: Preparar mensaje manual, confirmar contacto por declaración explícita del dueño o posponer. No envía mensajes ni acredita entrega.
+      tags: [CRM]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [action, customerId, appointmentId]
+                  properties:
+                    action:
+                      const: prepare
+                    customerId:
+                      type: string
+                      format: uuid
+                    appointmentId:
+                      type: string
+                      format: uuid
+                - type: object
+                  additionalProperties: false
+                  required: [action, customerId, appointmentId, confirmed]
+                  properties:
+                    action:
+                      const: contacted
+                    customerId:
+                      type: string
+                      format: uuid
+                    appointmentId:
+                      type: string
+                      format: uuid
+                    confirmed:
+                      const: true
+                - type: object
+                  additionalProperties: false
+                  required: [action, customerId, appointmentId, days]
+                  properties:
+                    action:
+                      const: snooze
+                    customerId:
+                      type: string
+                      format: uuid
+                    appointmentId:
+                      type: string
+                      format: uuid
+                    days:
+                      type: integer
+                      minimum: 1
+                      maximum: 30
+      responses:
+        '200':
+          description: Borrador y teléfono autorizado o estado de seguimiento persistido; nunca representa entrega de WhatsApp.
+        '403':
+          description: Requiere dueño con MFA.
+        '404':
+          description: Cliente activo no encontrado.
+        '409':
+          description: Alerta obsoleta o incompatible con el estado actual.
+        '422':
+          description: No existe autorización o teléfono válido.
+        '503':
+          description: Migración pendiente.
   /customers/{customerId}/consents:
     put:
       operationId: updateCustomerConsent

@@ -69,6 +69,7 @@ Una visita `walk_in` puede asignarse a intervalo disponible inmediato o entrar a
 ## 8. Concurrencia, fallos y reconciliación
 
 - Restricción de base como última barrera; nivel de aislamiento/locks limitado a filas/rangos necesarios.
+- Confirmación: bloqueo transaccional de idempotencia por empresa, actor, endpoint y clave; después bloqueo de sucursal compatible con la política del canal y bloqueo transaccional de recurso por empresa. Releer las asignaciones confirmadas bajo el bloqueo antes de escribir, manteniendo el intervalo semiabierto `[inicio, fin)` y la exclusión GiST. Reprogramaciones toman los recursos de origen y destino en orden estable. Los locks se liberan al commit/rollback; no dependen de Redis.
 - Holds tienen TTL y un trabajo elimina/marca expirados de forma idempotente.
 - Outbox evita cita confirmada sin evento de notificación; el envío puede ser posterior.
 - Si falla el pago tras un hold, este vence o se libera; webhook tardío se reconcilia sin crear otra cita.

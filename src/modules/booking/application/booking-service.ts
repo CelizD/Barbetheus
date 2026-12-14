@@ -144,6 +144,43 @@ function hashPayload(payload: unknown): string {
   return createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex');
 }
 
+/** Serialize contenders across serverless instances, within the verified tenant only.
+ * The GiST constraint remains authoritative for all writers, including older deployments.
+ */
+async function lockBookingResources(
+  client: PoolClient,
+  tenantId: string,
+  resourceIds: readonly string[],
+): Promise<void> {
+  for (const resourceId of [...new Set(resourceIds.map((id) => id.toLowerCase()))].sort()) {
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('booking:resource:' || $1::uuid::text || ':' || $2::uuid::text, 0))",
+      [tenantId, resourceId],
+    );
+  }
+}
+
+async function assertUnallocatedSlot(
+  client: PoolClient,
+  tenantId: string,
+  resourceId: string,
+  startAt: string,
+  endAt: string,
+  exceptAllocationId: string | null = null,
+): Promise<void> {
+  const result = await client.query<{ occupied: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM booking.resource_allocations
+       WHERE tenant_id=$1 AND resource_id=$2
+         AND status IN ('confirmed','checked_in','in_service')
+         AND tstzrange(start_at,end_at,'[)') && tstzrange($3::timestamptz,$4::timestamptz,'[)')
+         AND ($5::uuid IS NULL OR id<>$5)
+     ) AS occupied`,
+    [tenantId, resourceId, startAt, endAt, exceptAllocationId],
+  );
+  if (result.rows[0]?.occupied) throw new AppError('SLOT_UNAVAILABLE');
+}
+
 function mvpEnabled() {
   return resolveProductProfile(process.env.BARBETHEUS_PRODUCT_PROFILE) === 'mvp';
 }
@@ -456,6 +493,12 @@ export async function confirmAppointment(
       pool,
       { tenantId: actor.tenantId, userId: actor.userId },
       async (client) => {
+        // Lock the key before reading its result: simultaneous retries must replay the
+        // winner even if they target distinct resources or request execution instances.
+        await client.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('booking:idem:' || json_build_array($1::uuid,$2::uuid,$3::text,$4::text)::text, 0))",
+          [actor.tenantId, actor.userId, endpoint, meta.idempotencyKey],
+        );
         if (mvpEnabled() || meta.publicSlug) {
           if (actor.branchId && actor.branchId !== input.branchId) throw new AppError('FORBIDDEN');
           const branch = await client.query(
@@ -477,6 +520,13 @@ export async function confirmAppointment(
             if (publicShop.rowCount !== 1) throw new AppError('NOT_FOUND');
           } else if (!['owner', 'receptionist'].includes(actor.role) || input.source === 'public')
             throw new AppError('FORBIDDEN');
+        } else {
+          // Legacy staff writers also acquire the branch FK lock before any resource
+          // lock; otherwise a public writer holding FOR UPDATE could deadlock with them.
+          await client.query(
+            'SELECT id FROM core.branches WHERE tenant_id=$1 AND id=$2 FOR KEY SHARE',
+            [actor.tenantId, input.branchId],
+          );
         }
         // 1. Check idempotency key (API_SPECIFICATION.md §6)
         const existingIdem = await client.query<{
@@ -605,6 +655,16 @@ export async function confirmAppointment(
           input.endAt,
           svc.duration_minutes + svc.buffer_before_minutes + svc.buffer_after_minutes,
           Boolean(meta.publicSlug),
+        );
+        // A new SQL statement after the lock observes the winner's committed allocation.
+        // Reject before creating a customer, appointment, outbox or deposit order.
+        await lockBookingResources(client, actor.tenantId, [input.resourceId]);
+        await assertUnallocatedSlot(
+          client,
+          actor.tenantId,
+          input.resourceId,
+          input.startAt,
+          input.endAt,
         );
         const orderId = meta.depositCheckout ? randomUUID() : null;
         const orderExpiresAt = new Date(
@@ -908,7 +968,26 @@ export async function rescheduleAppointment(
               'UPDATE booking.appointment_items SET resource_id=$3 WHERE tenant_id=$1 AND appointment_id=$2',
               [actor.tenantId, appointmentId, targetResourceId],
             );
+        } else {
+          await client.query(
+            'SELECT id FROM core.branches WHERE tenant_id=$1 AND id=$2 FOR KEY SHARE',
+            [actor.tenantId, apt.branch_id],
+          );
         }
+        // Lock both resources in stable order for moves across barbers. Keep the existing
+        // allocation intact until the check succeeds; exclusion still protects the insert.
+        await lockBookingResources(client, actor.tenantId, [
+          currentAlloc.resource_id,
+          targetResourceId,
+        ]);
+        await assertUnallocatedSlot(
+          client,
+          actor.tenantId,
+          targetResourceId,
+          input.startAt,
+          input.endAt,
+          currentAlloc.id,
+        );
         // Release old allocation inside the transaction first (if new insert fails with 23P01, ROLLBACK restores old!)
         await client.query(
           `UPDATE booking.resource_allocations SET status = 'cancelled' WHERE id = $1`,

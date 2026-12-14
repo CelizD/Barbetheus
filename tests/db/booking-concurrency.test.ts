@@ -197,8 +197,14 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
     expect(winners).toHaveLength(1);
     expect(conflicts).toHaveLength(49);
 
-    const sampleConflict = responses.find((r) => r.status === 409);
-    expect((await sampleConflict!.json()).error.code).toBe('SLOT_UNAVAILABLE');
+    for (const conflict of responses.filter((r) => r.status === 409)) {
+      expect((await conflict.json()).error.code).toBe('SLOT_UNAVAILABLE');
+    }
+    const persisted = await pool.query<{ count: string }>(
+      `SELECT count(*) FROM booking.resource_allocations WHERE tenant_id=$1 AND resource_id=$2 AND status='confirmed' AND start_at=$3`,
+      [tenantId, resourceId, payload.startAt],
+    );
+    expect(persisted.rows[0]?.count).toBe('1');
   });
 
   it('enforces Idempotency-Key replay and IDEMPOTENCY_MISMATCH, availability exclusion, atomic reschedule (BR-015), and cancel (BR-018)', async () => {
@@ -341,5 +347,57 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
     );
     expect(secondCancel.status).toBe(409);
     expect((await secondCancel.json()).error.code).toBe('INVALID_STATE_TRANSITION');
+  });
+
+  it('replays simultaneous equal idempotency keys and preserves independent resources and adjacent intervals', async () => {
+    const otherResource = randomUUID();
+    await pool.query(
+      `INSERT INTO core.resources (id, tenant_id, branch_id, resource_type, name, active)
+       VALUES ($1, $2, $3, 'barber', 'Other test barber', true)`,
+      [otherResource, tenantId, branchId],
+    );
+    await pool.query(
+      'INSERT INTO catalog.resource_skills (tenant_id, resource_id, service_id) VALUES ($1,$2,$3)',
+      [tenantId, otherResource, serviceId],
+    );
+    const key = randomUUID();
+    const body = {
+      branchId,
+      resourceId,
+      serviceId,
+      source: 'staff',
+      customerName: 'Synthetic concurrent retry',
+      startAt: '2026-12-15T11:00:00Z',
+      endAt: '2026-12-15T11:30:00Z',
+    };
+    const confirm = (payload: typeof body, idempotencyKey: string) =>
+      confirmRoute(
+        new Request('http://localhost:3000/api/v1/appointments', {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${token}`,
+            'x-tenant-id': tenantId,
+            'idempotency-key': idempotencyKey,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        }),
+      );
+    const retries = await Promise.all(Array.from({ length: 12 }, () => confirm(body, key)));
+    expect(retries.every((response) => response.status === 201)).toBe(true);
+    expect(
+      retries.filter((response) => response.headers.get('X-Idempotent-Replayed') === 'true'),
+    ).toHaveLength(11);
+    const ids = await Promise.all(retries.map(async (response) => (await response.json()).data.id));
+    expect(new Set(ids).size).toBe(1);
+    const mismatch = await confirm({ ...body, resourceId: otherResource }, key);
+    expect(mismatch.status).toBe(409);
+    expect((await mismatch.json()).error.code).toBe('IDEMPOTENCY_MISMATCH');
+    const adjacent = { ...body, startAt: body.endAt, endAt: '2026-12-15T12:00:00Z' };
+    const independent = await Promise.all([
+      confirm({ ...body, resourceId: otherResource }, randomUUID()),
+      confirm(adjacent, randomUUID()),
+    ]);
+    expect(independent.map((response) => response.status)).toEqual([201, 201]);
   });
 });

@@ -1,5 +1,6 @@
 'use client';
 
+import { ThemeSwitcher } from '@/ui/theme/ThemeSwitcher';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { loadActiveSession } from '@/ui/auth/session-store';
@@ -180,6 +181,7 @@ export function ReceptionDesk({ initialLocale = 'es' }: ReceptionDeskProps) {
             </Badge>
           </div>
           <div className="bt-context-group">
+            <ThemeSwitcher locale={locale} />
             <Link href="/tv/barberia-roma" className="bt-btn">
               {isEs ? 'Abrir TV de sala' : 'Open Lobby TV'}
             </Link>

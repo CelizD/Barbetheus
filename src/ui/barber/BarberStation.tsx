@@ -1,5 +1,6 @@
 'use client';
 
+import { ThemeSwitcher } from '@/ui/theme/ThemeSwitcher';
 import { useEffect, useState } from 'react';
 import { loadActiveSession } from '@/ui/auth/session-store';
 import { Badge } from '@/ui/components/Badge';
@@ -255,6 +256,7 @@ export function BarberStation({ initialLocale = 'es' }: BarberStationProps) {
             <Badge tone="neutral">Sucursal Roma Norte</Badge>
           </div>
           <div className="bt-context-group">
+            <ThemeSwitcher locale={locale} />
             <button
               type="button"
               className="bt-btn"

@@ -3,6 +3,7 @@ import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
 import { getMessages } from '@/shared/i18n/messages';
 import { PwaRegistrar } from '@/ui/pwa/PwaRegistrar';
+import '@fontsource-variable/inter';
 import './globals.css';
 
 export const metadata: Metadata = {

@@ -1,5 +1,6 @@
 'use client';
 
+import { ThemeSwitcher } from '@/ui/theme/ThemeSwitcher';
 import Link from 'next/link';
 import { useState } from 'react';
 import { Badge } from '@/ui/components/Badge';
@@ -132,6 +133,7 @@ export function SuperAdminConsole({
           <p className="bt-tagline">{t.subtitle}</p>
         </div>
         <div className="bt-row">
+          <ThemeSwitcher locale={locale} />
           <Badge tone={mode === 'live' ? 'success' : 'neutral'}>
             {mode === 'live' ? t.liveBadge : t.demoBadge}
           </Badge>

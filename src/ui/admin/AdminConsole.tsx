@@ -1,5 +1,6 @@
 'use client';
 
+import { ThemeSwitcher } from '@/ui/theme/ThemeSwitcher';
 import { useEffect, useState } from 'react';
 import { Badge } from '@/ui/components/Badge';
 import { MfaStep } from '@/ui/auth/MfaStep';
@@ -756,6 +757,7 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
           </div>
 
           <div className="bt-context-group">
+            <ThemeSwitcher locale={locale} />
             <button
               type="button"
               className="bt-btn"

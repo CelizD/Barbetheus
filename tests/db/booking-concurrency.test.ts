@@ -16,6 +16,13 @@ import { resetEnvCacheForTesting } from '@/shared/config/env';
 import { parseBranchId, parseTenantId, parseUserId } from '@/shared/kernel/ids';
 import { insertStaffCredential } from './support/staff-credential';
 
+/** A Tuesday at least 7 days ahead (reschedule requires a future start); avoids a hardcoded date going stale. */
+const TUE = (() => {
+  const d = new Date(Date.now() + 7 * 86_400_000);
+  d.setUTCDate(d.getUTCDate() + ((2 - d.getUTCDay() + 7) % 7));
+  return d.toISOString().slice(0, 10);
+})();
+
 const TEST_DB_URL =
   process.env.DATABASE_URL ||
   'postgresql://barbetheus:barbetheus_local@127.0.0.1:5432/barbetheus_local';
@@ -73,7 +80,7 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
        VALUES ($1, $2, $3, 'barber', 'Mateo Tijeras', true)`,
       [resourceId, tenantId, branchId],
     );
-    // Open Tuesday (day_of_week = 2, 2026-12-15 is a Tuesday) 09:00 - 12:00 UTC
+    // Open Tuesday (day_of_week = 2, TUE below is always a Tuesday) 09:00 - 12:00 UTC
     await pool.query(
       `INSERT INTO core.business_hours (tenant_id, branch_id, day_of_week, start_time, end_time)
        VALUES ($1, $2, 2, '09:00', '12:00')`,
@@ -176,8 +183,8 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
       serviceId,
       customerName: 'Cliente Concurrente',
       source: 'staff',
-      startAt: '2026-12-15T09:00:00Z',
-      endAt: '2026-12-15T09:30:00Z',
+      startAt: `${TUE}T09:00:00Z`,
+      endAt: `${TUE}T09:30:00Z`,
     };
 
     const requests = Array.from({ length: 50 }, (_, index) =>
@@ -215,8 +222,8 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
       serviceId,
       customerName: 'Cliente Idempotente',
       source: 'staff',
-      startAt: '2026-12-15T10:00:00Z',
-      endAt: '2026-12-15T10:30:00Z',
+      startAt: `${TUE}T10:00:00Z`,
+      endAt: `${TUE}T10:30:00Z`,
     };
 
     // 1. First confirmation -> 201
@@ -272,7 +279,7 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
     // 4. Availability search excludes 09:00-09:30 and 10:00-10:30, includes 09:30-10:00 & 10:30-11:00
     const availRes = await availabilityRoute(
       new Request(
-        `http://localhost:3000/api/v1/availability?branchId=${branchId}&serviceId=${serviceId}&date=2026-12-15&slotIncrementMinutes=30`,
+        `http://localhost:3000/api/v1/availability?branchId=${branchId}&serviceId=${serviceId}&date=${TUE}&slotIncrementMinutes=30`,
         {
           headers: { authorization: `Bearer ${token}`, 'x-tenant-id': tenantId },
         },
@@ -280,10 +287,10 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
     );
     expect(availRes.status).toBe(200);
     const availStarts = (await availRes.json()).data.map((s: { startAt: string }) => s.startAt);
-    expect(availStarts).not.toContain('2026-12-15T09:00:00.000Z');
-    expect(availStarts).not.toContain('2026-12-15T10:00:00.000Z');
-    expect(availStarts).toContain('2026-12-15T09:30:00.000Z');
-    expect(availStarts).toContain('2026-12-15T10:30:00.000Z');
+    expect(availStarts).not.toContain(`${TUE}T09:00:00.000Z`);
+    expect(availStarts).not.toContain(`${TUE}T10:00:00.000Z`);
+    expect(availStarts).toContain(`${TUE}T09:30:00.000Z`);
+    expect(availStarts).toContain(`${TUE}T10:30:00.000Z`);
 
     // 5. Atomic reschedule into occupied 09:00-09:30 fails with 409 SLOT_UNAVAILABLE
     const badReschedule = await rescheduleRoute(
@@ -295,7 +302,7 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
           'if-match': '"1"',
           'content-type': 'application/json',
         },
-        body: JSON.stringify({ startAt: '2026-12-15T09:00:00Z', endAt: '2026-12-15T09:30:00Z' }),
+        body: JSON.stringify({ startAt: `${TUE}T09:00:00Z`, endAt: `${TUE}T09:30:00Z` }),
       }),
       { params: Promise.resolve({ appointmentId }) },
     );
@@ -312,7 +319,7 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
           'if-match': '"1"',
           'content-type': 'application/json',
         },
-        body: JSON.stringify({ startAt: '2026-12-15T10:30:00Z', endAt: '2026-12-15T11:00:00Z' }),
+        body: JSON.stringify({ startAt: `${TUE}T10:30:00Z`, endAt: `${TUE}T11:00:00Z` }),
       }),
       { params: Promise.resolve({ appointmentId }) },
     );
@@ -409,9 +416,9 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
         )
       ).rows.map((r) => r.status);
 
-    const apptId = await book('2026-12-15T11:00:00Z', '2026-12-15T11:30:00Z');
+    const apptId = await book(`${TUE}T11:00:00Z`, `${TUE}T11:30:00Z`);
     await queueReminder(apptId, `appt:${apptId}:reminder_24h:a`);
-    const slot = { startAt: '2026-12-15T11:30:00Z', endAt: '2026-12-15T12:00:00Z' };
+    const slot = { startAt: `${TUE}T11:30:00Z`, endAt: `${TUE}T12:00:00Z` };
 
     // Missing / stale If-Match
     expect((await reschedule(apptId, slot)).status).toBe(400);
@@ -430,22 +437,12 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
       ).status,
     ).toBe(422);
     expect(
-      (
-        await reschedule(
-          apptId,
-          { startAt: '2026-12-15T11:30:00Z', endAt: '2026-12-15T12:00:01Z' },
-          '"1"',
-        )
-      ).status,
+      (await reschedule(apptId, { startAt: `${TUE}T11:30:00Z`, endAt: `${TUE}T12:00:01Z` }, '"1"'))
+        .status,
     ).toBe(422);
     expect(
-      (
-        await reschedule(
-          apptId,
-          { startAt: '2026-12-15T13:00:00Z', endAt: '2026-12-15T13:30:00Z' },
-          '"1"',
-        )
-      ).status,
+      (await reschedule(apptId, { startAt: `${TUE}T13:00:00Z`, endAt: `${TUE}T13:30:00Z` }, '"1"'))
+        .status,
     ).toBe(422);
     expect((await reschedule(apptId, { ...slot, resourceId: randomUUID() }, '"1"')).status).toBe(
       422,
@@ -454,7 +451,7 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
     // Closure blocks the target interval
     await pool.query(
       `INSERT INTO core.closures (tenant_id, branch_id, start_at, end_at, reason)
-       VALUES ($1, $2, '2026-12-15T11:30:00Z', '2026-12-15T12:00:00Z', 'Mantenimiento')`,
+       VALUES ($1, $2, '${TUE}T11:30:00Z', '${TUE}T12:00:00Z', 'Mantenimiento')`,
       [tenantId, branchId],
     );
     const closed = await reschedule(apptId, slot, '"1"');
@@ -468,7 +465,7 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
     // Valid move to 09:30 works, bumps version and voids the queued reminder
     const ok = await reschedule(
       apptId,
-      { startAt: '2026-12-15T11:30:00Z', endAt: '2026-12-15T12:00:00Z' },
+      { startAt: `${TUE}T11:30:00Z`, endAt: `${TUE}T12:00:00Z` },
       '"1"',
     );
     expect(ok.status).toBe(200);
@@ -476,13 +473,8 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
 
     // Replaying with the old version is now rejected (lost-update protection)
     expect(
-      (
-        await reschedule(
-          apptId,
-          { startAt: '2026-12-15T09:00:00Z', endAt: '2026-12-15T09:30:00Z' },
-          '"1"',
-        )
-      ).status,
+      (await reschedule(apptId, { startAt: `${TUE}T09:00:00Z`, endAt: `${TUE}T09:30:00Z` }, '"1"'))
+        .status,
     ).toBe(409);
 
     // Cancel voids pending reminders too
@@ -501,7 +493,7 @@ describe('Phase 05 T-BOOK / T-CONC / T-RLS / T-API: Availability, 50x Concurrenc
     // Terminal appointments cannot be rescheduled
     const terminal = await reschedule(
       apptId,
-      { startAt: '2026-12-15T09:00:00Z', endAt: '2026-12-15T09:30:00Z' },
+      { startAt: `${TUE}T09:00:00Z`, endAt: `${TUE}T09:30:00Z` },
       '"3"',
     );
     expect(terminal.status).toBe(409);

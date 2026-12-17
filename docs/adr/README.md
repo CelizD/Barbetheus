@@ -21,6 +21,7 @@ Registro de decisiones de arquitectura de BARBETHEUS. Cada ADR vive en `docs/adr
 | [015](0015-reschedule-reminders-webhook-binding.md) | Reprogramación, recordatorios y webhook ligado al tenant     | Aceptado |
 | [016](0016-session-cookie-logout-and-strict-csp.md) | Cookie de sesión HttpOnly, logout y CSP con nonce            | Aceptado |
 | [017](0017-password-reset-and-mfa-recovery.md)      | Restablecimiento de contraseña y códigos de recuperación MFA | Aceptado |
+| [018](0018-tenant-configured-tax.md)                | Impuesto configurado por tenant y calculado en servidor      | Aceptado |
 
 ## Nota de renumeración
 

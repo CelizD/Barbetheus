@@ -477,8 +477,6 @@ export function AdminConsole({ initialLocale = 'es', fetchImpl }: AdminConsolePr
               serviceVersionId: l.serviceVersionId,
               quantity: 1,
               lineDiscountMinor: 0,
-              taxRateBps: l.taxRateBps,
-              taxMode: 'exclusive',
             })),
           },
         });

@@ -10,6 +10,7 @@ import { SUPPORTED_CURRENCIES, type CurrencyCode } from '@/shared/kernel/money';
 import { calculateSaleTotals, type SaleLineCalculationInput } from '../domain/calculator';
 import { assertGiftCardRedeemable } from '../domain/commercial';
 import { exceedsFreeDiscountLimit } from '../domain/pos-rules';
+import { loadTenantTax } from './tax-settings';
 
 export const openCashSessionSchema = z.object({
   branchId: z.string().uuid(),
@@ -47,8 +48,6 @@ export const createSaleSchema = z.object({
           /** Ignored for services (catalog price wins); required for products. */
           unitPriceMinor: z.number().int().min(0).optional(),
           lineDiscountMinor: z.number().int().min(0).default(0),
-          taxRateBps: z.number().int().min(0).max(10_000).default(0),
-          taxMode: z.enum(['exclusive', 'inclusive']).default('exclusive'),
         })
         .superRefine((line, ctx) => {
           if (line.itemType === 'service' && !line.serviceVersionId) {
@@ -531,6 +530,9 @@ export async function createSale(
         await assertUsableCashSession(client, input.cashSessionId, input.branchId, input.currency);
       }
 
+      // Tax comes from tenant configuration (ADR-018): any client-sent rate or mode is ignored.
+      const tenantTax = await loadTenantTax(client);
+
       // Resolve catalog prices server-side (BR-030): client prices for services are ignored.
       const versionIds = [
         ...new Set(
@@ -607,8 +609,8 @@ export async function createSale(
             quantity: line.quantity,
             unitPriceMinor: entry.priceMinor,
             lineDiscountMinor: line.lineDiscountMinor,
-            taxRateBps: line.taxRateBps,
-            taxMode: line.taxMode,
+            taxRateBps: tenantTax.rateBps,
+            taxMode: tenantTax.mode,
           };
         }
         return {
@@ -618,8 +620,8 @@ export async function createSale(
           quantity: line.quantity,
           unitPriceMinor: line.unitPriceMinor ?? 0,
           lineDiscountMinor: line.lineDiscountMinor,
-          taxRateBps: line.taxRateBps,
-          taxMode: line.taxMode,
+          taxRateBps: tenantTax.rateBps,
+          taxMode: tenantTax.mode,
         };
       });
 

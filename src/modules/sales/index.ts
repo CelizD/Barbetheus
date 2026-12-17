@@ -82,3 +82,11 @@ export {
   issueSaleFiscalInvoice,
   type FiscalInvoiceResult,
 } from './application/fiscal-service';
+
+export {
+  DEFAULT_TENANT_TAX,
+  getTenantTaxSetting,
+  tenantTaxSettingSchema,
+  updateTenantTaxSetting,
+  type TenantTaxSetting,
+} from './application/tax-settings';

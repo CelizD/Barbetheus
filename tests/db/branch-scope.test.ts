@@ -190,8 +190,6 @@ describe.skipIf(!DATABASE_URL)(
                 quantity: 1,
                 unitPriceMinor: 100,
                 lineDiscountMinor: 0,
-                taxRateBps: 0,
-                taxMode: 'exclusive',
               },
             ],
           },

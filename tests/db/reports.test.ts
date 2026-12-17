@@ -227,8 +227,6 @@ describe('Phase 12 T-DB / T-RLS / T-API / T-SEC: Ledger-Reconciled Reports & MFA
             serviceVersionId,
             quantity: 1,
             lineDiscountMinor: 0,
-            taxRateBps: 0,
-            taxMode: 'exclusive',
           },
         ],
       },

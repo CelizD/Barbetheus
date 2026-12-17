@@ -1002,6 +1002,57 @@ paths:
           description: Cita cancelada
         '409':
           description: INVALID_STATE_TRANSITION
+  /settings/tax:
+    get:
+      operationId: getTenantTaxSetting
+      summary: Consultar el impuesto del tenant que el servidor aplica a las ventas (requiere `sales.read`)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      responses:
+        '200':
+          description: Configuración vigente (sin impuesto si aún no se configuró)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantTaxSetting'
+    put:
+      operationId: updateTenantTaxSetting
+      summary: Configurar el impuesto del tenant (requiere `tenant.manage`; se audita)
+      tags:
+        - Sales
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantTaxSetting'
+      responses:
+        '200':
+          description: Configuración guardada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantTaxSetting'
+        '400':
+          description: Valores inválidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Sin permiso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /staff:
     get:
       operationId: listStaffAccounts
@@ -2289,8 +2340,13 @@ components:
                 minimum: 0
                 description: Obligatorio para productos; ignorado en servicios
               lineDiscountMinor: { type: integer, minimum: 0, default: 0 }
-              taxRateBps: { type: integer, minimum: 0, maximum: 10000, default: 0 }
-              taxMode: { type: string, enum: [exclusive, inclusive], default: exclusive }
+    TenantTaxSetting:
+      type: object
+      required: [rateBps, mode]
+      additionalProperties: false
+      properties:
+        rateBps: { type: integer, minimum: 0, maximum: 10000, description: Tasa en puntos base }
+        mode: { type: string, enum: [exclusive, inclusive] }
     CapturePaymentRequest:
       type: object
       required: [method, amountMinor, currency]

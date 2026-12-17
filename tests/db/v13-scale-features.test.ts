@@ -285,8 +285,6 @@ describe.skipIf(!RUN_DB_TESTS)(
                 itemType: 'service',
                 serviceVersionId,
                 quantity: 1,
-                taxRateBps: 1600,
-                taxMode: 'inclusive',
               },
             ],
           }),

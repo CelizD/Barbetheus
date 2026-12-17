@@ -116,6 +116,7 @@ describe('Phase 07 T-MONEY / T-CONC / T-DB / T-RLS / T-API: POS Sales, Payments,
 
   afterAll(async () => {
     await closeAppPostgresPool();
+    await pool.query('DELETE FROM core.settings WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM audit.idempotency_keys WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM audit.outbox_events WHERE tenant_id = $1', [tenantId]);
     await pool.query('ALTER TABLE audit.events DISABLE TRIGGER trg_audit_events_immutable');
@@ -214,7 +215,13 @@ describe('Phase 07 T-MONEY / T-CONC / T-DB / T-RLS / T-API: POS Sales, Payments,
     );
     expect(openDup.status).toBe(409);
 
-    // 2. Create POS sale: 200.00 MXN + 16% exclusive IVA = 232.00 MXN (23200 minor)
+    // 2. Create POS sale: 200.00 MXN + 16% exclusive IVA = 232.00 MXN (23200 minor).
+    // The rate comes from the tenant configuration, never from the request (ADR-018).
+    await pool.query(
+      `INSERT INTO core.settings (tenant_id, setting_key, setting_value)
+       VALUES ($1, 'sales.tax', '{"rateBps":1600,"mode":"exclusive"}'::jsonb)`,
+      [tenantId],
+    );
     const serviceVersionId = await insertCatalogService(pool, {
       tenantId,
       branchId,
@@ -239,8 +246,6 @@ describe('Phase 07 T-MONEY / T-CONC / T-DB / T-RLS / T-API: POS Sales, Payments,
               itemType: 'service',
               serviceVersionId,
               quantity: 1,
-              taxRateBps: 1600,
-              taxMode: 'exclusive',
             },
           ],
         }),

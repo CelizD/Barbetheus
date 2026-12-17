@@ -272,8 +272,6 @@ describe('Phase 16 Production Readiness Audit: Global T-RLS Sweep, T-E2E Golden 
             serviceVersionId: created.activeVersion.id,
             quantity: 1,
             lineDiscountMinor: 0,
-            taxRateBps: 0,
-            taxMode: 'exclusive',
           },
         ],
       },

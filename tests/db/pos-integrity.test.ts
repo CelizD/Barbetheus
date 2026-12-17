@@ -4,7 +4,14 @@ import type { Pool } from 'pg';
 import { closeAppPostgresPool, createPostgresPool } from '@/adapters/postgres/client';
 import { runMigrations } from '@/adapters/postgres/migrator';
 import { ROLE_PERMISSION_TEMPLATES, type VerifiedActorContext } from '@/modules/iam';
-import { captureSalePayment, createSale, refundSale, type CreateSaleInput } from '@/modules/sales';
+import {
+  captureSalePayment,
+  createSale,
+  getTenantTaxSetting,
+  refundSale,
+  updateTenantTaxSetting,
+  type CreateSaleInput,
+} from '@/modules/sales';
 import { resetEnvCacheForTesting } from '@/shared/config/env';
 import {
   createRequestId,
@@ -97,8 +104,6 @@ describe.skipIf(!hasDb)(
           serviceVersionId: f.versionId,
           quantity: 1,
           lineDiscountMinor: 0,
-          taxRateBps: 0,
-          taxMode: 'exclusive',
         },
       ],
       ...over,
@@ -208,6 +213,7 @@ describe.skipIf(!hasDb)(
           'crm.client_membership_usages',
           'crm.client_memberships',
           'crm.customers',
+          'core.settings',
         ]) {
           await pool.query(`DELETE FROM ${t} WHERE tenant_id = ANY($1::uuid[])`, [ids]);
         }
@@ -240,8 +246,6 @@ describe.skipIf(!hasDb)(
                 unitPriceMinor: 1,
                 quantity: 2,
                 lineDiscountMinor: 0,
-                taxRateBps: 0,
-                taxMode: 'exclusive',
               },
             ],
           }),
@@ -289,8 +293,6 @@ describe.skipIf(!hasDb)(
               serviceVersionId: b.versionId,
               quantity: 1,
               lineDiscountMinor: 0,
-              taxRateBps: 0,
-              taxMode: 'exclusive',
             },
           ],
         });
@@ -327,8 +329,6 @@ describe.skipIf(!hasDb)(
                   serviceVersionId: versionId,
                   quantity: 1,
                   lineDiscountMinor: 0,
-                  taxRateBps: 0,
-                  taxMode: 'exclusive',
                 },
               ],
             }),
@@ -350,8 +350,6 @@ describe.skipIf(!hasDb)(
                 unitPriceMinor: 12_345,
                 quantity: 2,
                 lineDiscountMinor: 0,
-                taxRateBps: 0,
-                taxMode: 'exclusive',
               },
             ],
           }),
@@ -443,8 +441,6 @@ describe.skipIf(!hasDb)(
                   serviceVersionId: a.versionId,
                   quantity: 1,
                   lineDiscountMinor: 4_000,
-                  taxRateBps: 0,
-                  taxMode: 'exclusive',
                 },
               ],
             }),
@@ -768,8 +764,6 @@ describe.skipIf(!hasDb)(
                 unitPriceMinor: 35_000,
                 quantity: 1,
                 lineDiscountMinor: 0,
-                taxRateBps: 0,
-                taxMode: 'exclusive',
               },
             ],
           }),
@@ -781,6 +775,68 @@ describe.skipIf(!hasDb)(
           [membership],
         );
         expect(m?.remaining_credits).toBe(1);
+      });
+    });
+
+    describe('tenant-configured tax (ADR-018)', () => {
+      const saleTax = async (f: Fixture, extraLine: Record<string, unknown> = {}) => {
+        const input = serviceSale(f);
+        const line = { ...input.lines[0]!, ...extraLine } as CreateSaleInput['lines'][number];
+        return createSale(pool, f.actor, { ...input, lines: [line] }, meta(key('tax')));
+      };
+
+      it('defaults to no tax, ignores client-sent rates and applies the tenant rate', async () => {
+        expect(await getTenantTaxSetting(pool, a.actor)).toEqual({
+          rateBps: 0,
+          mode: 'exclusive',
+        });
+        const untaxed = await saleTax(a, { taxRateBps: 1_600, taxMode: 'inclusive' });
+        expect(untaxed.taxMinor).toBe(0);
+
+        const saved = await updateTenantTaxSetting(
+          pool,
+          a.actor,
+          { rateBps: 1_600, mode: 'exclusive' },
+          { requestId: randomUUID() as never },
+        );
+        expect(saved).toEqual({ rateBps: 1_600, mode: 'exclusive' });
+        const taxed = await saleTax(a, { taxRateBps: 0 });
+        expect(taxed.taxMinor).toBe(5_600);
+        expect(taxed.totalMinor).toBe(40_600);
+
+        await updateTenantTaxSetting(
+          pool,
+          a.actor,
+          { rateBps: 1_600, mode: 'inclusive' },
+          { requestId: randomUUID() as never },
+        );
+        const inclusive = await saleTax(a);
+        expect(inclusive.totalMinor).toBe(35_000);
+        expect(inclusive.taxMinor).toBeGreaterThan(0);
+      });
+
+      it('isolates tenants, requires tenant.manage and audits the change', async () => {
+        expect((await getTenantTaxSetting(pool, b.actor)).rateBps).toBe(0);
+        expect((await saleTax(b)).taxMinor).toBe(0);
+        const reception = {
+          ...a.actor,
+          permissions: new Set(['sales.read', 'sales.write']),
+        };
+        await expectAppError(
+          updateTenantTaxSetting(
+            pool,
+            reception,
+            { rateBps: 0, mode: 'exclusive' },
+            { requestId: randomUUID() as never },
+          ),
+          'FORBIDDEN',
+        );
+        const audited = await row<{ n: string }>(
+          `SELECT count(*)::text AS n FROM audit.events
+           WHERE tenant_id = $1 AND action = 'sales.tax_setting.updated'`,
+          [a.tenantId],
+        );
+        expect(Number(audited?.n)).toBeGreaterThanOrEqual(2);
       });
     });
 
